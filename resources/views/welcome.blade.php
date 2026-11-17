@@ -6,886 +6,1356 @@
   <title>SMADIMENT — Analytic Platform</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Poppins:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;1,700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:ital,wght@0,400;0,500;0,600;0,700;0,800;1,700&display=swap" rel="stylesheet">
   <style>
     :root {
-      --navy:       #0d1f35;
-      --navy-mid:   #1e3a5f;
-      --green:      #038047;
-      --green-dark: #025a34;
-      --gold:       #c9a84c;
-      --white:      #ffffff;
-      --muted:      rgba(255,255,255,0.45);
-      --border:     rgba(255,255,255,0.08);
+      --navy:         #0d1f35;
+      --navy-card:    #13253d;
+      --navy-mid:     #1e3a5f;
+      --green:        #038047;
+      --green-dark:   #025a34;
+      --green-glow:   rgba(3, 128, 71, 0.22);
+      --gold:         #c9a84c;
+      --danger:       #e05c5c;
+      --white:        #ffffff;
+      --text-muted:   rgba(255, 255, 255, 0.68);
+      --text-subtle:  rgba(255, 255, 255, 0.52);
+      --border:       rgba(255, 255, 255, 0.08);
+      --border-hover: rgba(3, 128, 71, 0.4);
+      --nav-height:   68px;
     }
 
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-    html { scroll-behavior: smooth; }
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    @media (min-width: 1024px) {
+      html {
+        scroll-snap-type: y proximity;
+      }
+    }
 
     body {
-      font-family: 'Poppins', sans-serif;
+      font-family: 'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
       background: var(--navy);
       color: var(--white);
+      line-height: 1.65;
+      font-size: 15px;
+      font-weight: 400;
       overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
     }
 
-    /* ── NAV ── */
+    /* ── CONTAINER & SECTION BASE ── */
+    .wrap {
+      width: 100%;
+      max-width: 1240px;
+      margin: 0 auto;
+      padding-left: 24px;
+      padding-right: 24px;
+    }
+
+    .sec-screen {
+      position: relative;
+      width: 100%;
+      background: var(--navy);
+    }
+
+    @media (min-width: 1024px) {
+      .sec-screen {
+        min-height: 100svh;
+        scroll-snap-align: start;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        padding-top: calc(var(--nav-height) + clamp(16px, 3vh, 36px));
+        padding-bottom: clamp(16px, 3vh, 36px);
+        box-sizing: border-box;
+      }
+    }
+
+    @media (max-width: 1023px) {
+      .sec-screen {
+        padding: 80px 0 60px;
+      }
+      .sec-hero {
+        padding-top: calc(var(--nav-height) + 40px);
+      }
+    }
+
+    /* ── TYPOGRAPHY ── */
+    h1, h2, h3 {
+      color: var(--white);
+      line-height: 1.2;
+      font-weight: 700;
+    }
+
+    .sec-title {
+      font-size: clamp(26px, 2.5vw, 36px);
+      font-weight: 700;
+      letter-spacing: -0.5px;
+      margin-bottom: 8px;
+    }
+
+    .sec-desc {
+      font-size: 15px;
+      color: var(--text-muted);
+      max-width: 580px;
+      line-height: 1.65;
+    }
+
+    /* ── BUTTONS & LINKS ── */
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      min-height: 44px;
+      padding: 11px 24px;
+      background: var(--green);
+      color: var(--white);
+      font-size: 13.5px;
+      font-weight: 600;
+      text-decoration: none;
+      border-radius: 6px;
+      border: 1px solid transparent;
+      transition: background 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+      cursor: pointer;
+    }
+
+    .btn-primary:hover {
+      background: var(--green-dark);
+      transform: translateY(-1px);
+      box-shadow: 0 8px 24px var(--green-glow);
+    }
+
+    .btn-primary:focus-visible {
+      outline: 2px solid var(--gold);
+      outline-offset: 2px;
+    }
+
+    .btn-primary svg {
+      transition: transform 0.2s ease;
+      flex-shrink: 0;
+    }
+
+    .btn-primary:hover svg {
+      transform: translateX(3px);
+    }
+
+    .link-secondary {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 44px;
+      padding: 8px 12px;
+      color: var(--text-muted);
+      font-size: 13.5px;
+      font-weight: 500;
+      text-decoration: none;
+      transition: color 0.2s ease;
+    }
+
+    .link-secondary:hover {
+      color: var(--white);
+    }
+
+    .link-secondary:focus-visible {
+      outline: 2px solid var(--gold);
+      outline-offset: 2px;
+      border-radius: 4px;
+    }
+
+    /* ── NAVBAR ── */
     nav {
-      position: fixed; top: 0; left: 0; right: 0; z-index: 100;
-      height: 68px;
-      display: flex; align-items: center; justify-content: space-between;
-      padding: 0 48px;
-      transition: background 0.3s, border-color 0.3s;
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: var(--nav-height);
+      z-index: 1000;
+      display: flex;
+      align-items: center;
+      transition: background 0.25s ease, border-color 0.25s ease, backdrop-filter 0.25s ease;
       border-bottom: 1px solid transparent;
     }
+
     nav.scrolled {
-      background: rgba(13,31,53,0.9);
-      backdrop-filter: blur(16px);
+      background: rgba(13, 31, 53, 0.94);
+      backdrop-filter: blur(14px);
       border-bottom-color: var(--border);
     }
-    .nav-logo img { height: 36px; }
-    .nav-right { display: flex; align-items: center; gap: 32px; }
-    .nav-right a {
-      font-size: 13px; font-weight: 500;
-      color: var(--muted); text-decoration: none;
-      transition: color 0.2s;
+
+    .nav-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
     }
-    .nav-right a:hover { color: var(--white); }
+
+    .nav-logo {
+      display: flex;
+      align-items: center;
+      text-decoration: none;
+    }
+
+    .nav-logo img {
+      height: 36px;
+      width: auto;
+      display: block;
+    }
+
+    .nav-menu {
+      display: flex;
+      align-items: center;
+      gap: 32px;
+    }
+
+    .nav-link {
+      font-size: 13.5px;
+      font-weight: 500;
+      color: var(--text-muted);
+      text-decoration: none;
+      position: relative;
+      padding: 6px 2px;
+      transition: color 0.2s ease;
+    }
+
+    .nav-link:hover {
+      color: var(--white);
+    }
+
+    .nav-link.active {
+      color: var(--white);
+      font-weight: 600;
+    }
+
+    .nav-link.active::after {
+      content: '';
+      position: absolute;
+      bottom: -4px;
+      left: 0;
+      right: 0;
+      height: 2px;
+      background: var(--green);
+      border-radius: 2px;
+    }
+
     .nav-btn {
       padding: 9px 20px;
-      background: var(--green);
-      color: var(--white) !important;
-      border-radius: 5px;
-      font-size: 12px !important; font-weight: 600 !important;
-      letter-spacing: 0.5px;
+      font-size: 12.5px;
+      min-height: 40px;
     }
-    .nav-btn:hover { background: var(--green-dark) !important; }
 
     /* ── HERO ── */
-    .hero {
-      min-height: 100vh;
-      display: flex; flex-direction: column;
-      align-items: center; justify-content: center;
-      text-align: center;
-      padding: 130px 24px 90px;
-      position: relative; overflow: hidden;
+    .sec-hero {
+      position: relative;
+      overflow: hidden;
     }
 
-    /* subtle radial bg */
-    .hero::before {
+    .sec-hero::before {
       content: '';
-      position: absolute; inset: 0;
+      position: absolute;
+      inset: 0;
       background:
-        radial-gradient(ellipse 70% 60% at 50% 10%, rgba(3,128,71,0.13) 0%, transparent 70%),
-        radial-gradient(ellipse 50% 50% at 80% 80%, rgba(30,58,95,0.3) 0%, transparent 70%);
+        radial-gradient(ellipse 60% 50% at 75% 35%, rgba(3, 128, 71, 0.12) 0%, transparent 65%),
+        radial-gradient(ellipse 50% 50% at 20% 70%, rgba(30, 58, 95, 0.35) 0%, transparent 70%);
       pointer-events: none;
     }
 
-    /* grid */
-    .hero::after {
-      content: '';
-      position: absolute; inset: 0;
-      background-image:
-        linear-gradient(rgba(255,255,255,0.02) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(255,255,255,0.02) 1px, transparent 1px);
-      background-size: 56px 56px;
-      mask-image: radial-gradient(ellipse 75% 75% at 50% 50%, black 20%, transparent 100%);
-      pointer-events: none;
+    .hero-grid {
+      display: grid;
+      grid-template-columns: 1.05fr 0.95fr;
+      gap: 48px;
+      align-items: center;
+      position: relative;
+      z-index: 2;
     }
 
-    .hero-inner { position: relative; z-index: 2; max-width: 680px; }
-
-    .hero-badge {
-      display: inline-flex; align-items: center; gap: 8px;
-      padding: 6px 16px;
-      border: 1px solid rgba(201,168,76,0.25);
-      border-radius: 100px;
-      background: rgba(201,168,76,0.07);
-      margin-bottom: 28px;
-      animation: up 0.7s ease both;
-    }
-    .hero-badge-dot {
-      width: 6px; height: 6px; border-radius: 50%;
-      background: var(--gold);
-      animation: blink 2s ease-in-out infinite;
-    }
-    .hero-badge span {
-      font-size: 10.5px; font-weight: 600;
-      letter-spacing: 2.5px; text-transform: uppercase;
-      color: var(--gold);
+    .hero-left {
+      max-width: 560px;
+      animation: heroIn 0.75s ease-out both;
     }
 
     .hero-title {
-      font-size: clamp(40px, 6vw, 76px);
-      font-weight: 800; line-height: 1.05;
-      letter-spacing: -1.5px;
-      margin-bottom: 20px;
-      animation: up 0.7s ease 0.08s both;
-    }
-    .hero-title em { font-style: italic; color: var(--green); }
-
-    .hero-sub {
-      font-size: 15px; font-weight: 300;
-      color: var(--muted); line-height: 1.8;
-      max-width: 500px; margin: 0 auto 44px;
-      animation: up 0.7s ease 0.16s both;
+      font-size: clamp(38px, 4.4vw, 56px);
+      font-weight: 800;
+      line-height: 1.08;
+      letter-spacing: -1.2px;
+      margin-bottom: 18px;
     }
 
-    .hero-cta {
-      display: inline-flex; align-items: center; gap: 10px;
-      padding: 15px 32px;
-      background: var(--green); color: var(--white);
-      text-decoration: none; border-radius: 6px;
-      font-size: 13px; font-weight: 600; letter-spacing: 0.5px;
-      transition: background 0.2s, transform 0.2s, box-shadow 0.2s;
-      animation: up 0.7s ease 0.24s both;
-    }
-    .hero-cta:hover {
-      background: var(--green-dark);
-      transform: translateY(-2px);
-      box-shadow: 0 12px 32px rgba(3,128,71,0.4);
-    }
-    .hero-cta svg { transition: transform 0.2s; }
-    .hero-cta:hover svg { transform: translateX(3px); }
-
-    /* Hero illustration */
-    .hero-visual {
-      position: relative; z-index: 2;
-      margin-top: 64px;
-      animation: up 0.7s ease 0.32s both;
-    }
-
-    /* ── SECTION COMMON ── */
-    section { padding: 100px 24px; }
-    .wrap { max-width: 1100px; margin: 0 auto; }
-
-    .sec-label {
-      display: inline-flex; align-items: center; gap: 10px;
-      margin-bottom: 14px;
-    }
-    .sec-label-line { width: 24px; height: 1px; background: var(--green); }
-    .sec-label span {
-      font-size: 10px; font-weight: 600;
-      letter-spacing: 3.5px; text-transform: uppercase;
+    .hero-title em {
+      font-style: italic;
       color: var(--green);
     }
-    .sec-title {
-      font-size: clamp(28px, 3.5vw, 44px);
-      font-weight: 700; line-height: 1.15;
-      letter-spacing: -0.5px; margin-bottom: 14px;
+
+    .hero-desc {
+      font-size: 15px;
+      color: var(--text-muted);
+      line-height: 1.65;
+      margin-bottom: 28px;
+      max-width: 520px;
     }
-    .sec-title em { font-style: italic; color: var(--green); }
-    .sec-desc {
-      font-size: 14px; font-weight: 300;
-      color: var(--muted); line-height: 1.75;
+
+    .hero-actions {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    /* Mockup Dashboard */
+    .hero-right {
+      animation: heroIn 0.85s ease-out 0.1s both;
+    }
+
+    .mockup {
+      background: rgba(19, 37, 61, 0.8);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 20px 48px rgba(0, 0, 0, 0.45);
+      backdrop-filter: blur(10px);
+    }
+
+    .mock-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 16px;
+      background: rgba(255, 255, 255, 0.035);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .mock-dots {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .mock-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+    }
+
+    .mock-dot.dr { background: #ff5f56; }
+    .mock-dot.dy { background: #ffbd2e; }
+    .mock-dot.dg { background: #27c93f; }
+
+    .mock-title {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-muted);
+      letter-spacing: 0.5px;
+    }
+
+    .mock-badge {
+      font-size: 9.5px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: var(--gold);
+      background: rgba(201, 168, 76, 0.12);
+      border: 1px solid rgba(201, 168, 76, 0.25);
+      padding: 2px 8px;
+      border-radius: 20px;
+    }
+
+    .mock-body {
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .mock-kpis {
+      display: grid;
+      grid-template-columns: 1.3fr 1fr 1fr;
+      gap: 8px;
+    }
+
+    .mock-kpi-card {
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+    }
+
+    .kpi-lbl {
+      font-size: 9px;
+      font-weight: 600;
+      letter-spacing: 1.2px;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      margin-bottom: 4px;
+      display: block;
+    }
+
+    .kpi-val {
+      font-size: 19px;
+      font-weight: 700;
+      line-height: 1.1;
+      color: var(--white);
+    }
+
+    .kpi-val.green { color: var(--green); }
+    .kpi-val.gold  { color: var(--gold); }
+
+    .mock-chart-card {
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 14px;
+    }
+
+    .chart-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+
+    .chart-lbl {
+      font-size: 9px;
+      font-weight: 600;
+      letter-spacing: 1.2px;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
+
+    .chart-sub {
+      font-size: 9.5px;
+      color: var(--text-subtle);
+    }
+
+    .bar-chart {
+      display: flex;
+      align-items: flex-end;
+      gap: 6px;
+      height: 72px;
+      padding-bottom: 2px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    }
+
+    .bar-col {
+      flex: 1;
+      background: linear-gradient(180deg, var(--green) 0%, rgba(3, 128, 71, 0.25) 100%);
+      border-radius: 3px 3px 0 0;
+      height: var(--h, 50%);
+      transition: opacity 0.2s;
+    }
+
+    .bar-col:hover {
+      opacity: 0.85;
+    }
+
+    .mock-sent-card {
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+    }
+
+    .sent-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+
+    .sent-lbl {
+      font-size: 9px;
+      font-weight: 600;
+      letter-spacing: 1.2px;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
+
+    .sent-bar {
+      display: flex;
+      height: 6px;
+      border-radius: 6px;
+      overflow: hidden;
+      gap: 2px;
+      margin-bottom: 8px;
+    }
+
+    .sb-pos { background: var(--green); }
+    .sb-neu { background: var(--gold); }
+    .sb-neg { background: var(--danger); }
+
+    .sent-legend {
+      display: flex;
+      gap: 14px;
+    }
+
+    .sent-item {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 10.5px;
+      color: var(--text-muted);
+    }
+
+    .s-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+    }
+
+    /* ── FITUR ── */
+    .sec-head-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 32px;
+      margin-bottom: 32px;
+      flex-wrap: wrap;
+    }
+
+    .fitur-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 20px;
+    }
+
+    .card-fitur {
+      background: var(--navy-card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 22px 24px;
+      transition: border-color 0.2s ease, background 0.2s ease, transform 0.2s ease;
+      min-height: 180px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .card-fitur:hover {
+      border-color: var(--border-hover);
+      background: rgba(30, 58, 95, 0.45);
+      transform: translateY(-2px);
+    }
+
+    .card-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 8px;
+      background: rgba(3, 128, 71, 0.12);
+      border: 1px solid rgba(3, 128, 71, 0.24);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 14px;
+      flex-shrink: 0;
+    }
+
+    .card-icon svg {
+      width: 20px;
+      height: 20px;
+      color: var(--green);
+    }
+
+    .card-title {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--white);
+      margin-bottom: 6px;
+      line-height: 1.3;
+    }
+
+    .card-desc {
+      font-size: 13.5px;
+      color: var(--text-muted);
+      line-height: 1.6;
+    }
+
+    /* ── CARA KERJA ── */
+    .sec-cara-kerja .sec-head-row {
+      margin-bottom: 40px;
+    }
+
+    .steps-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 20px;
+      position: relative;
+    }
+
+    @media (min-width: 1024px) {
+      .steps-grid::before {
+        content: '';
+        position: absolute;
+        top: 20px;
+        left: 36px;
+        right: 36px;
+        height: 2px;
+        background: linear-gradient(90deg, rgba(3, 128, 71, 0.45) 0%, rgba(3, 128, 71, 0.15) 100%);
+        z-index: 1;
+      }
+    }
+
+    .card-step {
+      background: var(--navy-card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 24px 20px;
+      position: relative;
+      z-index: 2;
+      transition: border-color 0.2s ease, transform 0.2s ease;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .card-step:hover {
+      border-color: var(--border-hover);
+      transform: translateY(-2px);
+    }
+
+    .step-num {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      background: var(--navy);
+      border: 2px solid var(--green);
+      color: var(--green);
+      font-size: 15px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 16px;
+      flex-shrink: 0;
+    }
+
+    .step-title {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--white);
+      margin-bottom: 8px;
+      line-height: 1.3;
+    }
+
+    .step-desc {
+      font-size: 13.5px;
+      color: var(--text-muted);
+      line-height: 1.6;
+    }
+
+    .chips-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-top: 12px;
+    }
+
+    .chip {
+      font-size: 10.5px;
+      font-weight: 500;
+      padding: 3px 7px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      color: rgba(255, 255, 255, 0.85);
+      line-height: 1.2;
+    }
+
+    /* ── MENGAPA SMADIMENT ── */
+    .why-layout {
+      display: grid;
+      grid-template-columns: 1fr 1.25fr;
+      gap: 48px;
+      align-items: center;
+    }
+
+    .why-info {
       max-width: 480px;
     }
 
-    /* ── FEATURES ── */
-    .feat-head {
-      display: flex; justify-content: space-between;
-      align-items: flex-end; gap: 40px;
-      margin-bottom: 56px; flex-wrap: wrap;
-    }
-    .feat-grid {
+    .why-grid {
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 1px;
-      background: var(--border);
-      border: 1px solid var(--border);
-      border-radius: 14px; overflow: hidden;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 18px;
     }
-    .fc {
-      background: rgba(255,255,255,0.025);
-      padding: 36px 30px;
-      position: relative; overflow: hidden;
-      transition: background 0.25s;
-    }
-    .fc::before {
-      content: '';
-      position: absolute; top: 0; left: 0; right: 0; height: 2px;
-      background: linear-gradient(to right, var(--green), transparent);
-      opacity: 0; transition: opacity 0.25s;
-    }
-    .fc:hover { background: rgba(255,255,255,0.042); }
-    .fc:hover::before { opacity: 1; }
 
-    .fc-icon {
-      width: 44px; height: 44px; margin-bottom: 20px;
-      display: flex; align-items: center; justify-content: center;
-      background: rgba(3,128,71,0.1);
-      border: 1px solid rgba(3,128,71,0.18);
+    .card-why {
+      background: var(--navy-card);
+      border: 1px solid var(--border);
       border-radius: 10px;
-    }
-    .fc-icon svg { width: 22px; height: 22px; }
-
-    .fc-num {
-      position: absolute; top: 24px; right: 24px;
-      font-size: 11px; font-weight: 700;
-      letter-spacing: 1px; color: rgba(255,255,255,0.08);
-    }
-    .fc-title {
-      font-size: 15px; font-weight: 600;
-      color: var(--white); margin-bottom: 10px;
-    }
-    .fc-desc {
-      font-size: 13px; font-weight: 300;
-      color: var(--muted); line-height: 1.7;
+      padding: 20px 22px;
+      transition: border-color 0.2s ease, transform 0.2s ease;
+      display: flex;
+      flex-direction: column;
     }
 
-    /* ── HOW ── */
-    .how { background: linear-gradient(180deg, var(--navy) 0%, #091825 100%); }
-
-    .how-grid {
-      display: grid; grid-template-columns: 1fr 1fr;
-      gap: 80px; align-items: center;
+    .card-why:hover {
+      border-color: var(--border-hover);
+      transform: translateY(-2px);
     }
 
-    .steps { display: flex; flex-direction: column; }
-
-    .step {
-      display: flex; gap: 20px;
-      padding: 24px 0;
-      border-bottom: 1px solid var(--border);
-      position: relative;
-    }
-    .step:last-child { border-bottom: none; }
-
-    .step-connector {
-      position: absolute; left: 18px; top: 52px; bottom: -24px;
-      width: 1px;
-      background: linear-gradient(to bottom, rgba(3,128,71,0.4), transparent);
-    }
-    .step:last-child .step-connector { display: none; }
-
-    .step-n {
-      flex-shrink: 0; width: 38px; height: 38px;
-      border-radius: 50%;
-      border: 1px solid rgba(3,128,71,0.35);
-      background: rgba(3,128,71,0.08);
-      display: flex; align-items: center; justify-content: center;
-      font-size: 12px; font-weight: 700; color: var(--green);
-      margin-top: 1px;
-    }
-    .step-title { font-size: 15px; font-weight: 600; margin-bottom: 6px; }
-    .step-desc { font-size: 13px; font-weight: 300; color: var(--muted); line-height: 1.7; }
-
-    /* Mockup */
-    .mockup {
-      border: 1px solid var(--border);
-      border-radius: 14px; overflow: hidden;
-      background: rgba(255,255,255,0.025);
-    }
-    .mock-bar {
-      background: rgba(255,255,255,0.035);
-      border-bottom: 1px solid var(--border);
-      padding: 12px 18px;
-      display: flex; align-items: center; gap: 7px;
-    }
-    .dot { width: 9px; height: 9px; border-radius: 50%; }
-    .dr { background: #ff5f56; } .dy { background: #ffbd2e; } .dg { background: #27c93f; }
-    .mock-label { font-size: 10.5px; color: var(--muted); margin-left: 6px; letter-spacing: 0.5px; }
-
-    .mock-body { padding: 20px; display: flex; flex-direction: column; gap: 10px; }
-
-    .mock-row { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 8px; }
-    .mock-card {
-      background: rgba(255,255,255,0.035);
-      border: 1px solid var(--border);
-      border-radius: 8px; padding: 12px 14px;
-    }
-    .mk-lbl { font-size: 8.5px; font-weight: 600; letter-spacing: 1.5px; text-transform: uppercase; color: var(--muted); margin-bottom: 5px; }
-    .mk-val { font-size: 20px; font-weight: 700; }
-    .mk-val.g { color: var(--green); }
-    .mk-val.o { color: var(--gold); }
-
-    .mock-chart {
-      background: rgba(255,255,255,0.035);
-      border: 1px solid var(--border);
-      border-radius: 8px; padding: 14px;
-      height: 96px; display: flex; align-items: flex-end; gap: 5px;
-    }
-    .bar {
-      flex: 1; border-radius: 3px 3px 0 0;
-      background: linear-gradient(to top, var(--green), rgba(3,128,71,0.25));
+    .card-why .card-icon {
+      margin-bottom: 12px;
     }
 
-    .mock-sent {
-      background: rgba(255,255,255,0.035);
-      border: 1px solid var(--border);
-      border-radius: 8px; padding: 14px;
-    }
-    .sent-lbl { font-size: 8.5px; font-weight: 600; letter-spacing: 1.5px; text-transform: uppercase; color: var(--muted); margin-bottom: 10px; }
-    .sent-track { display: flex; height: 5px; border-radius: 10px; overflow: hidden; gap: 2px; margin-bottom: 9px; }
-    .seg { border-radius: 10px; }
-    .seg-p { background: var(--green); }
-    .seg-n { background: var(--gold); }
-    .seg-e { background: #e05c5c; }
-    .sent-row { display: flex; gap: 14px; }
-    .sent-item { display: flex; align-items: center; gap: 5px; font-size: 10px; color: var(--muted); }
-    .sent-dot { width: 5px; height: 5px; border-radius: 50%; }
-
-    /* ── STATS ── */
-    .stats-strip {
-      padding: 60px 24px;
-      border-top: 1px solid var(--border);
-      border-bottom: 1px solid var(--border);
-      background: rgba(255,255,255,0.015);
-    }
-    .stats-grid {
-      display: grid; grid-template-columns: repeat(4, 1fr);
-      gap: 1px; background: var(--border);
-      border: 1px solid var(--border); border-radius: 12px; overflow: hidden;
-    }
-    .stat {
-      background: rgba(255,255,255,0.018);
-      padding: 36px 28px; text-align: center;
-      transition: background 0.2s;
-    }
-    .stat:hover { background: rgba(255,255,255,0.04); }
-    .stat-n {
-      font-size: 40px; font-weight: 800;
-      letter-spacing: -1.5px; line-height: 1;
+    .card-why .card-title {
+      font-size: 15.5px;
       margin-bottom: 6px;
     }
-    .stat-n span { color: var(--green); }
-    .stat-d { font-size: 11.5px; font-weight: 300; color: var(--muted); line-height: 1.5; }
 
-    /* ── WHY ── */
-    .why-grid {
-      display: grid; grid-template-columns: 1fr 1fr;
-      gap: 60px; align-items: center;
+    /* ── CTA + FOOTER SCREEN ── */
+    .sec-cta-footer {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
     }
-    .why-cards { display: flex; flex-direction: column; gap: 12px; }
-    .wc {
-      display: flex; align-items: flex-start; gap: 18px;
-      padding: 22px 24px;
-      border: 1px solid var(--border); border-radius: 10px;
-      background: rgba(255,255,255,0.025);
-      transition: border-color 0.2s, background 0.2s;
-    }
-    .wc:hover {
-      border-color: rgba(3,128,71,0.28);
-      background: rgba(3,128,71,0.04);
-    }
-    .wc-icon {
-      flex-shrink: 0; width: 38px; height: 38px;
-      display: flex; align-items: center; justify-content: center;
-      background: rgba(3,128,71,0.1); border: 1px solid rgba(3,128,71,0.15);
-      border-radius: 8px; margin-top: 1px;
-    }
-    .wc-icon svg { width: 18px; height: 18px; }
-    .wc-title { font-size: 14px; font-weight: 600; margin-bottom: 4px; }
-    .wc-desc { font-size: 12.5px; font-weight: 300; color: var(--muted); line-height: 1.65; }
 
-    /* ── CTA ── */
-    .cta-sec {
-      text-align: center; padding: 120px 24px;
-      position: relative; overflow: hidden;
+    .cta-center {
+      margin: auto 0;
+      text-align: center;
+      padding: 40px 0;
     }
-    .cta-sec::before {
-      content: '';
-      position: absolute; inset: 0;
-      background: radial-gradient(ellipse 60% 70% at 50% 50%, rgba(3,128,71,0.1) 0%, transparent 65%);
-      pointer-events: none;
+
+    .cta-inner {
+      max-width: 680px;
+      margin: 0 auto;
     }
-    .cta-inner { position: relative; z-index: 2; max-width: 600px; margin: 0 auto; }
-    .cta-line {
-      width: 48px; height: 2px;
-      background: linear-gradient(to right, var(--gold), transparent);
-      margin: 0 auto 28px;
-    }
+
     .cta-title {
-      font-size: clamp(30px, 4vw, 52px); font-weight: 800;
-      line-height: 1.1; letter-spacing: -1px; margin-bottom: 16px;
+      font-size: clamp(28px, 3.4vw, 44px);
+      font-weight: 700;
+      letter-spacing: -0.8px;
+      line-height: 1.2;
+      margin-bottom: 14px;
     }
-    .cta-title em { font-style: italic; color: var(--green); }
-    .cta-desc { font-size: 14px; font-weight: 300; color: var(--muted); line-height: 1.75; margin-bottom: 40px; }
 
-    /* ── FOOTER ── */
+    .cta-desc {
+      font-size: 15.5px;
+      color: var(--text-muted);
+      line-height: 1.65;
+      margin-bottom: 28px;
+    }
+
+    /* FOOTER */
     footer {
+      margin-top: auto;
       border-top: 1px solid var(--border);
-      padding: 48px 24px 32px;
-      background: rgba(0,0,0,0.2);
+      background: rgba(9, 21, 37, 0.7);
+      padding: 24px 0;
     }
-    .foot-inner { max-width: 1100px; margin: 0 auto; }
+
     .foot-top {
-      display: flex; justify-content: space-between; align-items: center;
-      padding-bottom: 32px; border-bottom: 1px solid var(--border);
-      flex-wrap: wrap; gap: 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+      gap: 20px;
     }
-    .foot-top img { height: 32px; opacity: 0.7; }
-    .foot-links { display: flex; gap: 28px; list-style: none; flex-wrap: wrap; }
-    .foot-links a { font-size: 12px; font-weight: 400; color: var(--muted); text-decoration: none; transition: color 0.2s; }
-    .foot-links a:hover { color: var(--white); }
+
+    .foot-logo img {
+      height: 32px;
+      width: auto;
+      display: block;
+    }
+
+    .foot-links {
+      display: flex;
+      gap: 28px;
+      list-style: none;
+      flex-wrap: wrap;
+    }
+
+    .foot-links a {
+      font-size: 13px;
+      color: var(--text-muted);
+      text-decoration: none;
+      transition: color 0.2s ease;
+    }
+
+    .foot-links a:hover {
+      color: var(--white);
+    }
+
     .foot-bottom {
-      display: flex; justify-content: space-between; align-items: center;
-      padding-top: 24px; flex-wrap: wrap; gap: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-top: 14px;
+      flex-wrap: wrap;
+      gap: 12px;
     }
-    .foot-copy { font-size: 11.5px; color: rgba(255,255,255,0.18); }
-    .foot-powered { font-size: 11px; font-weight: 500; letter-spacing: 1.5px; text-transform: uppercase; color: rgba(255,255,255,0.15); }
-    .foot-powered b { color: var(--gold); font-weight: 600; opacity: 0.7; }
 
-    /* ── ANIM ── */
-    @keyframes up {
-      from { opacity: 0; transform: translateY(22px); }
-      to   { opacity: 1; transform: translateY(0); }
+    .foot-copy {
+      font-size: 12.5px;
+      color: var(--text-subtle);
     }
-    @keyframes blink {
-      0%,100% { opacity: 1; } 50% { opacity: 0.4; }
-    }
-    .reveal { opacity: 0; transform: translateY(26px); transition: opacity 0.65s ease, transform 0.65s ease; }
-    .reveal.on { opacity: 1; transform: translateY(0); }
 
-    /* ── RESPONSIVE ── */
-    @media (max-width: 960px) {
-      .feat-grid { grid-template-columns: 1fr 1fr; }
-      .how-grid, .why-grid { grid-template-columns: 1fr; gap: 48px; }
-      .stats-grid { grid-template-columns: 1fr 1fr; }
+    .foot-powered {
+      font-size: 11.5px;
+      font-weight: 500;
+      letter-spacing: 1.2px;
+      text-transform: uppercase;
+      color: var(--text-subtle);
     }
+
+    .foot-powered b {
+      color: var(--gold);
+      font-weight: 600;
+    }
+
+    /* ── ANIMATION (Hero load only) ── */
+    @keyframes heroIn {
+      from {
+        opacity: 0;
+        transform: translateY(18px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+      }
+    }
+
+    /* ── HEIGHT BUDGET MEDIA QUERY (max-height: 760px) ── */
+    @media (min-width: 1024px) and (max-height: 760px) {
+      :root {
+        --nav-height: 60px;
+      }
+      .sec-screen {
+        padding-top: calc(var(--nav-height) + 16px);
+        padding-bottom: 16px;
+      }
+      .hero-title {
+        font-size: 38px;
+        margin-bottom: 12px;
+      }
+      .hero-desc {
+        font-size: 14px;
+        margin-bottom: 20px;
+      }
+      .sec-title {
+        font-size: 28px;
+        margin-bottom: 6px;
+      }
+      .sec-desc {
+        font-size: 14px;
+      }
+      .sec-head-row {
+        margin-bottom: 20px;
+      }
+      .card-fitur {
+        padding: 16px 18px;
+        min-height: 160px;
+      }
+      .card-fitur .card-icon,
+      .card-why .card-icon {
+        width: 34px;
+        height: 34px;
+        margin-bottom: 10px;
+      }
+      .card-desc, .step-desc {
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+        font-size: 13px;
+      }
+      .card-step {
+        padding: 18px 16px;
+      }
+      .step-num {
+        width: 34px;
+        height: 34px;
+        font-size: 13px;
+        margin-bottom: 12px;
+      }
+      .steps-grid::before {
+        top: 17px;
+      }
+      .card-why {
+        padding: 16px 18px;
+      }
+      .mock-body {
+        padding: 12px;
+        gap: 8px;
+      }
+      .bar-chart {
+        height: 56px;
+      }
+      .cta-center {
+        padding: 24px 0;
+      }
+      .cta-title {
+        font-size: 30px;
+        margin-bottom: 10px;
+      }
+      .cta-desc {
+        font-size: 14px;
+        margin-bottom: 20px;
+      }
+      footer {
+        padding: 16px 0;
+      }
+    }
+
+    /* ── RESPONSIVE MOBILE (< 1024px) ── */
+    @media (max-width: 1023px) {
+      nav {
+        padding: 0 16px;
+      }
+      .nav-menu a:not(.nav-btn) {
+        display: none;
+      }
+      .hero-grid,
+      .why-layout {
+        grid-template-columns: 1fr;
+        gap: 36px;
+      }
+      .fitur-grid {
+        grid-template-columns: repeat(2, 1fr);
+      }
+      .steps-grid {
+        grid-template-columns: repeat(2, 1fr);
+      }
+      .why-grid {
+        grid-template-columns: repeat(2, 1fr);
+      }
+    }
+
     @media (max-width: 640px) {
-      nav { padding: 0 20px; }
-      .nav-right a:not(.nav-btn) { display: none; }
-      section { padding: 72px 20px; }
-      .feat-grid { grid-template-columns: 1fr; }
-      .mock-row { grid-template-columns: 1fr; }
-      .foot-top { flex-direction: column; align-items: flex-start; }
+      .wrap {
+        padding-left: 18px;
+        padding-right: 18px;
+      }
+      .hero-title {
+        font-size: 32px;
+      }
+      .fitur-grid,
+      .steps-grid,
+      .why-grid {
+        grid-template-columns: 1fr;
+      }
+      .mock-kpis {
+        grid-template-columns: 1fr;
+      }
+      .foot-top,
+      .foot-bottom {
+        flex-direction: column;
+        align-items: flex-start;
+      }
     }
   </style>
 </head>
 <body>
 
-<!-- NAV -->
+<!-- NAVBAR -->
 <nav id="nav">
-  <div class="nav-logo">
-    <img src="{{ asset('images/SMADIMENT 2025-Putih.png') }}" alt="SMADIMENT">
-  </div>
-  <div class="nav-right">
-    <a href="#fitur">Fitur</a>
-    <a href="#cara-kerja">Cara Kerja</a>
-    <a href="{{ route('user.login') }}" class="nav-btn">Masuk</a>
+  <div class="wrap nav-inner">
+    <a href="#" class="nav-logo" aria-label="SMADIMENT Home">
+      <img src="{{ asset('images/SMADIMENT 2025-Putih.png') }}" alt="SMADIMENT Logo">
+    </a>
+    <div class="nav-menu">
+      <a href="#fitur" class="nav-link">Fitur</a>
+      <a href="#cara-kerja" class="nav-link">Cara Kerja</a>
+      <a href="#mengapa" class="nav-link">Mengapa</a>
+      <a href="{{ route('user.login') }}" class="btn-primary nav-btn">Masuk ke platform</a>
+    </div>
   </div>
 </nav>
 
-<!-- HERO -->
-<section class="hero">
-  <div class="hero-inner">
-    <div class="hero-badge">
-      <div class="hero-badge-dot"></div>
-      <span>Smadiment Intelligence</span>
+<!-- SECTION 1: HERO -->
+<section class="sec-screen sec-hero" id="hero">
+  <div class="wrap">
+    <div class="hero-grid">
+      <!-- Left Column -->
+      <div class="hero-left">
+        <h1 class="hero-title">
+          Understanding People,<br><em>Empowering Decisions.</em>
+        </h1>
+        <p class="hero-desc">
+          Platform analitik media sosial berbasis AI untuk memantau tren real-time, mengukur sentimen publik, dan menghasilkan insight strategis yang presisi.
+        </p>
+        <div class="hero-actions">
+          <a href="{{ route('user.login') }}" class="btn-primary" aria-label="Masuk ke platform SMADIMENT">
+            Masuk ke platform
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </a>
+          <a href="#cara-kerja" class="link-secondary">
+            Lihat cara kerja
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M6 12l4-4-4-4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </a>
+        </div>
+      </div>
+
+      <!-- Right Column: Interactive CSS Mockup Dashboard -->
+      <div class="hero-right">
+        <div class="mockup" aria-label="Contoh tampilan dashboard SMADIMENT">
+          <div class="mock-header">
+            <div class="mock-dots">
+              <span class="mock-dot dr"></span>
+              <span class="mock-dot dy"></span>
+              <span class="mock-dot dg"></span>
+            </div>
+            <span class="mock-title">SMADIMENT Dashboard</span>
+            <span class="mock-badge">Contoh tampilan</span>
+          </div>
+          <div class="mock-body">
+            <!-- 3 KPI Cards -->
+            <div class="mock-kpis">
+              <div class="mock-kpi-card">
+                <span class="kpi-lbl">Total Mention</span>
+                <div class="kpi-val">24,891</div>
+              </div>
+              <div class="mock-kpi-card">
+                <span class="kpi-lbl">Positif</span>
+                <div class="kpi-val green">68%</div>
+              </div>
+              <div class="mock-kpi-card">
+                <span class="kpi-lbl">Reach</span>
+                <div class="kpi-val gold">2.4M</div>
+              </div>
+            </div>
+
+            <!-- Bar Chart -->
+            <div class="mock-chart-card">
+              <div class="chart-top">
+                <span class="chart-lbl">Tren Percakapan Harian</span>
+                <span class="chart-sub">12 Hari Terakhir</span>
+              </div>
+              <div class="bar-chart" aria-label="Grafik volume percakapan">
+                <div class="bar-col" style="--h: 38%;" title="38%"></div>
+                <div class="bar-col" style="--h: 62%;" title="62%"></div>
+                <div class="bar-col" style="--h: 48%;" title="48%"></div>
+                <div class="bar-col" style="--h: 76%;" title="76%"></div>
+                <div class="bar-col" style="--h: 58%;" title="58%"></div>
+                <div class="bar-col" style="--h: 92%;" title="92%"></div>
+                <div class="bar-col" style="--h: 68%;" title="68%"></div>
+                <div class="bar-col" style="--h: 52%;" title="52%"></div>
+                <div class="bar-col" style="--h: 74%;" title="74%"></div>
+                <div class="bar-col" style="--h: 86%;" title="86%"></div>
+                <div class="bar-col" style="--h: 64%;" title="64%"></div>
+                <div class="bar-col" style="--h: 96%;" title="96%"></div>
+              </div>
+            </div>
+
+            <!-- Sentiment Bar -->
+            <div class="mock-sent-card">
+              <div class="sent-top">
+                <span class="sent-lbl">Distribusi Sentimen</span>
+              </div>
+              <div class="sent-bar">
+                <div class="sb-pos" style="width: 68%;" title="Positif: 68%"></div>
+                <div class="sb-neu" style="width: 21%;" title="Netral: 21%"></div>
+                <div class="sb-neg" style="width: 11%;" title="Negatif: 11%"></div>
+              </div>
+              <div class="sent-legend">
+                <div class="sent-item"><span class="s-dot sb-pos"></span>Positif 68%</div>
+                <div class="sent-item"><span class="s-dot sb-neu"></span>Netral 21%</div>
+                <div class="sent-item"><span class="s-dot sb-neg"></span>Negatif 11%</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
-
-    <h1 class="hero-title">
-      Understanding People,<br><em>Empowering Decisions.</em>
-    </h1>
-
-    <p class="hero-sub">
-      Platform analitik media sosial berbasis AI untuk memantau tren secara real-time, mengukur sentimen publik, dan menghasilkan insight strategis yang presisi.
-    </p>
-
-    <a href="{{ route('user.login') }}" class="hero-cta">
-      Mulai Sekarang
-      <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-        <path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-      </svg>
-    </a>
-  </div>
-
-  <!-- Simple hero SVG illustration -->
-  <div class="hero-visual">
-    <svg width="680" height="220" viewBox="0 0 680 220" fill="none" xmlns="http://www.w3.org/2000/svg">
-      <!-- Card background -->
-      <rect x="1" y="1" width="678" height="218" rx="13" fill="rgba(255,255,255,0.02)" stroke="rgba(255,255,255,0.07)" stroke-width="1"/>
-      <!-- Top bar -->
-      <rect x="1" y="1" width="678" height="40" rx="13" fill="rgba(255,255,255,0.03)"/>
-      <rect x="1" y="27" width="678" height="14" fill="rgba(255,255,255,0.03)"/>
-      <!-- Dots -->
-      <circle cx="22" cy="21" r="5" fill="#ff5f56"/>
-      <circle cx="38" cy="21" r="5" fill="#ffbd2e"/>
-      <circle cx="54" cy="21" r="5" fill="#27c93f"/>
-      <!-- Title text placeholder -->
-      <rect x="72" y="16" width="120" height="10" rx="3" fill="rgba(255,255,255,0.1)"/>
-
-      <!-- Stat cards -->
-      <!-- Card 1 -->
-      <rect x="20" y="56" width="180" height="70" rx="8" fill="rgba(255,255,255,0.03)" stroke="rgba(255,255,255,0.07)" stroke-width="1"/>
-      <rect x="32" y="68" width="60" height="7" rx="3" fill="rgba(255,255,255,0.12)"/>
-      <rect x="32" y="82" width="100" height="14" rx="4" fill="rgba(255,255,255,0.2)"/>
-      <rect x="32" y="102" width="44" height="6" rx="3" fill="rgba(255,255,255,0.07)"/>
-
-      <!-- Card 2 -->
-      <rect x="212" y="56" width="110" height="70" rx="8" fill="rgba(255,255,255,0.03)" stroke="rgba(255,255,255,0.07)" stroke-width="1"/>
-      <rect x="224" y="68" width="50" height="7" rx="3" fill="rgba(255,255,255,0.12)"/>
-      <rect x="224" y="82" width="70" height="14" rx="4" fill="#038047" fill-opacity="0.6"/>
-      <rect x="224" y="102" width="44" height="6" rx="3" fill="rgba(255,255,255,0.07)"/>
-
-      <!-- Card 3 -->
-      <rect x="334" y="56" width="110" height="70" rx="8" fill="rgba(255,255,255,0.03)" stroke="rgba(255,255,255,0.07)" stroke-width="1"/>
-      <rect x="346" y="68" width="50" height="7" rx="3" fill="rgba(255,255,255,0.12)"/>
-      <rect x="346" y="82" width="70" height="14" rx="4" fill="#c9a84c" fill-opacity="0.5"/>
-      <rect x="346" y="102" width="44" height="6" rx="3" fill="rgba(255,255,255,0.07)"/>
-
-      <!-- Bar chart -->
-      <rect x="456" y="56" width="204" height="70" rx="8" fill="rgba(255,255,255,0.03)" stroke="rgba(255,255,255,0.07)" stroke-width="1"/>
-      <!-- Bars -->
-      <rect x="468" y="96" width="14" height="20" rx="2" fill="#038047" fill-opacity="0.4"/>
-      <rect x="487" y="88" width="14" height="28" rx="2" fill="#038047" fill-opacity="0.5"/>
-      <rect x="506" y="80" width="14" height="36" rx="2" fill="#038047" fill-opacity="0.65"/>
-      <rect x="525" y="72" width="14" height="44" rx="2" fill="#038047" fill-opacity="0.8"/>
-      <rect x="544" y="78" width="14" height="38" rx="2" fill="#038047" fill-opacity="0.7"/>
-      <rect x="563" y="68" width="14" height="48" rx="2" fill="#038047"/>
-      <rect x="582" y="74" width="14" height="42" rx="2" fill="#038047" fill-opacity="0.75"/>
-      <rect x="601" y="84" width="14" height="32" rx="2" fill="#038047" fill-opacity="0.55"/>
-      <rect x="620" y="90" width="14" height="26" rx="2" fill="#038047" fill-opacity="0.45"/>
-      <!-- X axis line -->
-      <line x1="468" y1="116" x2="644" y2="116" stroke="rgba(255,255,255,0.07)" stroke-width="1"/>
-
-      <!-- Sentiment bar -->
-      <rect x="20" y="142" width="640" height="58" rx="8" fill="rgba(255,255,255,0.025)" stroke="rgba(255,255,255,0.07)" stroke-width="1"/>
-      <rect x="32" y="153" width="60" height="6" rx="3" fill="rgba(255,255,255,0.12)"/>
-      <!-- sentiment bar track -->
-      <rect x="32" y="167" width="614" height="5" rx="10" fill="rgba(255,255,255,0.06)"/>
-      <rect x="32" y="167" width="418" height="5" rx="10" fill="#038047" fill-opacity="0.75"/>
-      <rect x="452" y="167" width="129" height="5" rx="10" fill="#c9a84c" fill-opacity="0.6"/>
-      <rect x="583" y="167" width="63" height="5" rx="10" fill="#e05c5c" fill-opacity="0.6"/>
-      <!-- legend dots + labels -->
-      <circle cx="38" cy="184" r="4" fill="#038047" fill-opacity="0.8"/>
-      <rect x="47" y="180" width="50" height="7" rx="3" fill="rgba(255,255,255,0.12)"/>
-      <circle cx="120" cy="184" r="4" fill="#c9a84c" fill-opacity="0.7"/>
-      <rect x="129" y="180" width="42" height="7" rx="3" fill="rgba(255,255,255,0.1)"/>
-      <circle cx="194" cy="184" r="4" fill="#e05c5c" fill-opacity="0.7"/>
-      <rect x="203" y="180" width="38" height="7" rx="3" fill="rgba(255,255,255,0.1)"/>
-    </svg>
   </div>
 </section>
 
-<!-- FEATURES -->
-<section id="fitur">
+<!-- SECTION 2: FITUR -->
+<section class="sec-screen" id="fitur">
   <div class="wrap">
-    <div class="feat-head">
+    <div class="sec-head-row">
       <div>
-        <div class="sec-label reveal">
-          <div class="sec-label-line"></div>
-          <span>Fitur Unggulan</span>
-        </div>
-        <h2 class="sec-title reveal">Semua yang Anda butuhkan,<br><em>satu platform</em></h2>
+        <h2 class="sec-title">Semua yang Anda butuhkan, satu platform</h2>
       </div>
-      <p class="sec-desc reveal">Dirancang untuk tim analis dan komunikator yang membutuhkan data media sosial yang akurat dan siap digunakan.</p>
+      <p class="sec-desc">Dirancang untuk tim analis dan komunikator yang membutuhkan data media sosial yang akurat, terstruktur, dan siap digunakan.</p>
     </div>
 
-    <div class="feat-grid reveal">
-      <div class="fc">
-        <div class="fc-num">01</div>
-        <div class="fc-icon">
-          <svg viewBox="0 0 24 24" fill="none" stroke="#038047" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <div class="fitur-grid">
+      <!-- Card 1 -->
+      <div class="card-fitur">
+        <div class="card-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="3"/>
             <path d="M2 12h3M19 12h3M12 2v3M12 19v3"/>
             <path d="M4.9 4.9l2.1 2.1M16.9 16.9l2.1 2.1M4.9 19.1l2.1-2.1M16.9 7.1l2.1-2.1"/>
           </svg>
         </div>
-        <div class="fc-title">Monitoring Real-Time</div>
-        <p class="fc-desc">Pantau percakapan di berbagai platform media sosial secara langsung — Twitter, Instagram, Facebook, YouTube, dan lainnya.</p>
+        <h3 class="card-title">Monitoring Real-Time</h3>
+        <p class="card-desc">Pantau percakapan di berbagai saluran media sosial secara langsung dan sinkron dalam satu dasbor terpusat.</p>
       </div>
 
-      <div class="fc">
-        <div class="fc-num">02</div>
-        <div class="fc-icon">
-          <svg viewBox="0 0 24 24" fill="none" stroke="#038047" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <!-- Card 2 -->
+      <div class="card-fitur">
+        <div class="card-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="10"/>
             <path d="M12 2v20M2 12h20"/>
           </svg>
         </div>
-        <div class="fc-title">Plutchik Emotion Analysis</div>
-        <p class="fc-desc">AI kami menganalisis spektrum emosi manusia berdasarkan Plutchik Wheel (Joy, Trust, Fear, Surprise, Sadness, Disgust, Anger, Anticipation).</p>
+        <h3 class="card-title">Plutchik Emotion Analysis</h3>
+        <p class="card-desc">AI menganalisis 8 spektrum emosi manusia secara mendalam untuk menangkap nuansa respons publik secara presisi.</p>
       </div>
 
-      <div class="fc">
-        <div class="fc-num">03</div>
-        <div class="fc-icon">
-          <svg viewBox="0 0 24 24" fill="none" stroke="#038047" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <!-- Card 3 -->
+      <div class="card-fitur">
+        <div class="card-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <rect x="3" y="3" width="18" height="18" rx="2"/>
             <path d="M3 9h18M9 21V9"/>
             <path d="M14 14l2 2 4-4"/>
           </svg>
         </div>
-        <div class="fc-title">Visualisasi SOV & Radar</div>
-        <p class="fc-desc">Visualisasi data komprehensif mulai dari Share of Voice (SOV), Emotion Radar, hingga distribusi tren harian yang interaktif.</p>
+        <h3 class="card-title">Visualisasi SOV & Radar</h3>
+        <p class="card-desc">Sajikan Share of Voice (SOV), Emotion Radar, dan pergerakan tren harian melalui grafik interaktif yang mudah dibaca.</p>
       </div>
 
-      <div class="fc">
-        <div class="fc-num">04</div>
-        <div class="fc-icon">
-          <svg viewBox="0 0 24 24" fill="none" stroke="#038047" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <!-- Card 4 -->
+      <div class="card-fitur">
+        <div class="card-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <path d="M3 3h18v18H3zM3 9h18M9 21V9"/>
           </svg>
         </div>
-        <div class="fc-title">Data Overview</div>
-        <p class="fc-desc">Ringkasan performa project yang komprehensif, mencakup total mention, jangkauan media, hingga ringkasan statistik harian.</p>
+        <h3 class="card-title">Data Overview</h3>
+        <p class="card-desc">Ringkasan menyeluruh metrik performa project, akumulasi total mention, dan jangkauan audiens dalam sekejap.</p>
       </div>
 
-      <div class="fc">
-        <div class="fc-num">05</div>
-        <div class="fc-icon">
-          <svg viewBox="0 0 24 24" fill="none" stroke="#038047" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <!-- Card 5 -->
+      <div class="card-fitur">
+        <div class="card-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
             <polyline points="14 2 14 8 20 8"/>
             <line x1="16" y1="13" x2="8" y2="13"/>
             <line x1="16" y1="17" x2="8" y2="17"/>
-            <polyline points="10 9 9 9 8 9"/>
           </svg>
         </div>
-        <div class="fc-title">Export PDF & PNG</div>
-        <p class="fc-desc">Generate laporan instan untuk setiap widget atau seluruh halaman dalam format PDF/PNG dengan toolbar export yang profesional.</p>
+        <h3 class="card-title">Export PDF & PNG</h3>
+        <p class="card-desc">Unduh laporan analitik instan per widget maupun seluruh halaman dengan template visual yang siap dipresentasikan.</p>
       </div>
 
-      <div class="fc">
-        <div class="fc-num">06</div>
-        <div class="fc-icon">
-          <svg viewBox="0 0 24 24" fill="none" stroke="#038047" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <!-- Card 6 -->
+      <div class="card-fitur">
+        <div class="card-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
             <circle cx="9" cy="7" r="4"/>
             <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
             <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
           </svg>
         </div>
-        <div class="fc-title">Author Analytic</div>
-        <p class="fc-desc">Identifikasi influencer utama dan user paling aktif yang membicarakan topik Anda di berbagai platform media sosial.</p>
+        <h3 class="card-title">Author Analytic</h3>
+        <p class="card-desc">Identifikasi influencer kunci dan akun paling berpengaruh yang menggerakkan opini serta narasi utama di tiap platform.</p>
       </div>
     </div>
   </div>
 </section>
 
-<!-- HOW IT WORKS -->
-<section class="how" id="cara-kerja">
+<!-- SECTION 3: CARA KERJA -->
+<section class="sec-screen sec-cara-kerja" id="cara-kerja">
   <div class="wrap">
-    <div class="how-grid">
+    <div class="sec-head-row">
       <div>
-        <div class="sec-label reveal">
-          <div class="sec-label-line"></div>
-          <span>Cara Kerja</span>
-        </div>
-        <h2 class="sec-title reveal">Dari data mentah<br>ke <em>insight strategis</em></h2>
-        <p class="sec-desc reveal" style="margin-bottom: 40px;">Proses analitik berjalan otomatis, sehingga Anda fokus pada keputusan bukan pengumpulan data.</p>
+        <h2 class="sec-title">Dari data mentah ke insight strategis</h2>
+      </div>
+      <p class="sec-desc">Alur pemrosesan data end-to-end yang berjalan otomatis tanpa membebani pekerjaan manual tim Anda.</p>
+    </div>
 
-        <div class="steps">
-          <div class="step reveal">
-            <div class="step-connector"></div>
-            <div class="step-n">1</div>
-            <div>
-              <div class="step-title">Project & Boolean Query</div>
-              <p class="step-desc">Tentukan parameter monitoring melalui Boolean Query yang presisi untuk memfilter topik atau isu tertentu.</p>
-            </div>
-          </div>
-          <div class="step reveal">
-            <div class="step-connector"></div>
-            <div class="step-n">2</div>
-            <div>
-              <div class="step-title">SMADIMENT Multi-Crawler</div>
-              <p class="step-desc">Crawler kami mengumpulkan data dari Twitter, FB, IG, YT, TikTok, dan Media Online secara sinkron dan otomatis.</p>
-            </div>
-          </div>
-          <div class="step reveal">
-            <div class="step-connector"></div>
-            <div class="step-n">3</div>
-            <div>
-              <div class="step-title">NLP & Emotion Engine</div>
-              <p class="step-desc">Setiap konten diproses melalui Natural Language Processing (NLP) untuk klasifikasi sentimen dan 8 kategori emosi.</p>
-            </div>
-          </div>
-          <div class="step reveal">
-            <div class="step-n">4</div>
-            <div>
-              <div class="step-title">Analytic Output & Export</div>
-              <p class="step-desc">Dapatkan hasil analitik di dashboard interaktif dan unduh dalam format laporan yang siap dipresentasikan.</p>
-            </div>
-          </div>
+    <div class="steps-grid">
+      <!-- Step 1 -->
+      <div class="card-step">
+        <div class="step-num">1</div>
+        <h3 class="step-title">Project & Boolean Query</h3>
+        <p class="step-desc">Tentukan parameter monitoring melalui Boolean Query presisi untuk memfilter topik atau isu tertentu secara spesifik.</p>
+      </div>
+
+      <!-- Step 2 (with chips) -->
+      <div class="card-step">
+        <div class="step-num">2</div>
+        <h3 class="step-title">Multi-Platform Crawler</h3>
+        <p class="step-desc">Crawler kami mengumpulkan data percakapan publik secara otomatis, terstruktur, dan berkala.</p>
+        <div class="chips-group" aria-label="Platform yang didukung">
+          <span class="chip">X</span>
+          <span class="chip">Facebook</span>
+          <span class="chip">Instagram</span>
+          <span class="chip">YouTube</span>
+          <span class="chip">TikTok</span>
+          <span class="chip">Media Online</span>
         </div>
       </div>
 
-      <div class="reveal">
-        <div class="mockup">
-          <div class="mock-bar">
-            <div class="dot dr"></div>
-            <div class="dot dy"></div>
-            <div class="dot dg"></div>
-            <span class="mock-label">SMADIMENT Dashboard</span>
-          </div>
-          <div class="mock-body">
-            <div class="mock-row">
-              <div class="mock-card">
-                <div class="mk-lbl">Total Mention</div>
-                <div class="mk-val">24,891</div>
-              </div>
-              <div class="mock-card">
-                <div class="mk-lbl">Positif</div>
-                <div class="mk-val g">68%</div>
-              </div>
-              <div class="mock-card">
-                <div class="mk-lbl">Reach</div>
-                <div class="mk-val o">2.4M</div>
-              </div>
-            </div>
-            <div class="mock-chart">
-              <div class="bar" style="height:38%"></div>
-              <div class="bar" style="height:60%"></div>
-              <div class="bar" style="height:48%"></div>
-              <div class="bar" style="height:78%"></div>
-              <div class="bar" style="height:58%"></div>
-              <div class="bar" style="height:92%"></div>
-              <div class="bar" style="height:68%"></div>
-              <div class="bar" style="height:52%"></div>
-              <div class="bar" style="height:74%"></div>
-              <div class="bar" style="height:84%"></div>
-              <div class="bar" style="height:60%"></div>
-              <div class="bar" style="height:96%"></div>
-            </div>
-            <div class="mock-sent">
-              <div class="sent-lbl">Distribusi Sentimen</div>
-              <div class="sent-track">
-                <div class="seg seg-p" style="flex:68"></div>
-                <div class="seg seg-n" style="flex:21"></div>
-                <div class="seg seg-e" style="flex:11"></div>
-              </div>
-              <div class="sent-row">
-                <div class="sent-item">
-                  <div class="sent-dot" style="background:var(--green)"></div>
-                  Positif 68%
-                </div>
-                <div class="sent-item">
-                  <div class="sent-dot" style="background:var(--gold)"></div>
-                  Netral 21%
-                </div>
-                <div class="sent-item">
-                  <div class="sent-dot" style="background:#e05c5c"></div>
-                  Negatif 11%
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
+      <!-- Step 3 -->
+      <div class="card-step">
+        <div class="step-num">3</div>
+        <h3 class="step-title">NLP & Emotion Engine</h3>
+        <p class="step-desc">Setiap konten diproses melalui Natural Language Processing (NLP) untuk klasifikasi polaritas sentimen dan 8 spektrum emosi.</p>
+      </div>
+
+      <!-- Step 4 -->
+      <div class="card-step">
+        <div class="step-num">4</div>
+        <h3 class="step-title">Analytic Output & Export</h3>
+        <p class="step-desc">Visualisasi komprehensif disajikan di dasbor interaktif dan siap diekspor ke format laporan PDF/PNG seketika.</p>
       </div>
     </div>
   </div>
 </section>
 
-
-<!-- WHY -->
-<section id="mengapa">
+<!-- SECTION 4: MENGAPA SMADIMENT -->
+<section class="sec-screen" id="mengapa">
   <div class="wrap">
-    <div class="why-grid">
-      <div>
-        <div class="sec-label reveal">
-          <div class="sec-label-line"></div>
-          <span>Mengapa SMADIMENT</span>
-        </div>
-        <h2 class="sec-title reveal">Platform yang<br><em>dirancang untuk hasil</em></h2>
-        <p class="sec-desc reveal">Dibangun dengan teknologi terkini dan pemahaman mendalam tentang kebutuhan tim komunikasi di Indonesia.</p>
+    <div class="why-layout">
+      <!-- Left Column -->
+      <div class="why-info">
+        <h2 class="sec-title">Platform yang dirancang untuk hasil</h2>
+        <p class="sec-desc">
+          Dibangun dengan teknologi kecerdasan buatan mutakhir dan pemahaman mendalam tentang lanskap komunikasi publik di Indonesia.
+        </p>
       </div>
 
-      <div class="why-cards">
-        <div class="wc reveal">
-          <div class="wc-icon">
-            <svg viewBox="0 0 24 24" fill="none" stroke="#038047" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <!-- Right Column: 2x2 Grid -->
+      <div class="why-grid">
+        <!-- Card 1 -->
+        <div class="card-why">
+          <div class="card-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="10"/>
               <path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
             </svg>
           </div>
-          <div>
-            <div class="wc-title">Optimasi Bahasa Indonesia</div>
-            <p class="wc-desc">Model NLP dilatih khusus pada konten bahasa Indonesia, termasuk bahasa gaul, slang, dan dialek regional.</p>
-          </div>
+          <h3 class="card-title">Optimasi Bahasa Indonesia</h3>
+          <p class="card-desc">Model NLP dilatih mengenali ragam bahasa gaul, singkatan, slang daerah, dan konteks percakapan lokal Indonesia.</p>
         </div>
-        <div class="wc reveal">
-          <div class="wc-icon">
-            <svg viewBox="0 0 24 24" fill="none" stroke="#038047" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+
+        <!-- Card 2 -->
+        <div class="card-why">
+          <div class="card-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
               <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
               <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
             </svg>
           </div>
-          <div>
-            <div class="wc-title">Keamanan Data Terjamin</div>
-            <p class="wc-desc">Enkripsi end-to-end dan infrastruktur aman memastikan data Anda terlindungi sepenuhnya.</p>
-          </div>
+          <h3 class="card-title">Keamanan Data Terjamin</h3>
+          <p class="card-desc">Standar perlindungan data ketat dengan enkripsi menyeluruh untuk menjaga kerahasiaan analitik organisasi Anda.</p>
         </div>
-        <div class="wc reveal">
-          <div class="wc-icon">
-            <svg viewBox="0 0 24 24" fill="none" stroke="#038047" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+
+        <!-- Card 3 -->
+        <div class="card-why">
+          <div class="card-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
               <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
             </svg>
           </div>
-          <div>
-            <div class="wc-title">Skalabel & Andal</div>
-            <p class="wc-desc">Arsitektur cloud scalable menangani lonjakan data saat momen viral tanpa gangguan performa.</p>
-          </div>
+          <h3 class="card-title">Skalabel & Andal</h3>
+          <p class="card-desc">Infrastruktur cloud berkinerja tinggi yang siap menangani lonjakan data besar saat topik mendadak viral.</p>
         </div>
-        <div class="wc reveal">
-          <div class="wc-icon">
-            <svg viewBox="0 0 24 24" fill="none" stroke="#038047" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+
+        <!-- Card 4 -->
+        <div class="card-why">
+          <div class="card-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
               <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
               <polyline points="22 4 12 14.01 9 11.01"/>
             </svg>
           </div>
-          <div>
-            <div class="wc-title">Insight yang Actionable</div>
-            <p class="wc-desc">Bukan sekadar data — platform kami menyajikan rekomendasi yang bisa langsung diimplementasikan.</p>
-          </div>
+          <h3 class="card-title">Insight yang Actionable</h3>
+          <p class="card-desc">Bukan sekadar deretan angka mentah, melainkan sinyal jelas untuk tindakan mitigasi dan strategi komunikasi.</p>
         </div>
       </div>
     </div>
   </div>
 </section>
 
-<!-- CTA -->
-<section class="cta-sec">
-  <div class="cta-inner">
-    <div class="cta-line reveal"></div>
-    <h2 class="cta-title reveal">Siap memulai<br><em>analitik yang lebih cerdas?</em></h2>
-    <p class="cta-desc reveal">Mulai pantau media sosial Anda hari ini dan dapatkan insight untuk pengambilan keputusan yang lebih tepat.</p>
-    <a href="{{ route('user.login') }}" class="hero-cta reveal" style="display:inline-flex;">
-      Masuk ke Platform
-      <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-        <path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-      </svg>
-    </a>
+<!-- SECTION 5: CTA + FOOTER (1 LAYAR 100SVH) -->
+<section class="sec-screen sec-cta-footer" id="cta">
+  <div class="wrap cta-center">
+    <div class="cta-inner">
+      <h2 class="cta-title">Siap memulai<br>analitik yang lebih cerdas?</h2>
+      <p class="cta-desc">Mulai pantau isu dan sentimen publik hari ini untuk pengambilan keputusan strategis yang lebih cepat dan terukur.</p>
+      <div class="cta-actions">
+        <a href="{{ route('user.login') }}" class="btn-primary" aria-label="Masuk ke platform SMADIMENT">
+          Masuk ke platform
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </a>
+      </div>
+    </div>
   </div>
+
+  <!-- FOOTER -->
+  <footer>
+    <div class="wrap">
+      <div class="foot-top">
+        <div class="foot-logo">
+          <img src="{{ asset('images/SMADIMENT 2025- warna.png') }}" alt="SMADIMENT Logo">
+        </div>
+        <ul class="foot-links">
+          <li><a href="#fitur">Fitur</a></li>
+          <li><a href="#cara-kerja">Cara Kerja</a></li>
+          <li><a href="#mengapa">Mengapa</a></li>
+          <li><a href="{{ route('user.login') }}">Masuk ke platform</a></li>
+        </ul>
+      </div>
+      <div class="foot-bottom">
+        <p class="foot-copy">&copy; {{ date('Y') }} SMADIMENT. Seluruh hak cipta dilindungi.</p>
+        <p class="foot-powered">Powered by <b>Alcomedia.id</b></p>
+      </div>
+    </div>
+  </footer>
 </section>
 
-<!-- FOOTER -->
-<footer>
-  <div class="foot-inner">
-    <div class="foot-top">
-      <img src="{{ asset('images/SMADIMENT 2025- warna.png') }}" alt="SMADIMENT">
-      <ul class="foot-links">
-        <li><a href="#fitur">Fitur</a></li>
-        <li><a href="#cara-kerja">Cara Kerja</a></li>
-        <li><a href="#mengapa">Mengapa SMADIMENT</a></li>
-        <li><a href="{{ route('user.login') }}">Masuk</a></li>
-      </ul>
-    </div>
-    <div class="foot-bottom">
-      <p class="foot-copy">&copy; {{ date('Y') }} SMADIMENT. Seluruh hak cipta dilindungi.</p>
-      <p class="foot-powered">Powered by <b>Alcomedia.id</b></p>
-    </div>
-  </div>
-</footer>
-
 <script>
-  // Navbar scroll
+  // Navbar scroll background toggle
   const nav = document.getElementById('nav');
-  window.addEventListener('scroll', () => nav.classList.toggle('scrolled', scrollY > 30));
+  window.addEventListener('scroll', () => {
+    nav.classList.toggle('scrolled', window.scrollY > 30);
+  }, { passive: true });
 
-  // Scroll reveal
-  const els = document.querySelectorAll('.reveal');
-  const io = new IntersectionObserver((entries) => {
-    entries.forEach(e => {
-      if (!e.isIntersecting) return;
-      const siblings = [...e.target.parentElement.querySelectorAll('.reveal:not(.on)')];
-      const i = siblings.indexOf(e.target);
-      setTimeout(() => e.target.classList.add('on'), i * 70);
-      io.unobserve(e.target);
+  // Active Nav Link Spy via IntersectionObserver
+  const sections = document.querySelectorAll('section[id]');
+  const navLinks = document.querySelectorAll('.nav-link');
+
+  const navObserver = new IntersectionObserver((entries) => {
+    entries.forEach(entry => {
+      if (entry.isIntersecting) {
+        const id = entry.target.getAttribute('id');
+        navLinks.forEach(link => {
+          const href = link.getAttribute('href');
+          if (href === `#${id}`) {
+            link.classList.add('active');
+          } else {
+            link.classList.remove('active');
+          }
+        });
+      }
     });
-  }, { threshold: 0.1 });
-  els.forEach(el => io.observe(el));
+  }, {
+    rootMargin: '-30% 0px -50% 0px',
+    threshold: 0.1
+  });
+
+  sections.forEach(sec => navObserver.observe(sec));
 </script>
 </body>
 </html>
