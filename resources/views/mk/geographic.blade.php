@@ -135,6 +135,12 @@
 <script>
   @if(count($geoRows) > 0)
   // Geographic Bar Chart
+  const colors = {
+    sage: '#038047',
+    brown: '#025a32',
+    darkTeal: '#1e293b',
+    beige: 'rgba(148, 163, 184, 0.2)'
+  };
   const labels = @json(array_column($geoRows, 'name'));
   const data = @json(array_column($geoRows, 'count'));
   

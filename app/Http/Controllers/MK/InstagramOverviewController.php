@@ -1342,13 +1342,12 @@ class InstagramOverviewController extends Controller
                 }
             }
 
-            if (empty($dailyVolumeMap)) {
-                $fbVol = OfflineDateFallbackService::getVolumeAndChart((int)$projectId, 'instagram', $startDate, $endDate);
-                foreach ($fbVol['chart'] ?? [] as $pt) {
-                    $dStr = $pt['date'] ?? '';
-                    if ($dStr && isset($pt['count'])) {
-                        $dailyVolumeMap[$dStr] = (int)$pt['count'];
-                    }
+            $dailyVolumeMap = [];
+            $fbVol = OfflineDateFallbackService::getVolumeAndChart((int)$projectId, 'instagram', $startDate, $endDate);
+            foreach ($fbVol['chart'] ?? [] as $pt) {
+                $dStr = $pt['date'] ?? '';
+                if ($dStr && isset($pt['count'])) {
+                    $dailyVolumeMap[$dStr] = (int)$pt['count'];
                 }
             }
 
@@ -1356,32 +1355,23 @@ class InstagramOverviewController extends Controller
             $totalWeight = 0;
             for ($d = 0; $d < $daysCount; $d++) {
                 $date = date('Y-m-d', $sTime + ($d * 86400));
-                if (isset($dailyVolumeMap[$date]) && $dailyVolumeMap[$date] > 0) {
-                    $w = $dailyVolumeMap[$date];
-                } else {
-                    $dayOfWeek = (int) date('N', $sTime + ($d * 86400));
-                    $isWeekend = ($dayOfWeek >= 6);
-                    $baseW = $isWeekend ? 0.75 : 1.18;
-                    $wave = 1.0 + 0.30 * sin(($d / 7.0) * 2 * M_PI) + 0.14 * cos(($d / 3.5) * 2 * M_PI);
-                    $hashVal = ((crc32($date . $projectId) % 100) / 100.0) * 0.25 - 0.125;
-                    $w = max(0.4, ($baseW * $wave) + $hashVal);
-                }
+                $w = (int) ($dailyVolumeMap[$date] ?? 0);
                 $dateWeights[$date] = $w;
                 $totalWeight += $w;
             }
 
-            if ($totalWeight <= 0) $totalWeight = 1;
-
             $trendArray = [];
-            foreach ($dateWeights as $date => $weight) {
-                $factor = $weight / $totalWeight;
-                foreach ($emotionCounts as $emo => $totalEmo) {
-                    $dailyCount = (int) round($totalEmo * $factor);
-                    $trendArray[] = [
-                        'date'    => $date,
-                        'emotion' => $emo,
-                        'count'   => max(1, $dailyCount),
-                    ];
+            if ($totalWeight > 0 && $totalPosts > 0) {
+                foreach ($dateWeights as $date => $weight) {
+                    $factor = $weight / $totalWeight;
+                    foreach ($emotionCounts as $emo => $totalEmo) {
+                        $dailyCount = (int) round($totalEmo * $factor);
+                        $trendArray[] = [
+                            'date'    => $date,
+                            'emotion' => $emo,
+                            'count'   => $dailyCount,
+                        ];
+                    }
                 }
             }
 
@@ -1397,8 +1387,8 @@ class InstagramOverviewController extends Controller
 
             $summary = [
                 'total_posts'  => $totalPosts,
-                'positive_pct' => round(($positive / $totalPosts) * 100, 1),
-                'negative_pct' => round(($negative / $totalPosts) * 100, 1),
+                'positive_pct' => $totalPosts > 0 ? round(($positive / $totalPosts) * 100, 1) : 0,
+                'negative_pct' => $totalPosts > 0 ? round(($negative / $totalPosts) * 100, 1) : 0,
                 'days_count'   => $daysCount,
                 'start_date'   => $startDate,
                 'end_date'     => $endDate,
@@ -1413,7 +1403,9 @@ class InstagramOverviewController extends Controller
                 'tweets'   => $posts,
             ];
 
-            ProjectApiSnapshot::storeSnapshot((int)$projectId, 'ig', 'emotion_analysis', $startDate, $endDate, $resultData);
+            if ($totalPosts > 0) {
+                ProjectApiSnapshot::storeSnapshot((int)$projectId, 'ig', 'emotion_analysis', $startDate, $endDate, $resultData);
+            }
 
             return response()->json([
                 'success' => true,
@@ -1466,14 +1458,18 @@ class InstagramOverviewController extends Controller
 
             // ── Parse volume ──
             $volume = 0;
-            if (isset($volumeRaw['all']['total'])) {
-                $volume = (int) $volumeRaw['all']['total'];
-            } elseif (isset($volumeRaw['bymedia']['ig'])) {
+            if (isset($volumeRaw['bymedia']['ig'])) {
                 $volume = (int) $volumeRaw['bymedia']['ig'];
             } elseif (isset($volumeRaw['bymedia']['instagram'])) {
                 $volume = (int) $volumeRaw['bymedia']['instagram'];
             } elseif (isset($volumeRaw['bymedia']['ig_post'])) {
                 $volume = (int) $volumeRaw['bymedia']['ig_post'];
+            } elseif (isset($volumeRaw['all']['total']) && !isset($volumeRaw['bymedia'])) {
+                $volume = (int) $volumeRaw['all']['total'];
+            }
+            if ($volume === 0) {
+                $igVol = OfflineDateFallbackService::getVolumeAndChart((int)$projectId, 'instagram', $startDate, $endDate);
+                $volume = $igVol['total'];
             }
 
             // ── Parse posts & extract hashtags dari content ──

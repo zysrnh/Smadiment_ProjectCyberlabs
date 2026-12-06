@@ -65,17 +65,18 @@ class PlatformDataService
             ];
         }
 
-        $total = max(1, array_sum($globalSentiment));
+        $rawTotal = array_sum($globalSentiment);
+        $denom    = max(1, $rawTotal);
 
         return [
             'summary' => [
                 'total_positive'  => $globalSentiment['positive'],
                 'total_negative'  => $globalSentiment['negative'],
                 'total_neutral'   => $globalSentiment['neutral'],
-                'total_mentions'  => $total,
-                'pct_positive'    => round($globalSentiment['positive'] / $total * 100, 1),
-                'pct_negative'    => round($globalSentiment['negative'] / $total * 100, 1),
-                'pct_neutral'     => round($globalSentiment['neutral']  / $total * 100, 1),
+                'total_mentions'  => $rawTotal,
+                'pct_positive'    => round($globalSentiment['positive'] / $denom * 100, 1),
+                'pct_negative'    => round($globalSentiment['negative'] / $denom * 100, 1),
+                'pct_neutral'     => round($globalSentiment['neutral']  / $denom * 100, 1),
                 'project_count'   => count($projectIds),
             ],
             'projects' => $projectSummaries,
@@ -135,11 +136,14 @@ class PlatformDataService
             try {
                 $sDate = $startDate ?: now()->subDays(30)->format('Y-m-d');
                 $eDate = $endDate   ?: now()->format('Y-m-d');
-                $dbSentiments = ProjectDailySentiment::getDailySentiments((int)$projectId, 'all', $sDate, $eDate);
-                if (!empty($dbSentiments)) {
-                    $pos = array_sum(array_column($dbSentiments, 'positive_count'));
-                    $neg = array_sum(array_column($dbSentiments, 'negative_count'));
-                    $neu = array_sum(array_column($dbSentiments, 'neutral_count'));
+                $row = ProjectDailySentiment::where('project_id', (int)$projectId)
+                    ->whereBetween('date', [$sDate, $eDate])
+                    ->selectRaw('SUM(positive) as pos, SUM(negative) as neg, SUM(neutral) as neu')
+                    ->first();
+                if ($row) {
+                    $pos = (int) ($row->pos ?? 0);
+                    $neg = (int) ($row->neg ?? 0);
+                    $neu = (int) ($row->neu ?? 0);
                     if ($pos + $neg + $neu > 0) {
                         $sentiment = ['positive' => $pos, 'negative' => $neg, 'neutral' => $neu];
                     }
@@ -418,6 +422,12 @@ class PlatformDataService
         $sDate = $startDate ?: now()->subDays(30)->format('Y-m-d');
         $eDate = $endDate   ?: now()->format('Y-m-d');
 
+        $volMedia = $platform === 'news' ? 'doc' : $platform;
+        $volCheck = OfflineDateFallbackService::getVolumeAndChart($pid, $volMedia, $sDate, $eDate);
+        if (($volCheck['total'] ?? 0) === 0) {
+            return [];
+        }
+
         $snap = ProjectApiSnapshot::findSnapshotForQuery($pid, 'all', 'news_mentions_0_1200', $sDate, $eDate)
              ?? ProjectApiSnapshot::findSnapshotForQuery($pid, 'all', 'news_mentions_0_500', $sDate, $eDate)
              ?? ProjectApiSnapshot::findSnapshotForQuery($pid, 'doc', 'articles_doc_all_0', $sDate, $eDate);
@@ -429,6 +439,14 @@ class PlatformDataService
 
         foreach ($all as $item) {
             if (!is_array($item)) continue;
+
+            $dOnly = substr((string) ($item['date_created'] ?? $item['date'] ?? $item['created_at'] ?? ''), 0, 10);
+            if ($dOnly && preg_match('/^\d{4}-\d{2}-\d{2}$/', $dOnly)) {
+                if ($dOnly < $sDate || $dOnly > $eDate) {
+                    continue;
+                }
+            }
+
             $type = strtolower($item['type'] ?? $item['media_type'] ?? $item['media'] ?? '');
 
             $match = match($platform) {

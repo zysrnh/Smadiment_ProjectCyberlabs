@@ -382,7 +382,7 @@ class FacebookOverviewController extends Controller
             }
 
             if ($sub === 'postbylike' && !empty($posts)) {
-                ProjectApiSnapshot::storeSnapshot((int)$projectId, 'fb', 'emotion_analysis', $startDate, $endDate, [
+                ProjectApiSnapshot::storeSnapshot((int)$projectId, 'fb', 'most_viewed_posts', $startDate, $endDate, [
                     'total' => count($posts),
                     'posts' => $posts,
                 ]);
@@ -419,20 +419,23 @@ class FacebookOverviewController extends Controller
             $total = 0;
             try {
                 $result = $this->client->totalAuthors($projectId, 'facebook', $startDate, $endDate);
-                if (isset($result['all'])) {
-                    $total = (int) $result['all'];
-                } elseif (isset($result['bymedia']['fb'])) {
+                if (isset($result['bymedia']['fb'])) {
                     $total = (int) $result['bymedia']['fb'];
                 } elseif (isset($result['bymedia']['facebook'])) {
                     $total = (int) $result['bymedia']['facebook'];
+                } elseif (isset($result['all']) && !isset($result['bymedia'])) {
+                    $total = (int) $result['all'];
                 }
             } catch (\Throwable $e) {
                 Log::warning('Facebook totalUsers live API error: ' . $e->getMessage());
             }
 
             if ($total === 0) {
-                $volData = OfflineDateFallbackService::getVolumeAndChart((int)$projectId, 'facebook', $startDate, $endDate, 12450);
-                $total = max(10, (int) round($volData['total'] * 0.42));
+                $authorsSnap = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'fb', 'total_authors', $startDate, $endDate)
+                    ?? ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'all', 'total_authors', $startDate, $endDate);
+                if (!empty($authorsSnap)) {
+                    $total = (int) ($authorsSnap['bymedia']['fb'] ?? $authorsSnap['bymedia']['facebook'] ?? 0);
+                }
             }
 
             return response()->json(['success' => true, 'data' => ['total' => $total]]);
@@ -457,20 +460,23 @@ class FacebookOverviewController extends Controller
             $total = 0;
             try {
                 $result = $this->client->totalAuthors($projectId, 'facebook', $startDate, $endDate);
-                if (isset($result['all'])) {
-                    $total = (int) $result['all'];
-                } elseif (isset($result['bymedia']['fb'])) {
+                if (isset($result['bymedia']['fb'])) {
                     $total = (int) $result['bymedia']['fb'];
                 } elseif (isset($result['bymedia']['facebook'])) {
                     $total = (int) $result['bymedia']['facebook'];
+                } elseif (isset($result['all']) && !isset($result['bymedia'])) {
+                    $total = (int) $result['all'];
                 }
             } catch (\Throwable $e) {
                 Log::warning('Facebook totalAuthors live API error: ' . $e->getMessage());
             }
 
             if ($total === 0) {
-                $volData = OfflineDateFallbackService::getVolumeAndChart((int)$projectId, 'facebook', $startDate, $endDate, 12450);
-                $total = max(10, (int) round($volData['total'] * 0.42));
+                $authorsSnap = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'fb', 'total_authors', $startDate, $endDate)
+                    ?? ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'all', 'total_authors', $startDate, $endDate);
+                if (!empty($authorsSnap)) {
+                    $total = (int) ($authorsSnap['bymedia']['fb'] ?? $authorsSnap['bymedia']['facebook'] ?? 0);
+                }
             }
 
             return response()->json(['success' => true, 'data' => ['total' => $total]]);
@@ -1188,27 +1194,16 @@ public function aiAnalysisData(Request $request)
 
         // ── Parse volume ──
         $volume = 0;
-        if (isset($volumeRaw['all']['total'])) {
-            $volume = (int) $volumeRaw['all']['total'];
-        } elseif (isset($volumeRaw['bymedia']['fb'])) {
+        if (isset($volumeRaw['bymedia']['fb'])) {
             $volume = (int) $volumeRaw['bymedia']['fb'];
         } elseif (isset($volumeRaw['bymedia']['facebook'])) {
             $volume = (int) $volumeRaw['bymedia']['facebook'];
+        } elseif (isset($volumeRaw['all']['total']) && !isset($volumeRaw['bymedia'])) {
+            $volume = (int) $volumeRaw['all']['total'];
         }
 
         if ($volume === 0) {
-            $platSnap = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'all', 'mention_by_platform', $startDate, $endDate);
-            if (!empty($platSnap['platforms'])) {
-                foreach ($platSnap['platforms'] as $p) {
-                    if (in_array(strtolower($p['media'] ?? ''), ['fb', 'facebook'])) {
-                        $volume = (int)($p['count'] ?? 0);
-                        break;
-                    }
-                }
-            }
-        }
-        if ($volume === 0) {
-            $fbVol = OfflineDateFallbackService::getVolumeAndChart((int)$projectId, 'facebook', $startDate, $endDate, 12450);
+            $fbVol = OfflineDateFallbackService::getVolumeAndChart((int)$projectId, 'facebook', $startDate, $endDate);
             $volume = $fbVol['total'];
         }
 
@@ -1595,36 +1590,18 @@ public function aiAnalysisProxy(Request $request)
         // 3. Ambil postingan Facebook (70+ posts)
         $posts = $this->getFallbackFacebookPosts((int)$projectId, $startDate, $endDate, 100, 'postbylike');
 
-        // 4. Trend array (dinamis, bergelombang sesuai aktivitas harian)
+        // 4. Trend array murni dari data harian asli (tanpa gelombang sintetis)
         $sTime = strtotime($startDate);
         $eTime = strtotime($endDate);
-        if ($eTime <= $sTime) $eTime = $sTime + 86400 * 7;
+        if ($eTime < $sTime) $eTime = $sTime;
         $daysCount = max(1, (int)(($eTime - $sTime) / 86400) + 1);
 
-        // Ambil data volume harian Facebook dari snapshot 'trend_mentions' jika ada
         $dailyVolumeMap = [];
-        $trendSnap = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'all', 'trend_mentions', $startDate, $endDate);
-        if (!empty($trendSnap['data']) && is_array($trendSnap['data'])) {
-            foreach ($trendSnap['data'] as $pData) {
-                if (in_array(strtolower($pData['key'] ?? ''), ['fb', 'facebook'])) {
-                    foreach ($pData['data'] ?? [] as $pt) {
-                        $dStr = $pt['date'] ?? '';
-                        if ($dStr && isset($pt['count'])) {
-                            $dailyVolumeMap[$dStr] = (int)$pt['count'];
-                        }
-                    }
-                    break;
-                }
-            }
-        }
-
-        if (empty($dailyVolumeMap)) {
-            $fbVol = OfflineDateFallbackService::getVolumeAndChart((int)$projectId, 'facebook', $startDate, $endDate, 12450);
-            foreach ($fbVol['chart'] ?? [] as $pt) {
-                $dStr = $pt['date'] ?? '';
-                if ($dStr && isset($pt['count'])) {
-                    $dailyVolumeMap[$dStr] = (int)$pt['count'];
-                }
+        $fbVol = OfflineDateFallbackService::getVolumeAndChart((int)$projectId, 'facebook', $startDate, $endDate);
+        foreach ($fbVol['chart'] ?? [] as $pt) {
+            $dStr = $pt['date'] ?? '';
+            if ($dStr && isset($pt['count'])) {
+                $dailyVolumeMap[$dStr] = (int)$pt['count'];
             }
         }
 
@@ -1632,32 +1609,23 @@ public function aiAnalysisProxy(Request $request)
         $totalWeight = 0;
         for ($d = 0; $d < $daysCount; $d++) {
             $date = date('Y-m-d', $sTime + ($d * 86400));
-            if (isset($dailyVolumeMap[$date]) && $dailyVolumeMap[$date] > 0) {
-                $w = $dailyVolumeMap[$date];
-            } else {
-                $dayOfWeek = (int) date('N', $sTime + ($d * 86400));
-                $isWeekend = ($dayOfWeek >= 6);
-                $baseW = $isWeekend ? 0.72 : 1.15;
-                $wave = 1.0 + 0.28 * sin(($d / 7.0) * 2 * M_PI) + 0.12 * cos(($d / 3.5) * 2 * M_PI);
-                $hashVal = ((crc32($date . $projectId) % 100) / 100.0) * 0.25 - 0.125;
-                $w = max(0.4, ($baseW * $wave) + $hashVal);
-            }
+            $w = (int) ($dailyVolumeMap[$date] ?? 0);
             $dateWeights[$date] = $w;
             $totalWeight += $w;
         }
 
-        if ($totalWeight <= 0) $totalWeight = 1;
-
         $trendArray = [];
-        foreach ($dateWeights as $date => $weight) {
-            $factor = $weight / $totalWeight;
-            foreach ($emotionCounts as $emo => $totalEmo) {
-                $dailyCount = (int) round($totalEmo * $factor);
-                $trendArray[] = [
-                    'date'    => $date,
-                    'emotion' => $emo,
-                    'count'   => max(1, $dailyCount),
-                ];
+        if ($totalWeight > 0 && $totalPosts > 0) {
+            foreach ($dateWeights as $date => $weight) {
+                $factor = $weight / $totalWeight;
+                foreach ($emotionCounts as $emo => $totalEmo) {
+                    $dailyCount = (int) round($totalEmo * $factor);
+                    $trendArray[] = [
+                        'date'    => $date,
+                        'emotion' => $emo,
+                        'count'   => $dailyCount,
+                    ];
+                }
             }
         }
 
@@ -1673,8 +1641,8 @@ public function aiAnalysisProxy(Request $request)
 
         $summary = [
             'total_posts'  => $totalPosts,
-            'positive_pct' => round(($positive / $totalPosts) * 100, 1),
-            'negative_pct' => round(($negative / $totalPosts) * 100, 1),
+            'positive_pct' => $totalPosts > 0 ? round(($positive / $totalPosts) * 100, 1) : 0,
+            'negative_pct' => $totalPosts > 0 ? round(($negative / $totalPosts) * 100, 1) : 0,
             'days_count'   => $daysCount,
             'start_date'   => $startDate,
             'end_date'     => $endDate,
@@ -1689,7 +1657,9 @@ public function aiAnalysisProxy(Request $request)
             'tweets'   => $posts,
         ];
 
-        ProjectApiSnapshot::storeSnapshot((int)$projectId, 'fb', 'emotion_analysis', $startDate, $endDate, $resultData);
+        if ($totalPosts > 0) {
+            ProjectApiSnapshot::storeSnapshot((int)$projectId, 'fb', 'emotion_analysis', $startDate, $endDate, $resultData);
+        }
 
         return response()->json([
             'success' => true,

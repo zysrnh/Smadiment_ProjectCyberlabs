@@ -134,31 +134,19 @@ class ProjectApiSnapshot extends Model
                 ->first();
         }
 
-        // 3. Fallback to latest snapshot of exact endpoint_key
+        // 3. Fallback to latest OVERLAPPING snapshot of exact endpoint_key (never cross disjoint ranges like Jul 1-15 vs Jul 16-31)
         if (!$record) {
-            $metricEndpoints = [
-                'trend_mentions', 'mention_by_platform', 'mentions_by_weekday', 
-                'mentions_by_hour', 'sentiment_by_media', 'snt_totals_all', 
-                'sentiment_by_time', 'sentiment_engagement', 'trend_by_media'
-            ];
-
-            $sMonth = Carbon::parse($startDate)->format('Y-m');
-            $eMonth = Carbon::parse($endDate)->format('Y-m');
-
-            $query = static::where('project_id', $projectId)
+            $record = static::where('project_id', $projectId)
                 ->where('media', $media)
                 ->where('endpoint_key', $endpointKey)
-                ->where(function ($q) use ($sMonth, $eMonth) {
-                    $q->whereRaw("SUBSTR(start_date, 1, 7) <= ?", [$eMonth])
-                      ->whereRaw("SUBSTR(end_date, 1, 7) >= ?", [$sMonth]);
-                });
-
-            $record = $query->orderBy('end_date', 'desc')
+                ->where('start_date', '<=', $eDate)
+                ->where('end_date', '>=', $sDate)
+                ->orderBy('end_date', 'desc')
                 ->orderBy('synced_at', 'desc')
                 ->first();
         }
 
-        // 4. Family prefix fallback (e.g. news_mentions_*, articles_*) - Wajib dalam bulan yang sama
+        // 4. Family prefix fallback (e.g. news_mentions_*, articles_*) - Wajib tanggal overlap (bukan beda paruh bulan)
         if (!$record) {
             $prefix = null;
             if (str_starts_with($endpointKey, 'news_mentions_')) {
@@ -168,15 +156,10 @@ class ProjectApiSnapshot extends Model
             }
 
             if ($prefix) {
-                $sMonth = Carbon::parse($startDate)->format('Y-m');
-                $eMonth = Carbon::parse($endDate)->format('Y-m');
-
                 $record = static::where('project_id', $projectId)
                     ->where('endpoint_key', 'like', $prefix)
-                    ->where(function ($q) use ($sMonth, $eMonth) {
-                        $q->whereRaw("SUBSTR(start_date, 1, 7) <= ?", [$eMonth])
-                          ->whereRaw("SUBSTR(end_date, 1, 7) >= ?", [$sMonth]);
-                    })
+                    ->where('start_date', '<=', $eDate)
+                    ->where('end_date', '>=', $sDate)
                     ->orderBy('synced_at', 'desc')
                     ->first();
             }

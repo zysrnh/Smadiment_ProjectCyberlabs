@@ -357,18 +357,23 @@
                 }
 
                 $total = 0;
-                if (isset($result['all'])) {
-                    $total = (int) $result['all'];
-                } elseif (isset($result['bymedia']['twit'])) {
+                if (isset($result['bymedia']['twit'])) {
                     $total = (int) $result['bymedia']['twit'];
+                } elseif (isset($result['bymedia']['twitter'])) {
+                    $total = (int) $result['bymedia']['twitter'];
+                } elseif (isset($result['all']) && !isset($result['bymedia'])) {
+                    $total = (int) $result['all'];
                 }
 
                 // Fallback to database snapshot for total authors (no ratio fabrication)
                 if ($total === 0) {
-                    $authorsSnap = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'twit', 'total_authors', $startDate, $endDate)
-                        ?? ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'all', 'total_authors', $startDate, $endDate);
-                    if (!empty($authorsSnap)) {
-                        $total = (int) ($authorsSnap['bymedia']['twit'] ?? $authorsSnap['all'] ?? 0);
+                    $volCheck = OfflineDateFallbackService::getVolumeAndChart((int)$projectId, 'twitter', $startDate, $endDate);
+                    if (($volCheck['total'] ?? 0) > 0) {
+                        $authorsSnap = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'twit', 'total_authors', $startDate, $endDate)
+                            ?? ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'all', 'total_authors', $startDate, $endDate);
+                        if (!empty($authorsSnap)) {
+                            $total = (int) ($authorsSnap['bymedia']['twit'] ?? $authorsSnap['bymedia']['twitter'] ?? (!isset($authorsSnap['bymedia']) ? ($authorsSnap['all'] ?? 0) : 0));
+                        }
                     }
                 }
 
@@ -492,22 +497,22 @@
 
                 $result = [];
                 try {
-                    $result = $this->client->sentimentTotal($projectId, $startDate, $endDate);
+                    $result = $this->client->sentimentMedia((string)$projectId, $startDate, $endDate);
                 } catch (\Throwable $e) {
-                    Log::warning('X sentimentTotal live API failed: ' . $e->getMessage());
+                    Log::warning('X sentimentMedia live API failed: ' . $e->getMessage());
                 }
 
                 $positive = 0; $negative = 0; $neutral = 0;
 
-                if (isset($result['pos']) && isset($result['neg']) && isset($result['net'])) {
+                $twitData = $result['bymedia']['twit'] ?? $result['bymedia']['twitter'] ?? $result['bymedia']['x'] ?? null;
+                if (is_array($twitData)) {
+                    $positive = (int) ($twitData['pos'] ?? $twitData['positive'] ?? 0);
+                    $negative = (int) ($twitData['neg'] ?? $twitData['negative'] ?? 0);
+                    $neutral  = (int) ($twitData['net'] ?? $twitData['neu'] ?? $twitData['neutral'] ?? 0);
+                } elseif (isset($result['pos'], $result['neg'], $result['net']) && !isset($result['bymedia'])) {
                     $positive = (int) $result['pos'];
                     $negative = (int) $result['neg'];
                     $neutral  = (int) $result['net'];
-                } elseif (isset($result['bymedia']['twit'])) {
-                    $twitData = $result['bymedia']['twit'];
-                    $positive = isset($twitData['pos']) ? (int) $twitData['pos'] : 0;
-                    $negative = isset($twitData['neg']) ? (int) $twitData['neg'] : 0;
-                    $neutral  = isset($twitData['net']) ? (int) $twitData['net'] : 0;
                 }
 
                 // Fallback to database snapshots
@@ -658,7 +663,7 @@
                                 'profile_url'       => $fp['avatar_url'] ?? '',
                                 'profile_image_url' => $fp['avatar_url'] ?? '',
                                 'followers'         => (int)($fp['author']['flw_cnt'] ?? 0),
-                                'following'         => 350,
+                                'following'         => (int)($fp['author']['flwng_cnt'] ?? $fp['author']['friends_count'] ?? 0),
                                 'mentions'          => 0,
                                 'replies'           => 0,
                                 'retweets'          => 0,
@@ -1175,21 +1180,18 @@
                 }
 
                 if (empty($result) || !is_array($result)) {
-                    $snap = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'twit', 'authors_age', $startDate, $endDate)
-                         ?? ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'all', 'authors_age', $startDate, $endDate);
-                    if (!empty($snap) && is_array($snap)) {
-                        $result = $snap;
+                    $volCheck = OfflineDateFallbackService::getVolumeAndChart((int)$projectId, 'twitter', $startDate, $endDate);
+                    if (($volCheck['total'] ?? 0) > 0) {
+                        $snap = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'twit', 'authors_age', $startDate, $endDate)
+                             ?? ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'all', 'authors_age', $startDate, $endDate);
+                        if (!empty($snap) && is_array($snap)) {
+                            $result = $snap;
+                        }
                     }
                 }
 
                 if (empty($result) || !is_array($result)) {
-                    $result = [
-                        ['name' => '18-24', 'age_group' => '18-24', 'author_freq' => 1240, 'post_freq' => 5430],
-                        ['name' => '25-34', 'age_group' => '25-34', 'author_freq' => 3150, 'post_freq' => 14200],
-                        ['name' => '35-44', 'age_group' => '35-44', 'author_freq' => 2080, 'post_freq' => 9820],
-                        ['name' => '45-54', 'age_group' => '45-54', 'author_freq' => 890,  'post_freq' => 3760],
-                        ['name' => '55+',   'age_group' => '55+',   'author_freq' => 320,  'post_freq' => 1150],
-                    ];
+                    $result = [];
                 } else {
                     ProjectApiSnapshot::storeSnapshot((int)$projectId, 'twit', 'authors_age', $startDate, $endDate, $result);
                 }
@@ -1241,18 +1243,18 @@
                 }
 
                 if (empty($result) || !is_array($result)) {
-                    $snap = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'twit', 'authors_gender', $startDate, $endDate)
-                         ?? ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'all', 'authors_gender', $startDate, $endDate);
-                    if (!empty($snap) && is_array($snap)) {
-                        $result = $snap;
+                    $volCheck = OfflineDateFallbackService::getVolumeAndChart((int)$projectId, 'twitter', $startDate, $endDate);
+                    if (($volCheck['total'] ?? 0) > 0) {
+                        $snap = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'twit', 'authors_gender', $startDate, $endDate)
+                             ?? ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'all', 'authors_gender', $startDate, $endDate);
+                        if (!empty($snap) && is_array($snap)) {
+                            $result = $snap;
+                        }
                     }
                 }
 
                 if (empty($result) || !is_array($result)) {
-                    $result = [
-                        ['gender' => 'male',   'name' => 'male',   'author_freq' => 4520, 'post_freq' => 20430],
-                        ['gender' => 'female', 'name' => 'female', 'author_freq' => 3160, 'post_freq' => 13930],
-                    ];
+                    $result = [];
                 } else {
                     ProjectApiSnapshot::storeSnapshot((int)$projectId, 'twit', 'authors_gender', $startDate, $endDate, $result);
                 }
@@ -1304,18 +1306,18 @@
                 }
 
                 if (empty($result) || !is_array($result)) {
-                    $snap = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'twit', 'authors_type', $startDate, $endDate)
-                         ?? ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'all', 'authors_type', $startDate, $endDate);
-                    if (!empty($snap) && is_array($snap)) {
-                        $result = $snap;
+                    $volCheck = OfflineDateFallbackService::getVolumeAndChart((int)$projectId, 'twitter', $startDate, $endDate);
+                    if (($volCheck['total'] ?? 0) > 0) {
+                        $snap = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'twit', 'authors_type', $startDate, $endDate)
+                             ?? ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'all', 'authors_type', $startDate, $endDate);
+                        if (!empty($snap) && is_array($snap)) {
+                            $result = $snap;
+                        }
                     }
                 }
 
                 if (empty($result) || !is_array($result)) {
-                    $result = [
-                        ['is_organization' => 'non-org', 'name' => 'non-org', 'author_freq' => 6820, 'post_freq' => 28140],
-                        ['is_organization' => 'is-org',  'name' => 'is-org',  'author_freq' => 860,  'post_freq' => 6220],
-                    ];
+                    $result = [];
                 } else {
                     ProjectApiSnapshot::storeSnapshot((int)$projectId, 'twit', 'authors_type', $startDate, $endDate, $result);
                 }
@@ -2581,11 +2583,11 @@
             return response()->json(['success' => false, 'error' => 'project_id required'], 422);
         }
 
-        // ── 0. Cek snapshot emotion_analysis di database terlebih dahulu ──
-        $existingSnapshot = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'twit', 'emotion_analysis', $startDate, $endDate);
+        // ── 0. Cek snapshot emotion_analysis (exact date range match only) ──
+        $existingSnapshot = ProjectApiSnapshot::getSnapshot((int)$projectId, 'twit', 'emotion_analysis', $startDate, $endDate);
         if (!empty($existingSnapshot) && is_array($existingSnapshot) && !empty($existingSnapshot['emotions'])) {
             $snapTotal = (int) ($existingSnapshot['summary']['total_posts'] ?? 0);
-            if ($snapTotal > 500) {
+            if ($snapTotal > 1000) {
                 return response()->json([
                     'success' => true,
                     'data'    => $existingSnapshot,
@@ -2613,11 +2615,36 @@
         ];
 
         try {
-            // ─── 1. Fetch tweets by engagement (User Request) ────────────────────
+            // ─── 0b. Authoritative X sentiment totals & daily volume ──────────────
+            $realPos = 0; $realNeg = 0; $realNeu = 0;
+            try {
+                $sntRes = $this->client->sentimentMedia((string)$projectId, $startDate, $endDate);
+                $twSnt = $sntRes['bymedia']['twit'] ?? $sntRes['bymedia']['twitter'] ?? $sntRes['bymedia']['x'] ?? null;
+                if (is_array($twSnt)) {
+                    $realPos = (int) ($twSnt['pos'] ?? $twSnt['positive'] ?? 0);
+                    $realNeg = (int) ($twSnt['neg'] ?? $twSnt['negative'] ?? 0);
+                    $realNeu = (int) ($twSnt['net'] ?? $twSnt['neu'] ?? $twSnt['neutral'] ?? 0);
+                }
+            } catch (\Throwable $e) {
+                Log::warning('emotionAnalysis sentimentMedia failed', ['error' => $e->getMessage()]);
+            }
+
+            if ($realPos === 0 && $realNeg === 0 && $realNeu === 0) {
+                $fbSnt = OfflineDateFallbackService::getSentimentTotals((int)$projectId, 'twitter', $startDate, $endDate);
+                $realPos = (int) ($fbSnt['positive'] ?? 0);
+                $realNeg = (int) ($fbSnt['negative'] ?? 0);
+                $realNeu = (int) ($fbSnt['neutral'] ?? 0);
+            }
+
+            $realTotal = $realPos + $realNeg + $realNeu;
+            $volData = OfflineDateFallbackService::getVolumeAndChart((int)$projectId, 'twitter', $startDate, $endDate);
+            $hasVolume = ($realTotal > 0) || (($volData['total'] ?? 0) > 0);
+
+            // ─── 1. Fetch tweets by engagement ────────────────────────────────────
             $allEngagementPosts = [];
             $seenIds = [];
             $subOptions = ['postbyview', 'postbyrt', 'postbyfav'];
-            
+
             foreach ($subOptions as $sub) {
                 try {
                     $result = $this->client->mostStatus($projectId, 'twitter', $startDate, $endDate, 0, 23, 100, $sub);
@@ -2647,26 +2674,24 @@
                 }
             }
 
-            // Fallback 2: synthesize real X posts from snapshots/fallbacks
-            if (empty($allEngagementPosts)) {
+            // Fallback 2 & 3: only load snapshots / sample posts if this date range has X volume
+            if (empty($allEngagementPosts) && $hasVolume) {
                 $snapRt = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'twit', 'most_retweets', $startDate, $endDate);
                 if (!empty($snapRt) && is_array($snapRt)) {
                     $allEngagementPosts = $snapRt;
                 }
             }
 
-            // Fallback 3: getFallbackXPosts (extracts real tw-* from news_mentions + safe fallbacks)
-            if (empty($allEngagementPosts)) {
+            if (empty($allEngagementPosts) && $hasVolume) {
                 $allEngagementPosts = $this->getFallbackXPosts((int)$projectId, $startDate, $endDate, 100);
             }
 
-            // ─── 2. Aggregate counts and build trend ───────────────────────────
+            // ─── 2. Process sample tweets & fallback sample sentiment ─────────────
             $trendBySentiment = [];
-            $sentimentTotals  = ['positive' => 0, 'negative' => 0, 'neutral' => 0];
+            $sampleTotals     = ['positive' => 0, 'negative' => 0, 'neutral' => 0];
             $processedTweets  = [];
 
             foreach ($allEngagementPosts as $item) {
-                // Determine sentiment bucket
                 $rawSentiment = strtolower($item['sentiment_str'] ?? $item['sentiment'] ?? '');
                 if (empty($rawSentiment)) {
                     $classVal = (string) ($item['class_sentiment'] ?? $item['sentiment_id'] ?? '0');
@@ -2678,9 +2703,8 @@
                 }
 
                 $bucket = str_contains($rawSentiment, 'pos') ? 'positive' : (str_contains($rawSentiment, 'neg') ? 'negative' : 'neutral');
-                $sentimentTotals[$bucket]++;
+                $sampleTotals[$bucket]++;
 
-                // Trends by date
                 $dateKey = substr($item['date_created'] ?? '', 0, 10);
                 if ($dateKey && preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateKey)) {
                     if (!isset($trendBySentiment[$dateKey])) {
@@ -2689,7 +2713,6 @@
                     $trendBySentiment[$dateKey][$bucket]++;
                 }
 
-                // Prepare tweet for display
                 $twScr  = ltrim((string) ($item['author_scr_name'] ?? $item['author']['scr_name'] ?? $item['name'] ?? $item['author_id'] ?? ''), '@');
                 $twSid  = (string) ($item['sub_id'] ?? '');
                 $twUrl  = trim((string) ($item['url'] ?? ''));
@@ -2716,10 +2739,13 @@
                 ];
             }
 
-            // Sort processed tweets by total engagement
             usort($processedTweets, fn($a, $b) => ($b['likes'] + $b['retweets'] + $b['replies']) - ($a['likes'] + $a['retweets'] + $a['replies']));
 
-            // ─── 3. Final Emotion Analysis Distribution ────────────────────────
+            $sentimentTotals = $realTotal > 0
+                ? ['positive' => $realPos, 'negative' => $realNeg, 'neutral' => $realNeu]
+                : ($hasVolume ? $sampleTotals : ['positive' => 0, 'negative' => 0, 'neutral' => 0]);
+
+            // ─── 3. Final Emotion Analysis Distribution ───────────────────────────
             $emotionCounts = [
                 'joy' => 0, 'trust' => 0, 'fear' => 0, 'surprise' => 0,
                 'sadness' => 0, 'disgust' => 0, 'anger' => 0, 'anticipation' => 0,
@@ -2732,16 +2758,34 @@
                 }
             }
 
-            // ─── 4. Build Trend array ────────────────────────────────────────
-            ksort($trendBySentiment);
+            // ─── 4. Build Trend array using real daily X volumes ──────────────────
             $trendArray = [];
-            foreach ($trendBySentiment as $date => $buckets) {
-                foreach ($emotionMap as $bucket => $proportions) {
-                    $bucketCount = $buckets[$bucket] ?? 0;
-                    foreach ($proportions as $emotion => $ratio) {
-                        $count = (int) round($bucketCount * $ratio);
-                        if ($count > 0) {
-                            $trendArray[] = ['date' => $date, 'emotion' => $emotion, 'count' => $count];
+            $chartDates  = $volData['chart']['dates']  ?? [];
+            $chartValues = $volData['chart']['values'] ?? [];
+            $dailySum    = array_sum($chartValues);
+
+            if ($dailySum > 0 && count($chartDates) === count($chartValues)) {
+                foreach ($chartDates as $idx => $date) {
+                    $dayVol = (int) ($chartValues[$idx] ?? 0);
+                    if ($dayVol <= 0) continue;
+                    $weight = $dayVol / $dailySum;
+                    foreach ($emotionCounts as $emotion => $totalEmo) {
+                        $cnt = (int) round($totalEmo * $weight);
+                        if ($cnt > 0) {
+                            $trendArray[] = ['date' => $date, 'emotion' => $emotion, 'count' => $cnt];
+                        }
+                    }
+                }
+            } elseif (!empty($trendBySentiment) && $hasVolume) {
+                ksort($trendBySentiment);
+                foreach ($trendBySentiment as $date => $buckets) {
+                    foreach ($emotionMap as $bucket => $proportions) {
+                        $bucketCount = $buckets[$bucket] ?? 0;
+                        foreach ($proportions as $emotion => $ratio) {
+                            $count = (int) round($bucketCount * $ratio);
+                            if ($count > 0) {
+                                $trendArray[] = ['date' => $date, 'emotion' => $emotion, 'count' => $count];
+                            }
                         }
                     }
                 }
@@ -3098,33 +3142,27 @@ public function mostEngagementData(Request $request)
                         ?? $this->getFallbackXPosts((int)$projectId, $startDate, $endDate, 50);
         }
 
+        $volFallback = OfflineDateFallbackService::getVolumeAndChart((int)$projectId, 'twitter', $startDate, $endDate);
+        $hasTwitVol  = ($volFallback['total'] ?? 0) > 0;
+
         $hashtagsRaw = [];
         try {
             $hashtagsRaw = $this->client->topHashtags($projectId, 'twit', $startDate, $endDate);
         } catch (\Throwable $e) {
             Log::warning('aiAnalysisData topHashtags error', ['error' => $e->getMessage()]);
         }
-        if (empty($hashtagsRaw)) {
-            $hashtagsRaw = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'twit', 'top_hashtags', $startDate, $endDate)
-                        ?? [
-                            ['name' => 'Prabowo', 'size' => 450],
-                            ['name' => 'IndonesiaMaju', 'size' => 380],
-                            ['name' => 'KemhanRI', 'size' => 290],
-                            ['name' => 'PrabowoSubianto', 'size' => 240],
-                            ['name' => 'Pilpres2024', 'size' => 195],
-                            ['name' => 'KabinetMerahPutih', 'size' => 170],
-                        ];
+        if (empty($hashtagsRaw) && $hasTwitVol) {
+            $hashtagsRaw = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'twit', 'top_hashtags', $startDate, $endDate) ?? [];
         }
 
         $sentimentRaw = [];
         try {
-            $sentimentRaw = $this->client->sentimentTotal($projectId, $startDate, $endDate);
+            $sentimentRaw = $this->client->sentimentMedia((string)$projectId, $startDate, $endDate);
         } catch (\Throwable $e) {
-            Log::warning('aiAnalysisData sentimentTotal error', ['error' => $e->getMessage()]);
+            Log::warning('aiAnalysisData sentimentMedia error', ['error' => $e->getMessage()]);
         }
-        if (empty($sentimentRaw)) {
-            $sentimentRaw = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'twit', 'sentiment_total', $startDate, $endDate)
-                         ?? ['pos' => 1845, 'neg' => 420, 'net' => 960];
+        if (empty($sentimentRaw) && $hasTwitVol) {
+            $sentimentRaw = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'twit', 'sentiment_total', $startDate, $endDate) ?? [];
         }
 
         $activeRaw = [];
@@ -3133,7 +3171,7 @@ public function mostEngagementData(Request $request)
         } catch (\Throwable $e) {
             Log::warning('aiAnalysisData mostActiveUsers error', ['error' => $e->getMessage()]);
         }
-        if (empty($activeRaw)) {
+        if (empty($activeRaw) && $hasTwitVol) {
             $activeRaw = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'twit', 'most_active_users', $startDate, $endDate);
         }
 
@@ -3143,7 +3181,7 @@ public function mostEngagementData(Request $request)
         } catch (\Throwable $e) {
             Log::warning('aiAnalysisData volumeTotal error', ['error' => $e->getMessage()]);
         }
-        if (empty($volumeRaw)) {
+        if (empty($volumeRaw) && $hasTwitVol) {
             $volumeRaw = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'twit', 'volume_total', $startDate, $endDate);
         }
 
@@ -3162,24 +3200,23 @@ public function mostEngagementData(Request $request)
         }
 
         if ($volume === 0) {
-            $volFallback = OfflineDateFallbackService::getVolumeAndChart((int)$projectId, 'twitter', $startDate, $endDate);
-            $volume = $volFallback['total'];
+            $volume = (int) ($volFallback['total'] ?? 0);
         }
 
-        // ── Parse sentiment ──
+        // ── Parse sentiment (X / twit specific) ──
         $positive = 0; $negative = 0; $neutral = 0;
-        if (isset($sentimentRaw['pos'], $sentimentRaw['neg'], $sentimentRaw['net'])) {
+        $twData = $sentimentRaw['bymedia']['twit'] ?? $sentimentRaw['bymedia']['twitter'] ?? $sentimentRaw['bymedia']['x'] ?? null;
+        if (is_array($twData)) {
+            $positive = (int) ($twData['pos'] ?? $twData['positive'] ?? 0);
+            $negative = (int) ($twData['neg'] ?? $twData['negative'] ?? 0);
+            $neutral  = (int) ($twData['net'] ?? $twData['neu'] ?? $twData['neutral'] ?? 0);
+        } elseif (isset($sentimentRaw['pos'], $sentimentRaw['neg'], $sentimentRaw['net']) && !isset($sentimentRaw['bymedia'])) {
             $positive = (int) $sentimentRaw['pos'];
             $negative = (int) $sentimentRaw['neg'];
             $neutral  = (int) $sentimentRaw['net'];
-        } elseif (isset($sentimentRaw['bymedia']['twit'])) {
-            $d        = $sentimentRaw['bymedia']['twit'];
-            $positive = (int) ($d['pos'] ?? 0);
-            $negative = (int) ($d['neg'] ?? 0);
-            $neutral  = (int) ($d['net'] ?? 0);
         }
 
-        if ($positive === 0 && $negative === 0 && $neutral === 0) {
+        if ($positive === 0 && $negative === 0 && $neutral === 0 && $hasTwitVol) {
             $sntSnap = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'all', 'sentiment_engagement', $startDate, $endDate);
             if (!empty($sntSnap['sentiment_media'])) {
                 foreach ($sntSnap['sentiment_media'] as $sm) {
@@ -3193,9 +3230,10 @@ public function mostEngagementData(Request $request)
             }
         }
         if ($positive === 0 && $negative === 0 && $neutral === 0) {
-            $positive = 1845;
-            $negative = 420;
-            $neutral  = 960;
+            $fbSnt = OfflineDateFallbackService::getSentimentTotals((int)$projectId, 'twitter', $startDate, $endDate);
+            $positive = (int) ($fbSnt['positive'] ?? 0);
+            $negative = (int) ($fbSnt['negative'] ?? 0);
+            $neutral  = (int) ($fbSnt['neutral'] ?? 0);
         }
 
         // ── Parse hashtags (filter twit only) ──
@@ -3213,22 +3251,26 @@ public function mostEngagementData(Request $request)
                 }
             }
         }
-        if (empty($hashtags)) {
-            $hashtags = [
-                ['name' => 'Prabowo', 'size' => 450],
-                ['name' => 'IndonesiaMaju', 'size' => 380],
-                ['name' => 'KemhanRI', 'size' => 290],
-                ['name' => 'PrabowoSubianto', 'size' => 240],
-                ['name' => 'Pilpres2024', 'size' => 195],
-                ['name' => 'KabinetMerahPutih', 'size' => 170],
-            ];
+        if (empty($hashtags) && $volume > 0) {
+            $fbPostsForTags = $this->getFallbackXPosts((int)$projectId, $startDate, $endDate, 50);
+            $tagMap = [];
+            foreach ($fbPostsForTags as $fp) {
+                $txt = (string) ($fp['content'] ?? '');
+                if (preg_match_all('/#([A-Za-z0-9_]{2,})/', $txt, $m)) {
+                    foreach ($m[1] as $tg) {
+                        $k = strtolower($tg);
+                        $tagMap[$k] = ['name' => $tg, 'size' => ($tagMap[$k]['size'] ?? 0) + 1];
+                    }
+                }
+            }
+            $hashtags = array_values($tagMap);
         }
         usort($hashtags, fn($a, $b) => $b['size'] - $a['size']);
 
         // ── Parse most active users (filter Twitter only) ──
         $activeUsers = [];
         $activeList = $activeRaw['data']['data'] ?? $activeRaw['data'] ?? (is_array($activeRaw) ? $activeRaw : []);
-        if (empty($activeList)) {
+        if (empty($activeList) && $volume > 0) {
             $fbPosts = $this->getFallbackXPosts((int)$projectId, $startDate, $endDate, 50);
             $userGroup = [];
             foreach ($fbPosts as $fp) {
@@ -3240,7 +3282,7 @@ public function mostEngagementData(Request $request)
                         'mentions'  => 0,
                         'replies'   => 0,
                         'retweets'  => 0,
-                        'followers' => (int)($fp['author']['flw_cnt'] ?? 50000),
+                        'followers' => (int)($fp['author']['flw_cnt'] ?? 0),
                     ];
                 }
                 $userGroup[$scr]['mentions']++;

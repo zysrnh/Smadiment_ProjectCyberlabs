@@ -480,4 +480,4 @@ class CompareProjectController extends Controller
             array_map('intval', explode(',', (string) $raw))
         ));
     }
-}
+}

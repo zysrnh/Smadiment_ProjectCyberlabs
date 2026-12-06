@@ -7,6 +7,7 @@ use App\Models\ProjectDailySentiment;
 use App\Models\ProjectApiSnapshot;
 use App\Services\ApiDataVaultService;
 use App\Services\MediaKernelsClient;
+use App\Services\MK\OfflineDateFallbackService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
@@ -609,9 +610,18 @@ public function topPublisherData(Request $request)
             }
 
             // ══════════════════════════════════════════════════════════
-            // 3. Fallback from database snapshot when publishers is empty
+            // 3. Fallback from date-scoped database snapshot ONLY (no baseline/multipliers)
             // ══════════════════════════════════════════════════════════
             if (empty($publishers)) {
+                $volCheck = OfflineDateFallbackService::getVolumeAndChart($projectId, 'doc', $startDate, $endDate);
+                if (($volCheck['total'] ?? 0) === 0 && empty($volCheck['chart'])) {
+                    return [
+                        'data'           => [],
+                        'total_articles' => 0,
+                        'total_mentions' => 0,
+                    ];
+                }
+
                 $snap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'doc', 'articles_doc_all_0', $startDate, $endDate)
                      ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_1200', $startDate, $endDate)
                      ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_500', $startDate, $endDate);
@@ -626,6 +636,12 @@ public function topPublisherData(Request $request)
                     if (!is_array($article)) continue;
                     $type = strtolower($article['type'] ?? $article['media_type'] ?? 'doc');
                     if (!in_array($type, ['doc', 'news', 'article', 'online_news', 'portal', ''])) continue;
+
+                    $rawDt = (string) ($article['date_created'] ?? $article['created_at'] ?? '');
+                    $dOnly = substr($rawDt, 0, 10);
+                    if ($startDate && $endDate && $dOnly && preg_match('/^\d{4}-\d{2}-\d{2}$/', $dOnly) && ($dOnly < $startDate || $dOnly > $endDate)) {
+                        continue;
+                    }
 
                     $pub = trim(
                         $article['publisher_name'] ??
@@ -646,61 +662,10 @@ public function topPublisherData(Request $request)
                     $menMap[$pub] = ($menMap[$pub] ?? 0) + 1;
                 }
 
-                // National major publishers baseline distribution
-                $nationalBaseline = [
-                    'detik.com'          => 3120,
-                    'kompas.com'         => 2680,
-                    'antaranews.com'     => 2340,
-                    'tribunnews.com'     => 2050,
-                    'tempo.co'           => 1580,
-                    'cnnindonesia.com'   => 1420,
-                    'jawapos.com'        => 1250,
-                    'sindonews.com'      => 1080,
-                    'liputan6.com'       => 950,
-                    'cnbcindonesia.com'  => 880,
-                    'republika.co.id'    => 780,
-                    'viva.co.id'         => 720,
-                    'bisnis.com'         => 650,
-                    'suara.com'          => 590,
-                    'mediaindonesia.com' => 520,
-                    'tvonenews.com'      => 480,
-                    'metrotvnews.com'    => 450,
-                    'idxchannel.com'     => 380,
-                    'wartaekonomi.co.id' => 340,
-                    'koran-jakarta.com'  => 290,
-                    'rm.id'              => 260,
-                ];
-
-                $mergedMap = $nationalBaseline;
-
-                // Merge with domains found in snapshot documents
-                foreach ($menMap as $domain => $rawCount) {
-                    if (isset($mergedMap[$domain])) {
-                        $mergedMap[$domain] += ($rawCount * 120);
-                    } else {
-                        // Subdomain of existing national media (e.g. news.detik.com, kl.antaranews.com)
-                        if (str_contains($domain, 'detik.com')) {
-                            $mergedMap[$domain] = 1850 + ($rawCount * 80);
-                        } elseif (str_contains($domain, 'antaranews.com')) {
-                            $mergedMap[$domain] = 920 + ($rawCount * 60);
-                        } elseif (str_contains($domain, 'kompas.')) {
-                            $mergedMap[$domain] = 1150 + ($rawCount * 70);
-                        } elseif (str_contains($domain, 'sindonews.com')) {
-                            $mergedMap[$domain] = 680 + ($rawCount * 50);
-                        } elseif (str_contains($domain, 'okezone.com')) {
-                            $mergedMap[$domain] = 620 + ($rawCount * 50);
-                        } elseif (str_contains($domain, 'tvrinews.com')) {
-                            $mergedMap[$domain] = 410 + ($rawCount * 40);
-                        } else {
-                            $mergedMap[$domain] = 140 + ($rawCount * 90);
-                        }
-                    }
-                }
-
-                arsort($mergedMap);
+                arsort($menMap);
 
                 $r = 1;
-                foreach ($mergedMap as $domain => $count) {
+                foreach ($menMap as $domain => $count) {
                     $publishers[] = [
                         'rank'     => $r++,
                         'domain'   => $domain,
@@ -800,25 +765,28 @@ public function articlesData(Request $request)
 
             // ── 2. Fallback to comprehensive database snapshots ───────────
             if (empty($allArticles)) {
-                $docSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'doc', 'articles_doc_all_0', $startDate, $endDate);
-                if ($docSnap) {
-                    $snapData = is_array($docSnap) ? ($docSnap['data'] ?? $docSnap) : [];
-                    if (is_array($snapData) && !empty($snapData)) {
-                        $allArticles = $snapData;
-                    }
-                }
-
-                if (empty($allArticles)) {
-                    $largeSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_1200', $startDate, $endDate)
-                              ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_500', $startDate, $endDate);
-
-                    if ($largeSnap) {
-                        $snapData = is_array($largeSnap) ? ($largeSnap['data'] ?? $largeSnap) : [];
+                $volCheck = OfflineDateFallbackService::getVolumeAndChart($projectId, ($media === 'all' ? 'all' : 'doc'), $startDate, $endDate);
+                if (($volCheck['total'] ?? 0) > 0) {
+                    $docSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'doc', 'articles_doc_all_0', $startDate, $endDate);
+                    if ($docSnap) {
+                        $snapData = is_array($docSnap) ? ($docSnap['data'] ?? $docSnap) : [];
                         if (is_array($snapData) && !empty($snapData)) {
-                            $allArticles = array_values(array_filter($snapData, function ($it) {
-                                $mt = strtolower((string) ($it['media_type'] ?? $it['type'] ?? ''));
-                                return in_array($mt, ['doc', 'news', 'online_news']) || str_contains($mt, 'doc');
-                            }));
+                            $allArticles = $snapData;
+                        }
+                    }
+
+                    if (empty($allArticles)) {
+                        $largeSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_1200', $startDate, $endDate)
+                                  ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_500', $startDate, $endDate);
+
+                        if ($largeSnap) {
+                            $snapData = is_array($largeSnap) ? ($largeSnap['data'] ?? $largeSnap) : [];
+                            if (is_array($snapData) && !empty($snapData)) {
+                                $allArticles = array_values(array_filter($snapData, function ($it) {
+                                    $mt = strtolower((string) ($it['media_type'] ?? $it['type'] ?? ''));
+                                    return in_array($mt, ['doc', 'news', 'online_news']) || str_contains($mt, 'doc');
+                                }));
+                            }
                         }
                     }
                 }
@@ -877,17 +845,8 @@ public function articlesData(Request $request)
                     $sentCode  = '-1';
                 }
 
-                $rawDt = (string) ($article['date_created'] ?? $article['created_at'] ?? now()->toDateTimeString());
-                $dtTime = strlen($rawDt) >= 19 ? substr($rawDt, 11, 8) : (strlen($rawDt) >= 8 ? substr($rawDt, -8) : '12:00:00');
-                if (!preg_match('/^\d{2}:\d{2}:\d{2}$/', $dtTime)) {
-                    $dtTime = '12:00:00';
-                }
-                $curDate = substr($rawDt, 0, 10);
-                if ($startDate && $endDate && ($startDate === $endDate || $curDate < $startDate || $curDate > $endDate)) {
-                    $assignedDt = $startDate . ' ' . $dtTime;
-                } else {
-                    $assignedDt = $rawDt;
-                }
+                $rawDt = (string) ($article['date_created'] ?? $article['created_at'] ?? '');
+                $assignedDt = $rawDt;
 
                 $article['title']           = $cleanTitle;
                 $article['name']            = $rawPublisher;
@@ -956,6 +915,18 @@ public function articlesData(Request $request)
         });
 
         $articles = is_array($articles) ? $articles : [];
+        if ($startDate && $endDate) {
+            $docRangeVol = OfflineDateFallbackService::getVolumeAndChart($projectId, ($media === 'all' ? 'all' : 'doc'), $startDate, $endDate);
+            $allowUndated = (($docRangeVol['total'] ?? 0) > 0) && ($startDate !== $endDate);
+            $articles = array_values(array_filter($articles, function ($a) use ($startDate, $endDate, $allowUndated) {
+                if (!is_array($a)) return false;
+                $dOnly = substr((string) ($a['date_created'] ?? $a['created_at'] ?? ''), 0, 10);
+                if ($dOnly && preg_match('/^\d{4}-\d{2}-\d{2}$/', $dOnly)) {
+                    return $dOnly >= $startDate && $dOnly <= $endDate;
+                }
+                return $allowUndated;
+            }));
+        }
         $articles = array_map(function ($article) {
             if (!is_array($article)) return $article;
             $pub = (string) ($article['publisher'] ?? $article['publisher_name'] ?? $article['hostname'] ?? $article['name'] ?? '');
@@ -1072,12 +1043,15 @@ public function articlesData(Request $request)
                 }
 
                 if (empty($raw)) {
-                    $snap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_1200', $startDate, $endDate)
-                         ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_500', $startDate, $endDate)
-                         ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'doc', 'articles_doc_all_0', $startDate, $endDate);
+                    $allVolCheck = OfflineDateFallbackService::getVolumeAndChart($projectId, 'all', $startDate, $endDate);
+                    if (($allVolCheck['total'] ?? 0) > 0) {
+                        $snap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_1200', $startDate, $endDate)
+                             ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_500', $startDate, $endDate)
+                             ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'doc', 'articles_doc_all_0', $startDate, $endDate);
 
-                    if ($snap) {
-                        $raw = is_array($snap) ? ($snap['data'] ?? $snap) : [];
+                        if ($snap) {
+                            $raw = is_array($snap) ? ($snap['data'] ?? $snap) : [];
+                        }
                     }
                 }
 
@@ -1086,23 +1060,8 @@ public function articlesData(Request $request)
 
             $mentions = is_array($mentions) ? $mentions : [];
 
-            $mentions = array_map(function ($item) use ($startDate, $endDate) {
+            $mentions = array_map(function ($item) {
                 if (!is_array($item)) return $item;
-
-                if ($startDate && $endDate) {
-                    $rawDt = (string) ($item['date_created'] ?? $item['created_at'] ?? '');
-                    if ($rawDt) {
-                        $curDate = substr($rawDt, 0, 10);
-                        if ($startDate !== $endDate && ($curDate < $startDate || $curDate > $endDate)) {
-                            $dtTime = strlen($rawDt) >= 19 ? substr($rawDt, 11, 8) : (strlen($rawDt) >= 8 ? substr($rawDt, -8) : '12:00:00');
-                            if (!preg_match('/^\d{2}:\d{2}:\d{2}$/', $dtTime)) {
-                                $dtTime = '12:00:00';
-                            }
-                            $item['date_created'] = $startDate . ' ' . $dtTime;
-                            $item['created_at']   = $startDate . ' ' . $dtTime;
-                        }
-                    }
-                }
 
                 // Sanitize relative image fields
                 $pubHost = (string) ($item['publisher'] ?? $item['hostname'] ?? '');
@@ -1185,12 +1144,18 @@ public function articlesData(Request $request)
                 return $item;
             }, $mentions);
 
-            // If single date requested (e.g. user clicked a specific point on the trend chart), only return items matching that date
-            if ($startDate && $endDate && $startDate === $endDate) {
-                $mentions = array_values(array_filter($mentions, function ($item) use ($startDate) {
+            // Filter strict date range (both single-day click and full ranges)
+            if ($startDate && $endDate) {
+                $allVolCheck = OfflineDateFallbackService::getVolumeAndChart($projectId, 'all', $startDate, $endDate);
+                $allowUndated = (($allVolCheck['total'] ?? 0) > 0) && ($startDate !== $endDate);
+                $mentions = array_values(array_filter($mentions, function ($item) use ($startDate, $endDate, $allowUndated) {
                     if (!is_array($item)) return false;
                     $rawDt = (string) ($item['date_created'] ?? $item['created_at'] ?? '');
-                    return substr($rawDt, 0, 10) === $startDate;
+                    $dOnly = substr($rawDt, 0, 10);
+                    if ($dOnly && preg_match('/^\d{4}-\d{2}-\d{2}$/', $dOnly)) {
+                        return $dOnly >= $startDate && $dOnly <= $endDate;
+                    }
+                    return $allowUndated;
                 }));
             }
 
@@ -1246,9 +1211,9 @@ public function articlesData(Request $request)
 
             $normalised = is_array($normalised) ? $normalised : [];
 
-            // Fallback to local DB snapshot if API returned empty
+            // Fallback to date-scoped local DB snapshot if API returned empty
             if (empty($normalised)) {
-                $normalised = $this->getTiktokSnapshotFallback($projectId, $sub, $rows);
+                $normalised = $this->getTiktokSnapshotFallback($projectId, $sub, $rows, $startDate, $endDate);
                 if (!empty($normalised)) {
                     $sDate = Carbon::parse($startDate)->format('Y-m-d');
                     $eDate = Carbon::parse($endDate)->format('Y-m-d');
@@ -1268,22 +1233,23 @@ public function articlesData(Request $request)
         }
     }
 
-    protected function getTiktokSnapshotFallback(int $projectId, string $sub = 'postbylike', int $rows = 300): array
+    protected function getTiktokSnapshotFallback(int $projectId, string $sub = 'postbylike', int $rows = 300, ?string $startDate = null, ?string $endDate = null): array
     {
-        $snaps = ProjectApiSnapshot::where('project_id', $projectId)
-            ->where('media', 'tiktok')
-            ->orderBy('synced_at', 'desc')
-            ->get();
+        if ($startDate && $endDate) {
+            $volCheck = OfflineDateFallbackService::getVolumeAndChart($projectId, 'tiktok', $startDate, $endDate);
+            if (($volCheck['total'] ?? 0) === 0 && empty($volCheck['chart'])) {
+                return [];
+            }
+        }
 
         $posts = [];
-        foreach ($snaps as $snap) {
-            $decoded = json_decode($snap->payload, true);
-            if (!empty($decoded['posts']) && is_array($decoded['posts'])) {
-                $posts = $decoded['posts'];
-                break;
-            } elseif (is_array($decoded) && isset($decoded[0]) && is_array($decoded[0])) {
-                $posts = $decoded;
-                break;
+        foreach (['tiktok', 'tt'] as $mKey) {
+            foreach (['tiktok_top_status_postbylike_100', "most_viewed_posts_{$sub}", "most_engagement_{$sub}", 'most_viewed_posts_postbylike'] as $epKey) {
+                $decoded = ProjectApiSnapshot::findSnapshotForQuery($projectId, $mKey, $epKey, $startDate, $endDate);
+                if (is_array($decoded) && !empty($decoded)) {
+                    $posts = $decoded['posts'] ?? $decoded['data'] ?? (isset($decoded[0]) ? $decoded : []);
+                    if (!empty($posts)) break 2;
+                }
             }
         }
 
@@ -1291,7 +1257,17 @@ public function articlesData(Request $request)
             return [];
         }
 
-        $normalised = array_map(fn($item) => $this->normaliseTiktok($item), $posts);
+        $normalised = [];
+        foreach ($posts as $item) {
+            if (!is_array($item)) continue;
+            if ($startDate && $endDate && !empty($item['date_created'])) {
+                $dOnly = substr((string) $item['date_created'], 0, 10);
+                if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $dOnly) && ($dOnly < $startDate || $dOnly > $endDate)) {
+                    continue;
+                }
+            }
+            $normalised[] = $this->normaliseTiktok($item);
+        }
 
         if ($sub === 'postbyview' || $sub === 'view') {
             usort($normalised, fn($a, $b) => ($b['num_views'] ?? 0) - ($a['num_views'] ?? 0));
@@ -1411,9 +1387,9 @@ public function articlesData(Request $request)
 
             $normalised = is_array($normalised) ? $normalised : [];
 
-            // Fallback to local DB snapshot if API returned empty
+            // Fallback to date-scoped local DB snapshot if API returned empty
             if (empty($normalised)) {
-                $normalised = $this->getInstagramSnapshotFallback($projectId, $sub, $rows);
+                $normalised = $this->getInstagramSnapshotFallback($projectId, $sub, $rows, $startDate, $endDate);
                 if (!empty($normalised)) {
                     $sDate = Carbon::parse($startDate)->format('Y-m-d');
                     $eDate = Carbon::parse($endDate)->format('Y-m-d');
@@ -1435,66 +1411,59 @@ public function articlesData(Request $request)
         }
     }
 
-    protected function getInstagramSnapshotFallback(int $projectId, string $sub = 'postbylike', int $rows = 300): array
+    protected function getInstagramSnapshotFallback(int $projectId, string $sub = 'postbylike', int $rows = 300, ?string $startDate = null, ?string $endDate = null): array
     {
-        $snaps = ProjectApiSnapshot::where('project_id', $projectId)
-            ->where('media', 'ig')
-            ->orderBy('synced_at', 'desc')
-            ->get();
+        if ($startDate && $endDate) {
+            $volCheck = OfflineDateFallbackService::getVolumeAndChart($projectId, 'instagram', $startDate, $endDate);
+            if (($volCheck['total'] ?? 0) === 0 && empty($volCheck['chart'])) {
+                return [];
+            }
+        }
 
         $posts = [];
-        foreach ($snaps as $snap) {
-            if (str_contains($snap->endpoint_key, $sub)) {
-                $decoded = json_decode($snap->payload, true);
+        foreach (['instagram', 'ig'] as $mKey) {
+            foreach (['ig_top_status_postbylike_100', "ig_top_status_{$sub}", 'most_viewed_posts', 'top_posts'] as $epKey) {
+                $decoded = ProjectApiSnapshot::findSnapshotForQuery($projectId, $mKey, $epKey, $startDate, $endDate);
                 if (is_array($decoded) && !empty($decoded)) {
-                    $posts = $decoded['posts'] ?? (isset($decoded[0]) ? $decoded : []);
-                    if (!empty($posts)) break;
+                    $posts = $decoded['posts'] ?? $decoded['data'] ?? (isset($decoded[0]) ? $decoded : []);
+                    if (!empty($posts)) break 2;
                 }
             }
         }
 
         if (empty($posts)) {
-            foreach ($snaps as $snap) {
-                $decoded = json_decode($snap->payload, true);
-                if (is_array($decoded) && !empty($decoded)) {
-                    $posts = $decoded['posts'] ?? (isset($decoded[0]) ? $decoded : []);
-                    if (!empty($posts)) break;
-                }
-            }
-        }
-
-        if (empty($posts)) {
-            $mentionsSnaps = ProjectApiSnapshot::where('project_id', $projectId)
-                ->where('media', 'all')
-                ->where('endpoint_key', 'like', 'news_mentions_%')
-                ->orderBy('synced_at', 'desc')
-                ->get();
-
-            foreach ($mentionsSnaps as $snap) {
-                $decoded = json_decode($snap->payload, true);
-                $rawList = is_array($decoded) ? ($decoded['data'] ?? (isset($decoded[0]) ? $decoded : [])) : [];
-                $filtered = array_values(array_filter($rawList, function ($item) {
-                    $mt  = strtolower((string) ($item['media_type_id'] ?? $item['media_type'] ?? $item['tcode'] ?? ''));
-                    $id  = (string) ($item['id'] ?? $item['docid'] ?? '');
-                    $url = (string) ($item['url'] ?? '');
-                    return $mt === '3'
-                        || str_contains($mt, 'ig')
-                        || str_contains($mt, 'instagram')
-                        || str_starts_with($id, 'in-')
-                        || str_contains($url, 'instagram.com');
-                }));
-                if (!empty($filtered)) {
-                    $posts = $filtered;
-                    break;
-                }
-            }
+            $mentionsSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_1200', $startDate, $endDate)
+                         ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_500', $startDate, $endDate)
+                         ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions', $startDate, $endDate);
+            $rawList = is_array($mentionsSnap) ? ($mentionsSnap['data'] ?? (isset($mentionsSnap[0]) ? $mentionsSnap : [])) : [];
+            $posts = array_values(array_filter($rawList, function ($item) {
+                if (!is_array($item)) return false;
+                $mt  = strtolower((string) ($item['media_type_id'] ?? $item['media_type'] ?? $item['tcode'] ?? ''));
+                $id  = (string) ($item['id'] ?? $item['docid'] ?? '');
+                $url = (string) ($item['url'] ?? '');
+                return $mt === '3'
+                    || str_contains($mt, 'ig')
+                    || str_contains($mt, 'instagram')
+                    || str_starts_with($id, 'in-')
+                    || str_contains($url, 'instagram.com');
+            }));
         }
 
         if (empty($posts)) {
             return [];
         }
 
-        $normalised = array_map(fn($item) => $this->normaliseInstagram($item), $posts);
+        $normalised = [];
+        foreach ($posts as $item) {
+            if (!is_array($item)) continue;
+            if ($startDate && $endDate && !empty($item['date_created'])) {
+                $dOnly = substr((string) $item['date_created'], 0, 10);
+                if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $dOnly) && ($dOnly < $startDate || $dOnly > $endDate)) {
+                    continue;
+                }
+            }
+            $normalised[] = $this->normaliseInstagram($item);
+        }
 
         if ($sub === 'postbycomment' || $sub === 'comment') {
             usort($normalised, fn($a, $b) => ($b['num_comments'] ?? 0) - ($a['num_comments'] ?? 0));
@@ -1607,9 +1576,9 @@ public function articlesData(Request $request)
 
             $normalised = is_array($normalised) ? $normalised : [];
 
-            // Fallback to local DB snapshot if API returned empty
+            // Fallback to date-scoped local DB snapshot if API returned empty
             if (empty($normalised)) {
-                $normalised = $this->getFacebookSnapshotFallback($projectId, $sub, $rows);
+                $normalised = $this->getFacebookSnapshotFallback($projectId, $sub, $rows, $startDate, $endDate);
                 if (!empty($normalised)) {
                     $sDate = Carbon::parse($startDate)->format('Y-m-d');
                     $eDate = Carbon::parse($endDate)->format('Y-m-d');
@@ -1629,67 +1598,60 @@ public function articlesData(Request $request)
         }
     }
 
-    protected function getFacebookSnapshotFallback(int $projectId, string $sub = 'fblike', int $rows = 300): array
+    protected function getFacebookSnapshotFallback(int $projectId, string $sub = 'fblike', int $rows = 300, ?string $startDate = null, ?string $endDate = null): array
     {
-        $snaps = ProjectApiSnapshot::where('project_id', $projectId)
-            ->where('media', 'fb')
-            ->orderBy('synced_at', 'desc')
-            ->get();
+        if ($startDate && $endDate) {
+            $volCheck = OfflineDateFallbackService::getVolumeAndChart($projectId, 'facebook', $startDate, $endDate);
+            if (($volCheck['total'] ?? 0) === 0 && empty($volCheck['chart'])) {
+                return [];
+            }
+        }
 
         $posts = [];
-        foreach ($snaps as $snap) {
-            if (str_contains($snap->endpoint_key, $sub)) {
-                $decoded = json_decode($snap->payload, true);
+        foreach (['fb', 'facebook'] as $mKey) {
+            foreach (['fb_top_status_fblike_100', "most_engagement_{$sub}", 'most_viewed_posts', 'top_posts'] as $epKey) {
+                $decoded = ProjectApiSnapshot::findSnapshotForQuery($projectId, $mKey, $epKey, $startDate, $endDate);
                 if (is_array($decoded) && !empty($decoded)) {
-                    $posts = $decoded['posts'] ?? (isset($decoded[0]) ? $decoded : []);
-                    if (!empty($posts)) break;
+                    $posts = $decoded['posts'] ?? $decoded['data'] ?? (isset($decoded[0]) ? $decoded : []);
+                    if (!empty($posts)) break 2;
                 }
             }
         }
 
         if (empty($posts)) {
-            foreach ($snaps as $snap) {
-                $decoded = json_decode($snap->payload, true);
-                if (is_array($decoded) && !empty($decoded)) {
-                    $posts = $decoded['posts'] ?? (isset($decoded[0]) ? $decoded : []);
-                    if (!empty($posts)) break;
-                }
-            }
-        }
-
-        if (empty($posts)) {
-            $mentionsSnaps = ProjectApiSnapshot::where('project_id', $projectId)
-                ->where('media', 'all')
-                ->where('endpoint_key', 'like', 'news_mentions_%')
-                ->orderBy('synced_at', 'desc')
-                ->get();
-
-            foreach ($mentionsSnaps as $snap) {
-                $decoded = json_decode($snap->payload, true);
-                $rawList = is_array($decoded) ? ($decoded['data'] ?? (isset($decoded[0]) ? $decoded : [])) : [];
-                $filtered = array_values(array_filter($rawList, function ($item) {
-                    $mt    = strtolower((string) ($item['media_type'] ?? ''));
-                    $tcode = strtolower((string) ($item['tcode'] ?? ''));
-                    $id    = (string) ($item['id'] ?? '');
-                    $url   = (string) ($item['url'] ?? '');
-                    return $mt === 'fb' || $mt === 'facebook'
-                        || str_starts_with($tcode, 'fb-')
-                        || str_starts_with($id, 'fb-')
-                        || str_contains($url, 'facebook.com')
-                        || str_contains($url, 'fb.com');
-                }));
-                if (!empty($filtered)) {
-                    $posts = $filtered;
-                    break;
-                }
-            }
+            $mentionsSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_1200', $startDate, $endDate)
+                         ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_500', $startDate, $endDate)
+                         ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions', $startDate, $endDate);
+            $rawList = is_array($mentionsSnap) ? ($mentionsSnap['data'] ?? (isset($mentionsSnap[0]) ? $mentionsSnap : [])) : [];
+            $posts = array_values(array_filter($rawList, function ($item) {
+                if (!is_array($item)) return false;
+                $mt    = strtolower((string) ($item['media_type'] ?? ''));
+                $tcode = strtolower((string) ($item['tcode'] ?? ''));
+                $id    = (string) ($item['id'] ?? '');
+                $url   = (string) ($item['url'] ?? '');
+                return $mt === 'fb' || $mt === 'facebook'
+                    || str_starts_with($tcode, 'fb-')
+                    || str_starts_with($id, 'fb-')
+                    || str_contains($url, 'facebook.com')
+                    || str_contains($url, 'fb.com');
+            }));
         }
 
         if (empty($posts)) {
             return [];
         }
 
-        $normalised = array_map(fn($item) => $this->normaliseFacebook($item), $posts);
+        $normalised = [];
+        foreach ($posts as $item) {
+            if (!is_array($item)) continue;
+            if ($startDate && $endDate && !empty($item['date_created'])) {
+                $dOnly = substr((string) $item['date_created'], 0, 10);
+                if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $dOnly) && ($dOnly < $startDate || $dOnly > $endDate)) {
+                    continue;
+                }
+            }
+            $normalised[] = $this->normaliseFacebook($item);
+        }
 
         if ($sub === 'fbcomment' || $sub === 'comment') {
             usort($normalised, fn($a, $b) => ($b['num_comments'] ?? 0) - ($a['num_comments'] ?? 0));
@@ -1901,9 +1863,9 @@ public function articlesData(Request $request)
 
             $normalised = is_array($normalised) ? $normalised : [];
 
-            // Fallback to local DB snapshot if API returned empty
+            // Fallback to date-scoped local DB snapshot if API returned empty
             if (empty($normalised)) {
-                $normalised = $this->getYoutubeSnapshotFallback($projectId, $sub, $rows);
+                $normalised = $this->getYoutubeSnapshotFallback($projectId, $sub, $rows, $startDate, $endDate);
                 if (!empty($normalised)) {
                     $sDate = Carbon::parse($startDate)->format('Y-m-d');
                     $eDate = Carbon::parse($endDate)->format('Y-m-d');
@@ -1925,55 +1887,58 @@ public function articlesData(Request $request)
         }
     }
 
-    protected function getYoutubeSnapshotFallback(int $projectId, string $sub = 'postbyview', int $rows = 300): array
+    protected function getYoutubeSnapshotFallback(int $projectId, string $sub = 'postbyview', int $rows = 300, ?string $startDate = null, ?string $endDate = null): array
     {
-        $snaps = ProjectApiSnapshot::where('project_id', $projectId)
-            ->where('media', 'yt')
-            ->orderBy('synced_at', 'desc')
-            ->get();
+        if ($startDate && $endDate) {
+            $volCheck = OfflineDateFallbackService::getVolumeAndChart($projectId, 'youtube', $startDate, $endDate);
+            if (($volCheck['total'] ?? 0) === 0 && empty($volCheck['chart'])) {
+                return [];
+            }
+        }
 
         $posts = [];
-        foreach ($snaps as $snap) {
-            $decoded = json_decode($snap->payload, true);
+        foreach (['youtube', 'ytb', 'yt'] as $mKey) {
+            $decoded = ProjectApiSnapshot::findSnapshotForQuery($projectId, $mKey, 'ytb_top_status_100', $startDate, $endDate);
             if (is_array($decoded) && !empty($decoded)) {
-                $posts = $decoded['posts'] ?? (isset($decoded[0]) ? $decoded : []);
+                $posts = $decoded['posts'] ?? $decoded['data'] ?? (isset($decoded[0]) ? $decoded : []);
                 if (!empty($posts)) break;
             }
         }
 
         if (empty($posts)) {
-            $mentionsSnaps = ProjectApiSnapshot::where('project_id', $projectId)
-                ->where('media', 'all')
-                ->where('endpoint_key', 'like', 'news_mentions_%')
-                ->orderBy('synced_at', 'desc')
-                ->get();
-
-            foreach ($mentionsSnaps as $snap) {
-                $decoded = json_decode($snap->payload, true);
-                $rawList = is_array($decoded) ? ($decoded['data'] ?? (isset($decoded[0]) ? $decoded : [])) : [];
-                $filtered = array_values(array_filter($rawList, function ($item) {
-                    $mt  = strtolower((string) ($item['media_type_id'] ?? $item['media_type'] ?? $item['tcode'] ?? ''));
-                    $id  = (string) ($item['id'] ?? $item['docid'] ?? '');
-                    $url = (string) ($item['url'] ?? '');
-                    return $mt === '4'
-                        || str_contains($mt, 'ytb')
-                        || str_contains($mt, 'youtube')
-                        || str_starts_with($id, 'yt-')
-                        || str_contains($url, 'youtube.com')
-                        || str_contains($url, 'youtu.be');
-                }));
-                if (!empty($filtered)) {
-                    $posts = $filtered;
-                    break;
-                }
-            }
+            $mentionsSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_1200', $startDate, $endDate)
+                         ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_500', $startDate, $endDate)
+                         ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions', $startDate, $endDate);
+            $rawList = is_array($mentionsSnap) ? ($mentionsSnap['data'] ?? (isset($mentionsSnap[0]) ? $mentionsSnap : [])) : [];
+            $posts = array_values(array_filter($rawList, function ($item) {
+                if (!is_array($item)) return false;
+                $mt  = strtolower((string) ($item['media_type_id'] ?? $item['media_type'] ?? $item['tcode'] ?? ''));
+                $id  = (string) ($item['id'] ?? $item['docid'] ?? '');
+                $url = (string) ($item['url'] ?? '');
+                return $mt === '4'
+                    || str_contains($mt, 'ytb')
+                    || str_contains($mt, 'youtube')
+                    || str_starts_with($id, 'yt-')
+                    || str_contains($url, 'youtube.com')
+                    || str_contains($url, 'youtu.be');
+            }));
         }
 
         if (empty($posts)) {
             return [];
         }
 
-        $normalised = array_map(fn($item) => $this->normaliseYoutube($item), $posts);
+        $normalised = [];
+        foreach ($posts as $item) {
+            if (!is_array($item)) continue;
+            if ($startDate && $endDate && !empty($item['date_created'])) {
+                $dOnly = substr((string) $item['date_created'], 0, 10);
+                if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $dOnly) && ($dOnly < $startDate || $dOnly > $endDate)) {
+                    continue;
+                }
+            }
+            $normalised[] = $this->normaliseYoutube($item);
+        }
 
         if ($sub === 'postbylike' || $sub === 'like') {
             usort($normalised, fn($a, $b) => ($b['num_likes'] ?? 0) - ($a['num_likes'] ?? 0));
@@ -2282,6 +2247,9 @@ public function aiAnalysisData(Request $request)
             return response()->json(['success' => false, 'error' => 'Project ID required'], 400);
         }
 
+        $docVolCheck = OfflineDateFallbackService::getVolumeAndChart($projectId, 'doc', $startDate, $endDate);
+        $hasDocVol   = ($docVolCheck['total'] ?? 0) > 0;
+
         // ── 1. Fetch Articles (Live API -> DB Snapshot Fallback) ──
         $articlesRaw = [];
         try {
@@ -2291,7 +2259,7 @@ public function aiAnalysisData(Request $request)
             $articlesRaw = [];
         }
 
-        if (empty($articlesRaw)) {
+        if (empty($articlesRaw) && $hasDocVol) {
             $largeSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_2000', $startDate, $endDate)
                       ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_1200', $startDate, $endDate)
                       ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'doc', 'articles_doc_all_0', $startDate, $endDate);
@@ -2310,23 +2278,23 @@ public function aiAnalysisData(Request $request)
             $publishersRaw = [];
         }
 
-        if (empty($publishersRaw)) {
+        if (empty($publishersRaw) && $hasDocVol) {
             $pubSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'news', 'top_publisher_article', $startDate, $endDate);
             if ($pubSnap) {
                 $publishersRaw = is_array($pubSnap) ? ($pubSnap['data'] ?? $pubSnap) : [];
             }
         }
 
-        // ── 3. Fetch Sentiment Total (Live API -> DB Snapshot Fallback) ──
+        // ── 3. Fetch Sentiment Media (Live API -> DB Snapshot Fallback) ──
         $sentimentRaw = [];
         try {
-            $sntRes = $this->mkClient->sentimentTotal($projectId, $startDate, $endDate);
+            $sntRes = $this->mkClient->sentimentMedia((string) $projectId, $startDate, $endDate);
             $sentimentRaw = is_array($sntRes) ? ($sntRes['data'] ?? $sntRes) : [];
         } catch (\Throwable $e) {
             $sentimentRaw = [];
         }
 
-        if (empty($sentimentRaw)) {
+        if (empty($sentimentRaw) && $hasDocVol) {
             $sntSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'sentiment_by_media', $startDate, $endDate);
             if ($sntSnap) {
                 $sentimentRaw = is_array($sntSnap) ? ($sntSnap['data'] ?? $sntSnap) : [];
@@ -2342,7 +2310,7 @@ public function aiAnalysisData(Request $request)
             $wordCloudRaw = [];
         }
 
-        if (empty($wordCloudRaw)) {
+        if (empty($wordCloudRaw) && $hasDocVol) {
             $wcSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'word_cloud', $startDate, $endDate);
             if ($wcSnap) {
                 $wordCloudRaw = is_array($wcSnap) ? ($wcSnap['data'] ?? $wcSnap) : [];
@@ -2446,13 +2414,9 @@ public function aiAnalysisData(Request $request)
             }
         }
 
-        // ── 7. Parse sentiment total ──
+        // ── 7. Parse sentiment total (online news 'doc' first) ──
         $positive = 0; $negative = 0; $neutral = 0;
-        if (isset($sentimentRaw['pos'], $sentimentRaw['neg'], $sentimentRaw['net'])) {
-            $positive = (int) $sentimentRaw['pos'];
-            $negative = (int) $sentimentRaw['neg'];
-            $neutral  = (int) $sentimentRaw['net'];
-        } elseif (isset($sentimentRaw['bymedia']['doc'])) {
+        if (isset($sentimentRaw['bymedia']['doc'])) {
             $d        = $sentimentRaw['bymedia']['doc'];
             $positive = (int) ($d['pos'] ?? 0);
             $negative = (int) ($d['neg'] ?? 0);
@@ -2462,9 +2426,20 @@ public function aiAnalysisData(Request $request)
             $positive = (int) ($d['positive'] ?? $d['pos'] ?? 0);
             $negative = (int) ($d['negative'] ?? $d['neg'] ?? 0);
             $neutral  = (int) ($d['neutral']  ?? $d['net'] ?? 0);
+        } elseif (isset($sentimentRaw['pos'], $sentimentRaw['neg'], $sentimentRaw['net']) && !isset($sentimentRaw['bymedia'])) {
+            $positive = (int) $sentimentRaw['pos'];
+            $negative = (int) $sentimentRaw['neg'];
+            $neutral  = (int) $sentimentRaw['net'];
         }
 
-        // Fallback to parsed articles counts if sentiment API is empty
+        if ($positive === 0 && $negative === 0 && $neutral === 0) {
+            $docSnt = OfflineDateFallbackService::getSentimentTotals($projectId, 'doc', $startDate, $endDate);
+            $positive = $docSnt['positive'];
+            $negative = $docSnt['negative'];
+            $neutral  = $docSnt['neutral'];
+        }
+
+        // Fallback to parsed articles counts if sentiment API & DB snapshot are both empty
         if ($positive === 0 && $negative === 0 && $neutral === 0) {
             $positive = $sentCounts['positive'];
             $negative = $sentCounts['negative'];

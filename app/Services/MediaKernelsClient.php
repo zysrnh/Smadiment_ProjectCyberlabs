@@ -2342,7 +2342,7 @@ public function mostStatus(
             Log::info('topInfluencers API response', [
                 'project_id' => $projectId,
                 'count'      => is_array($json) ? count($json) : 0,
-                'sample'     => is_array($json) && count($json) > 0
+                'sample'     => is_array($json) && count($json) > 0 && is_array($json[0] ?? null)
                     ? array_slice($json[0], 0, 4)
                     : [],
             ]);

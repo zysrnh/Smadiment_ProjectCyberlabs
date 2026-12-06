@@ -110,6 +110,21 @@ class ApiDataVaultService
                     return $result;
                 }
 
+                // If both live callback & local daily sentiment volume are empty for this range, return empty
+                $volMedia = match ($media) {
+                    'news' => 'doc',
+                    'fb' => 'facebook',
+                    'ig' => 'instagram',
+                    'yt' => 'youtube',
+                    'tt' => 'tiktok',
+                    'twit' => 'twitter',
+                    default => $media,
+                };
+                $volCheck = \App\Services\MK\OfflineDateFallbackService::getVolumeAndChart($projectId, $volMedia, $sDate, $eDate);
+                if (($volCheck['total'] ?? 0) === 0) {
+                    return [];
+                }
+
                 // If live callback returned empty array (e.g. bad API auth), fallback to snapshot
                 $snapshot = $this->resolveSnapshotPayload($projectId, $media, $endpointKey, $sDate, $eDate);
                 if ($snapshot !== null) {

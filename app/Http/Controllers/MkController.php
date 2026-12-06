@@ -5,6 +5,7 @@
     use App\Models\ProjectDailySentiment;
     use App\Models\ProjectApiSnapshot;
     use App\Services\MediaKernelsClient;
+    use App\Services\MK\OfflineDateFallbackService;
     use Illuminate\Http\Request;
     use Illuminate\Support\Facades\Auth;
     use Illuminate\Support\Facades\Cache;
@@ -482,15 +483,16 @@
                             }
                         }
 
-                        // ── 3. Jika semua platform 0, estimasi dari sentimentTotal ──
+                        // ── 3. Jika semua platform 0, ambil real DB platform volumes (no fake ratio) ──
                         $platformSum = array_sum($platformStats);
                         if ($platformSum === 0 && $allCount > 0) {
-                            $platformStats['news']   = (int) round($allCount * 0.15);
-                            $platformStats['twit']   = (int) round($allCount * 0.45);
-                            $platformStats['fb']     = (int) round($allCount * 0.15);
-                            $platformStats['ig']     = (int) round($allCount * 0.10);
-                            $platformStats['yt']     = (int) round($allCount * 0.10);
-                            $platformStats['tiktok'] = (int) round($allCount * 0.05);
+                            $realPlats = OfflineDateFallbackService::getPlatformVolumes((int)$project['id'], $dateRange['start'], $dateRange['end']);
+                            $platformStats['news']   = (int) ($realPlats['doc'] ?? 0);
+                            $platformStats['twit']   = (int) ($realPlats['twit'] ?? 0);
+                            $platformStats['fb']     = (int) ($realPlats['fb'] ?? 0);
+                            $platformStats['ig']     = (int) ($realPlats['ig'] ?? 0);
+                            $platformStats['yt']     = (int) ($realPlats['yt'] ?? 0);
+                            $platformStats['tiktok'] = (int) ($realPlats['tiktok'] ?? 0);
                         }
 
                         $project['stats'] = array_merge(['all' => $allCount], $platformStats);
@@ -598,12 +600,8 @@
                     $geoRows     = $this->normalizeGeoRows($geoRawData);
                 } catch (\Throwable $e) {
                     Log::warning("MK geoTwitterUserSentiment failed: " . $e->getMessage());
-                    $geoRawData = ['data' => [
-                        'DKI Jakarta' => 4520, 'Jawa Barat' => 3810, 'Jawa Timur' => 2940,
-                        'Jawa Tengah' => 2410, 'Banten' => 1250, 'Sumatera Utara' => 980,
-                        'Sulawesi Selatan' => 840, 'Bali' => 620, 'DI Yogyakarta' => 590, 'Lampung' => 430
-                    ]];
-                    $geoRows = $this->normalizeGeoRows($geoRawData);
+                    $geoRawData = ['data' => []];
+                    $geoRows = [];
                 }
 
                 try {
@@ -611,12 +609,8 @@
                     $geoUserRows    = $this->normalizeGeoRows($geoUserRawData);
                 } catch (\Throwable $e) {
                     Log::warning("MK geoTwitterUser failed: " . $e->getMessage());
-                    $geoUserRawData = ['data' => [
-                        'DKI Jakarta' => 2150, 'Jawa Barat' => 1890, 'Jawa Timur' => 1420,
-                        'Jawa Tengah' => 1180, 'Banten' => 610, 'Sumatera Utara' => 490,
-                        'Sulawesi Selatan' => 410, 'Bali' => 310, 'DI Yogyakarta' => 290, 'Lampung' => 210
-                    ]];
-                    $geoUserRows = $this->normalizeGeoRows($geoUserRawData);
+                    $geoUserRawData = ['data' => []];
+                    $geoUserRows = [];
                 }
             }
 
@@ -1159,15 +1153,23 @@
                 $socialMentions = (int) $platSnap['social_total'];
                 $totalMentions  = (int) ($platSnap['grand_total'] ?? ($newsMentions + $socialMentions));
             } else {
-                // Ambil agregat metrik dari database lokal (< 2ms)
-                $stats = ProjectDailySentiment::where('project_id', $projectId)
-                    ->whereBetween('date', [$params['startDate'], $params['endDate']])
-                    ->selectRaw('SUM(positive) as pos, SUM(neutral) as neu, SUM(negative) as neg, SUM(total) as tot')
-                    ->first();
+                // Ambil agregat metrik asli dari database lokal (tanpa rasio hardcode)
+                $realPlats = OfflineDateFallbackService::getPlatformVolumes((int)$projectId, $params['startDate'], $params['endDate']);
+                $newsMentions   = (int) ($realPlats['doc'] ?? 0);
+                $socialMentions = (int) ($realPlats['twit'] ?? 0)
+                                + (int) ($realPlats['fb'] ?? 0)
+                                + (int) ($realPlats['ig'] ?? 0)
+                                + (int) ($realPlats['yt'] ?? 0)
+                                + (int) ($realPlats['tiktok'] ?? 0);
+                $totalMentions  = $newsMentions + $socialMentions;
 
-                $totalMentions  = (int) ($stats->tot ?? 0);
-                $newsMentions   = (int) round($totalMentions * (113344 / 275638));
-                $socialMentions = max(0, $totalMentions - $newsMentions);
+                if ($totalMentions === 0) {
+                    $stats = ProjectDailySentiment::where('project_id', $projectId)
+                        ->whereBetween('date', [$params['startDate'], $params['endDate']])
+                        ->selectRaw('SUM(total) as tot')
+                        ->first();
+                    $totalMentions = (int) ($stats->tot ?? 0);
+                }
             }
 
             return view('mk.data-overview', [
@@ -1238,12 +1240,13 @@
                     throw new \Exception('projectStats returned 0 or invalid count');
 
                 } catch (\Exception $e) {
-                    Log::info('ℹ️ projectStats failed, using estimation', [
+                    Log::info('ℹ️ projectStats failed, using real DB snapshot fallback', [
                         'error' => $e->getMessage(),
                     ]);
 
-                    $counts['news']   = (int) round($totalMentions * 0.20);
-                    $counts['social'] = $totalMentions - $counts['news'];
+                    $realPlats = OfflineDateFallbackService::getPlatformVolumes((int)$projectId, $params['startDate'], $params['endDate']);
+                    $counts['news']   = (int) ($realPlats['doc'] ?? 0);
+                    $counts['social'] = max(0, $totalMentions - $counts['news']);
                 }
 
             } catch (\Exception $e) {
