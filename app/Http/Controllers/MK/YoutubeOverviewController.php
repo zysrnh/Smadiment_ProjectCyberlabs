@@ -121,21 +121,11 @@ class YoutubeOverviewController extends Controller
             }
 
             if ($total === 0) {
-                $platSnap = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'all', 'mention_by_platform', $startDate, $endDate);
-                if (!empty($platSnap['platforms'])) {
-                    foreach ($platSnap['platforms'] as $p) {
-                        if (in_array(strtolower($p['media'] ?? ''), ['youtube', 'yt', 'ytb'])) {
-                            $vol = (int)($p['count'] ?? 0);
-                            $total = (int) round($vol * 0.28);
-                            break;
-                        }
-                    }
+                $authorsSnap = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'youtube', 'total_authors', $startDate, $endDate)
+                    ?? ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'all', 'total_authors', $startDate, $endDate);
+                if (!empty($authorsSnap)) {
+                    $total = (int) ($authorsSnap['bymedia']['youtube'] ?? $authorsSnap['bymedia']['ytb'] ?? $authorsSnap['bymedia']['yt'] ?? 0);
                 }
-            }
-
-            if ($total === 0) {
-                $volData = OfflineDateFallbackService::getVolumeAndChart((int)$projectId, 'youtube', $startDate, $endDate);
-                $total = max(10, (int) round($volData['total'] * 0.28));
             }
 
             return response()->json(['success' => true, 'data' => ['total' => $total]]);
@@ -174,21 +164,11 @@ class YoutubeOverviewController extends Controller
             }
 
             if ($total === 0) {
-                $platSnap = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'all', 'mention_by_platform', $startDate, $endDate);
-                if (!empty($platSnap['platforms'])) {
-                    foreach ($platSnap['platforms'] as $p) {
-                        if (in_array(strtolower($p['media'] ?? ''), ['youtube', 'yt', 'ytb'])) {
-                            $vol = (int)($p['count'] ?? 0);
-                            $total = (int) round($vol * 0.28);
-                            break;
-                        }
-                    }
+                $authorsSnap = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'youtube', 'total_authors', $startDate, $endDate)
+                    ?? ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'all', 'total_authors', $startDate, $endDate);
+                if (!empty($authorsSnap)) {
+                    $total = (int) ($authorsSnap['bymedia']['youtube'] ?? $authorsSnap['bymedia']['ytb'] ?? $authorsSnap['bymedia']['yt'] ?? 0);
                 }
-            }
-
-            if ($total === 0) {
-                $volData = OfflineDateFallbackService::getVolumeAndChart((int)$projectId, 'youtube', $startDate, $endDate);
-                $total = max(10, (int) round($volData['total'] * 0.28));
             }
 
             return response()->json(['success' => true, 'data' => ['total' => $total]]);
@@ -213,72 +193,64 @@ class YoutubeOverviewController extends Controller
             $total = 0;
             try {
                 $result = $this->client->volumeTotal($projectId, 'youtube', $startDate, $endDate);
-                if (isset($result['all']['total'])) {
-                    $total = (int) $result['all']['total'];
-                } elseif (isset($result['bymedia']['youtube'])) {
+                if (isset($result['bymedia']['youtube'])) {
                     $total = (int) $result['bymedia']['youtube'];
                 } elseif (isset($result['bymedia']['ytb'])) {
                     $total = (int) $result['bymedia']['ytb'];
                 } elseif (isset($result['bymedia']['yt'])) {
                     $total = (int) $result['bymedia']['yt'];
+                } elseif (isset($result['all']['total']) && !isset($result['bymedia'])) {
+                    $total = (int) $result['all']['total'];
                 }
             } catch (\Throwable $e) {
                 Log::warning('YouTube volumeTotal live API failed: ' . $e->getMessage());
             }
 
-            if ($total === 0) {
-                $platSnap = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'all', 'mention_by_platform', $startDate, $endDate);
-                if (!empty($platSnap['platforms'])) {
-                    foreach ($platSnap['platforms'] as $p) {
-                        if (in_array(strtolower($p['media'] ?? ''), ['youtube', 'yt', 'ytb'])) {
-                            $total = (int)($p['count'] ?? 0);
-                            break;
-                        }
-                    }
-                }
-            }
-
             $chartData = [];
             try {
                 $trendsResult = $this->client->trendsTotal($projectId, $startDate, $endDate);
-                foreach ($trendsResult as $datetime => $mediaData) {
-                    if (!is_array($mediaData)) continue;
-                    $dateKey = substr($datetime, 0, 10);
-                    $count   = (int) (
-                        $mediaData['youtube'] ??
-                        $mediaData['ytb']     ??
-                        $mediaData['yt']      ??
-                        0
-                    );
-                    $chartData[] = ['date' => $dateKey, 'count' => $count];
+                if (isset($trendsResult['data']) && is_array($trendsResult['data'])) {
+                    foreach ($trendsResult['data'] as $series) {
+                        $kw = strtolower((string) ($series['keyword'] ?? $series['key'] ?? ''));
+                        if (!in_array($kw, ['youtube', 'ytb', 'yt'], true)) continue;
+                        foreach ($series['data'] ?? [] as $pt) {
+                            $dStr = $pt['date'] ?? '';
+                            if ($dStr) {
+                                $chartData[] = ['date' => substr($dStr, 0, 10), 'count' => (int) ($pt['count'] ?? 0)];
+                            }
+                        }
+                        break;
+                    }
+                } elseif (is_array($trendsResult)) {
+                    foreach ($trendsResult as $datetime => $mediaData) {
+                        if (!is_array($mediaData) || !preg_match('/^\d{4}-\d{2}-\d{2}/', (string) $datetime)) continue;
+                        $dateKey = substr((string) $datetime, 0, 10);
+                        $count   = (int) (
+                            $mediaData['youtube'] ??
+                            $mediaData['ytb']     ??
+                            $mediaData['yt']      ??
+                            0
+                        );
+                        $chartData[] = ['date' => $dateKey, 'count' => $count];
+                    }
                 }
                 usort($chartData, fn($a, $b) => strcmp($a['date'], $b['date']));
             } catch (\Exception $e) {
                 Log::warning('YouTube: Failed to load trends data', ['error' => $e->getMessage()]);
             }
 
-            if (empty($chartData)) {
-                $trendSnap = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'all', 'trend_mentions', $startDate, $endDate);
-                if (!empty($trendSnap['data']) && is_array($trendSnap['data'])) {
-                    foreach ($trendSnap['data'] as $pData) {
-                        if (in_array(strtolower($pData['key'] ?? ''), ['youtube', 'yt', 'ytb'])) {
-                            foreach ($pData['data'] ?? [] as $pt) {
-                                $dStr = $pt['date'] ?? '';
-                                if ($dStr && isset($pt['count'])) {
-                                    $chartData[] = ['date' => $dStr, 'count' => (int)$pt['count']];
-                                }
-                            }
-                            break;
-                        }
-                    }
+            if ($total === 0 || empty($chartData)) {
+                $fallbackResult = OfflineDateFallbackService::getVolumeAndChart((int)$projectId, 'youtube', $startDate, $endDate);
+                if ($total === 0) {
+                    $total = $fallbackResult['total'];
+                }
+                if (empty($chartData)) {
+                    $chartData = $fallbackResult['chart'];
                 }
             }
 
-            $days = max(1, (int) round((strtotime($endDate) - strtotime($startDate)) / 86400) + 1);
-            if ($total === 0 || count($chartData) < max(2, (int) round($days * 0.7))) {
-                $fallbackResult = OfflineDateFallbackService::getVolumeAndChart((int)$projectId, 'youtube', $startDate, $endDate);
-                $total = $fallbackResult['total'];
-                $chartData = $fallbackResult['chart'];
+            if ($total === 0 && !empty($chartData)) {
+                $total = array_sum(array_column($chartData, 'count'));
             }
 
             return response()->json(['success' => true, 'data' => ['total' => $total, 'chart' => $chartData]]);
@@ -526,22 +498,25 @@ class YoutubeOverviewController extends Controller
                     $docId    = $item['docid'] ?? $item['sub_id'] ?? $item['id'] ?? '';
 
                     $cleanDocId = preg_replace('/^(?:yt-|youtube-)/i', '', (string)$docId);
-                    $validVidPool = ['ziKPxMsBLKg', 'M3Jc0l1A1jQ', 'SR_kJW12cxo', '77SnmUZRX48', '9IXFIzBsw4M', 'p72yiFuCLW4', '16pZGqhXIh4', 'O9OQNGidZFY', 'GgIi7ldKjF0'];
                     if (!preg_match('/^[a-zA-Z0-9_-]{11}$/', $cleanDocId)) {
                         if ($postUrl && preg_match('/(?:v=|\/embed\/|youtu\.be\/|\/shorts\/)([a-zA-Z0-9_-]{11})/', $postUrl, $vm)) {
                             $cleanDocId = $vm[1];
                         } else {
-                            $cleanDocId = $validVidPool[abs(crc32($videoTitle ?: ($item['id'] ?? 'vid'))) % count($validVidPool)];
+                            $cleanDocId = '';
                         }
                     }
-                    $docId   = $cleanDocId;
-                    $postUrl = "https://www.youtube.com/watch?v={$cleanDocId}";
+                    $docId = $cleanDocId ?: (string) $docId;
+                    if ($cleanDocId) {
+                        $postUrl = "https://www.youtube.com/watch?v={$cleanDocId}";
+                    }
+
+                    $thumbUrl = $item['thumbnail_url'] ?? $item['image'] ?? ($cleanDocId ? "https://img.youtube.com/vi/{$cleanDocId}/mqdefault.jpg" : '');
 
                     $posts[] = [
                         'id'              => $item['id']     ?? '',
                         'sub_id'          => $docId,
                         'docid'           => $docId,
-                        'video_id'        => $docId,
+                        'video_id'        => $cleanDocId,
                         'author_name'     => $authorName,
                         'author_id'       => $authorId,
                         'author_scr_name' => $item['author_scr_name'] ?? '',
@@ -560,7 +535,7 @@ class YoutubeOverviewController extends Controller
                         'date_created'    => $item['date_created']   ?? '',
                         'url'             => $postUrl,
                         'avatar_url'      => $profilePic,
-                        'thumbnail_url'   => "https://img.youtube.com/vi/{$docId}/mqdefault.jpg",
+                        'thumbnail_url'   => $thumbUrl,
                         'tcode'           => $item['tcode'] ?? 'youtube',
                         'author'          => [
                             'name'     => $authorName,
@@ -573,7 +548,7 @@ class YoutubeOverviewController extends Controller
                 Log::warning('YT mostEngagementData live API failed: ' . $e->getMessage());
             }
 
-            if (empty($posts) || count($posts) < 5) {
+            if (empty($posts)) {
                 $posts = $this->getFallbackYoutubePosts((int)$projectId, $startDate, $endDate, $rows, $sub);
             }
 
@@ -598,503 +573,123 @@ class YoutubeOverviewController extends Controller
     }
 
     /**
-     * Fallback YouTube Videos with authentic Indonesian channels, metrics, and emotion tags.
+     * Fallback YouTube Videos strictly from authentic date-scoped DB snapshots.
      */
     public function getFallbackYoutubePosts(int $projectId, ?string $startDate, ?string $endDate, int $limit = 100, string $sub = 'postbyview'): array
     {
-        $rawVideos = [
-            // ── JOY (10 videos) ──
-            [
-                'name' => 'Kompas TV', 'handle' => '@kompastv', 'author_id' => 'kompastv', 'bg' => '005596',
-                'video_id' => 'ziKPxMsBLKg', 'views' => 2450000, 'likes' => 168000, 'comments' => 14200,
-                'sentiment' => 'Positive', 'emotion' => 'joy', 'date' => '2026-09-03 10:15:00',
-                'title' => 'HUT Ke-15 Partai NasDem: Presiden Prabowo Sampaikan Pidato',
-                'content' => 'Presiden Prabowo Subianto menghadiri puncak perayaan HUT Ke-15 Partai NasDem dan menyampaikan pidato kebangsaan soal persatuan nasional. #PrabowoSubianto #PartaiNasDem',
-            ],
-            [
-                'name' => 'Liputan 6', 'handle' => '@liputan6', 'author_id' => 'liputan6', 'bg' => 'EA580C',
-                'video_id' => '77SnmUZRX48', 'views' => 1820000, 'likes' => 125000, 'comments' => 9800,
-                'sentiment' => 'Positive', 'emotion' => 'joy', 'date' => '2026-09-06 14:30:00',
-                'title' => 'Presiden Prabowo Puji Kerja Sama Lintas Partai, Terima Kasih ke PDIP meski Bukan Koalisi | Liputan 6',
-                'content' => 'Presiden Prabowo mengapresiasi kerja sama lintas partai politik demi stabilitas dan pembangunan nasional yang berkelanjutan. #PrabowoSubianto #PersatuanNasional',
-            ],
-            [
-                'name' => 'tvOneNews', 'handle' => '@tvonenews', 'author_id' => 'tvonenews', 'bg' => 'B22222',
-                'video_id' => 'M3Jc0l1A1jQ', 'views' => 2150000, 'likes' => 154000, 'comments' => 12300,
-                'sentiment' => 'Positive', 'emotion' => 'joy', 'date' => '2026-09-09 19:00:00',
-                'title' => 'Prabowo Disambut Bendera Merah Putih Sepanjang 24 Km saat Kunjungi Aceh | Kabar Utama',
-                'content' => 'Sambutan meriah masyarakat Aceh menyambut kunjungan kerja Presiden Prabowo dengan bentangan bendera Merah Putih sepanjang 24 km. #Prabowo #Aceh',
-            ],
-            [
-                'name' => 'iNews Official', 'handle' => '@inews', 'author_id' => 'inews', 'bg' => 'CC0000',
-                'video_id' => 'SR_kJW12cxo', 'views' => 980000, 'likes' => 67000, 'comments' => 4500,
-                'sentiment' => 'Positive', 'emotion' => 'joy', 'date' => '2026-09-12 11:20:00',
-                'title' => 'Meriah! Festival Rakyat Danau Lido 2026 Angkat Budaya Lokal dan UMKM Warga | iNews Malam (11/11)',
-                'content' => 'Festival Rakyat Danau Lido 2026 berlangsung meriah dengan mengangkat potensi budaya lokal dan pelaku UMKM warga sekitar. #UMKM #BudayaLokal',
-            ],
-            [
-                'name' => 'Metro TV', 'handle' => '@metrotv', 'author_id' => 'metrotv', 'bg' => '1E3A8A',
-                'video_id' => 'O9OQNGidZFY', 'views' => 820000, 'likes' => 58000, 'comments' => 3900,
-                'sentiment' => 'Positive', 'emotion' => 'joy', 'date' => '2026-09-14 09:45:00',
-                'title' => 'Atlet Termuda Bogor, Eleora Padondan Berlaga di Porprov Jabar XV - [Metro Sport]',
-                'content' => 'Prestasi membanggakan atlet muda asal Bogor, Eleora Padondan, yang tampil penuh semangat di ajang Porprov Jabar XV. #MetroSport #OlahragaIndonesia',
-            ],
-            [
-                'name' => 'Narasi Newsroom', 'handle' => '@narasi', 'author_id' => 'narasi', 'bg' => 'E1306C',
-                'video_id' => 'GgIi7ldKjF0', 'views' => 1340000, 'likes' => 92000, 'comments' => 6700,
-                'sentiment' => 'Positive', 'emotion' => 'joy', 'date' => '2026-09-17 16:10:00',
-                'title' => 'Full Gembira Bareng Bestie di Pasar Malem | Special Project',
-                'content' => 'Keseruan warga dan anak muda menikmati hiburan serta kuliner UMKM lokal di pasar malam dalam liputan Special Project. #UMKM #EkonomiKreatif',
-            ],
-            [
-                'name' => 'Liputan 6', 'handle' => '@liputan6', 'author_id' => 'liputan6', 'bg' => 'EA580C',
-                'video_id' => 'p72yiFuCLW4', 'views' => 1120000, 'likes' => 74000, 'comments' => 5100,
-                'sentiment' => 'Positive', 'emotion' => 'joy', 'date' => '2026-09-19 13:15:00',
-                'title' => 'Timnas Indonesia Menang Atas Filipina di Kualifikasi Piala Asia U-17, Brace Dhamar, Nascimento Top!',
-                'content' => 'Timnas Indonesia U-17 meraih kemenangan meyakinkan atas Filipina pada lanjutan Kualifikasi Piala Asia U-17 2027. #TimnasIndonesia #SepakBola',
-            ],
-            [
-                'name' => 'Detikcom', 'handle' => '@detikcom', 'author_id' => 'detikcom', 'bg' => '003399',
-                'video_id' => '16pZGqhXIh4', 'views' => 1460000, 'likes' => 108000, 'comments' => 7900,
-                'sentiment' => 'Positive', 'emotion' => 'joy', 'date' => '2026-09-22 17:00:00',
-                'title' => '[detikpagi] - Badai Emas Pegadaian, Transaksi Berhadiah Emas',
-                'content' => 'Program apresiasi nasabah Pegadaian kembali hadir lewat pengundian Badai Emas dengan beragam hadiah investasi emas. #Pegadaian #Ekonomi',
-            ],
-            [
-                'name' => 'CNBC Indonesia', 'handle' => '@cnbcindonesia', 'author_id' => 'cnbcindonesia', 'bg' => '003399',
-                'video_id' => 'OBtUR8Ek8dw', 'views' => 1290000, 'likes' => 88000, 'comments' => 6200,
-                'sentiment' => 'Positive', 'emotion' => 'joy', 'date' => '2026-09-24 15:40:00',
-                'title' => 'Oktober 2026, Tren Penjualan Kendaraan Baru Masih Tumbuh Positif',
-                'content' => 'Tren penjualan kendaraan bermotor baru di Indonesia terus menunjukkan pertumbuhan positif seiring membaiknya daya beli masyarakat. #Otomotif #EkonomiRI',
-            ],
-            [
-                'name' => 'CNN Indonesia', 'handle' => '@cnnindonesia', 'author_id' => 'cnnindonesia', 'bg' => 'CC0000',
-                'video_id' => 'yzUu0kACMfw', 'views' => 1650000, 'likes' => 119000, 'comments' => 8400,
-                'sentiment' => 'Positive', 'emotion' => 'joy', 'date' => '2026-09-26 20:30:00',
-                'title' => 'Pramono Siapkan Beasiswa ke Luar Negeri untuk Santri Berprestasi',
-                'content' => 'Pemerintah Provinsi DKI Jakarta menyiapkan program beasiswa pendidikan ke luar negeri bagi para santri berprestasi. #BeasiswaSantri #Pendidikan',
-            ],
-            // ── TRUST (10 videos) ──
-            [
-                'name' => 'Kompas TV', 'handle' => '@kompastv', 'author_id' => 'kompastv', 'bg' => '005596',
-                'video_id' => '9IXFIzBsw4M', 'views' => 2680000, 'likes' => 185000, 'comments' => 16400,
-                'sentiment' => 'Positive', 'emotion' => 'trust', 'date' => '2026-09-02 09:00:00',
-                'title' => 'Prabowo Terkesan Dengan Frasa "Sirathul Mustaqim" Sampai Tanya Chat Gpt',
-                'content' => 'Momen Presiden Prabowo mengapresiasi pesan moral dalam pidato acara kenegaraan dan pentingnya keteladanan kepemimpinan. #PrabowoSubianto #Kepemimpinan',
-            ],
-            [
-                'name' => 'CNBC Indonesia', 'handle' => '@cnbcindonesia', 'author_id' => 'cnbcindonesia', 'bg' => '003399',
-                'video_id' => 'r1sKz7iDY4k', 'views' => 1940000, 'likes' => 138000, 'comments' => 11200,
-                'sentiment' => 'Positive', 'emotion' => 'trust', 'date' => '2026-09-05 18:30:00',
-                'title' => 'Prabowo Kunjungan Kerja ke Aceh, Resmikan Masjid Giok & Sekolah Rakyat',
-                'content' => 'Dalam kunjungan kerjanya ke Aceh, Presiden Prabowo meresmikan Masjid Giok serta program Sekolah Rakyat bagi masyarakat setempat. #Prabowo #SekolahRakyat',
-            ],
-            [
-                'name' => 'Metro TV', 'handle' => '@metrotv', 'author_id' => 'metrotv', 'bg' => '1E3A8A',
-                'video_id' => 'u-FldhcbnOk', 'views' => 2210000, 'likes' => 162000, 'comments' => 13500,
-                'sentiment' => 'Positive', 'emotion' => 'trust', 'date' => '2026-09-08 11:00:00',
-                'title' => 'Metro Xinwen - Presiden PrabowoP: Daerah Bencana Sudah Pulih',
-                'content' => 'Presiden Prabowo memastikan pemulihan infrastruktur dan pelayanan dasar di sejumlah wilayah terdampak bencana berjalan cepat dan efektif. #PemulihanBencana #PemerintahRI',
-            ],
-            [
-                'name' => 'Liputan 6', 'handle' => '@liputan6', 'author_id' => 'liputan6', 'bg' => 'EA580C',
-                'video_id' => 'T5-dx2TjpFg', 'views' => 1530000, 'likes' => 98000, 'comments' => 7600,
-                'sentiment' => 'Positive', 'emotion' => 'trust', 'date' => '2026-09-11 20:00:00',
-                'title' => 'Prabowo Sebut Sejumlah Daerah di Aceh, Sumut, dan Sumbar Pulih 100 Persen Pascabencana',
-                'content' => 'Laporan perkembangan pemulihan pascabencana di Aceh, Sumut, dan Sumbar yang dinilai telah kembali normal dan produktif. #BNPB #PemulihanNasional',
-            ],
-            [
-                'name' => 'tvOneNews', 'handle' => '@tvonenews', 'author_id' => 'tvonenews', 'bg' => 'B22222',
-                'video_id' => 'sN1RyKKeK9w', 'views' => 1150000, 'likes' => 82000, 'comments' => 5900,
-                'sentiment' => 'Positive', 'emotion' => 'trust', 'date' => '2026-09-13 14:15:00',
-                'title' => 'Menko Polkam Pastikan Keamanan Nasional Tetap Kondusif | Kabar Utama',
-                'content' => 'Menko Polkam memastikan situasi keamanan nasional tetap aman, terkendali, dan kondusif bagi aktivitas masyarakat. #KeamananNasional #MenkoPolkam',
-            ],
-            [
-                'name' => 'Liputan 6', 'handle' => '@liputan6', 'author_id' => 'liputan6', 'bg' => 'EA580C',
-                'video_id' => '5LbJcQPIEXg', 'views' => 2340000, 'likes' => 172000, 'comments' => 14800,
-                'sentiment' => 'Positive', 'emotion' => 'trust', 'date' => '2026-09-16 10:45:00',
-                'title' => 'Usai Demo Ricuh di Jogja, Menko Polkam Dudung Pastikan Situasi Nasional Terkendali | Liputan 6',
-                'content' => 'Aparat gabungan menjaga stabilitas keamanan di Yogyakarta sehingga aktivitas warga dan layanan publik tetap berjalan normal. #StabilitasNasional #Polri',
-            ],
-            [
-                'name' => 'Metro TV', 'handle' => '@metrotv', 'author_id' => 'metrotv', 'bg' => '1E3A8A',
-                'video_id' => 'CJv4UT-SgwY', 'views' => 1040000, 'likes' => 71000, 'comments' => 4800,
-                'sentiment' => 'Positive', 'emotion' => 'trust', 'date' => '2026-09-18 16:30:00',
-                'title' => 'Metro Xinwen - Kunjungan Kerja Presiden ke Aceh',
-                'content' => 'Dokumentasi rangkaian kunjungan kerja Presiden ke Provinsi Aceh untuk meninjau proyek strategis dan fasilitas publik. #KunjunganKerja #PresidenRI',
-            ],
-            [
-                'name' => 'CNBC Indonesia', 'handle' => '@cnbcindonesia', 'author_id' => 'cnbcindonesia', 'bg' => '003399',
-                'video_id' => 'qF_BKyeQbfQ', 'views' => 1280000, 'likes' => 86000, 'comments' => 6100,
-                'sentiment' => 'Positive', 'emotion' => 'trust', 'date' => '2026-09-21 12:00:00',
-                'title' => '2 Tahun Prabowo: Hilirisasi Melaju, Industri Tambang Makin Kuat?',
-                'content' => 'Capaian dua tahun program hilirisasi nasional yang memperkuat nilai tambah komoditas tambang dan industri dalam negeri. #Hilirisasi #PrabowoSubianto',
-            ],
-            [
-                'name' => 'Narasi Newsroom', 'handle' => '@narasi', 'author_id' => 'narasi', 'bg' => 'E1306C',
-                'video_id' => 'Guzr-CvHiuI', 'views' => 1390000, 'likes' => 94000, 'comments' => 6900,
-                'sentiment' => 'Positive', 'emotion' => 'trust', 'date' => '2026-09-23 15:20:00',
-                'title' => 'Tumbuh Bersama Indonesia | Special Project',
-                'content' => 'Cerita kolaborasi komunitas lokal dalam mendorong kemandirian ekonomi daerah bersama berbagai inisiatif masyarakat. #IndonesiaMaju #Kolaborasi',
-            ],
-            [
-                'name' => 'Detikcom', 'handle' => '@detikcom', 'author_id' => 'detikcom', 'bg' => '003399',
-                'video_id' => 'Qv6FbNuBZ1I', 'views' => 1180000, 'likes' => 79000, 'comments' => 5300,
-                'sentiment' => 'Positive', 'emotion' => 'trust', 'date' => '2026-09-25 17:40:00',
-                'title' => '[detikPagi] - Memberantas barang Ilegal, Melindungi Industri dalam Negeri',
-                'content' => 'Upaya pemerintah memperketat pengawasan barang ilegal demi melindungi pelaku industri dan tenaga kerja dalam negeri. #ProdukLokal #IndustriNasional',
-            ],
-            // ── ANGER (8 videos) ──
-            [
-                'name' => 'CNN Indonesia', 'handle' => '@cnnindonesia', 'author_id' => 'cnnindonesia', 'bg' => 'CC0000',
-                'video_id' => 'UvQhOqxqNTA', 'views' => 2510000, 'likes' => 165000, 'comments' => 18200,
-                'sentiment' => 'Negative', 'emotion' => 'anger', 'date' => '2026-09-04 19:15:00',
-                'title' => 'Kapolri Tinjau Gedung DPRD DIY Pascakerusuhan di Malioboro',
-                'content' => 'Kapolri meninjau langsung kondisi gedung DPRD DIY pascakerusuhan di kawasan Malioboro dan memerintahkan penindakan tegas pelaku perusakan. #Kapolri #Malioboro',
-            ],
-            [
-                'name' => 'iNews Official', 'handle' => '@inews', 'author_id' => 'inews', 'bg' => 'CC0000',
-                'video_id' => 'iCmtuShix70', 'views' => 1980000, 'likes' => 114000, 'comments' => 13900,
-                'sentiment' => 'Negative', 'emotion' => 'anger', 'date' => '2026-09-07 21:00:00',
-                'title' => 'Prabowo: Narasi "Indonesia Gelap" Dibuat Orang Jahat dan Orang Jahatnya Sudah Ketahuan!',
-                'content' => 'Presiden Prabowo menanggapi tegas pihak-pihak penyebar narasi provokatif serta menekankan komitmen pemerintah bekerja untuk rakyat. #Prabowo #BeritaPolitik',
-            ],
-            [
-                'name' => 'iNews Official', 'handle' => '@inews', 'author_id' => 'inews', 'bg' => 'CC0000',
-                'video_id' => '_Uh0su5UU4Y', 'views' => 1420000, 'likes' => 89000, 'comments' => 9200,
-                'sentiment' => 'Negative', 'emotion' => 'anger', 'date' => '2026-09-10 13:45:00',
-                'title' => '[FULL] PIDATO PERDANA PASCA KASUS PENYADAPAN! Prabowo Singgung Pengkhianatan & “Indonesia Gelap”',
-                'content' => 'Pidato perdana Presiden Prabowo menyikapi dugaan penyadapan dan isu pengkhianatan yang mengancam stabilitas pemerintahan. #PrabowoSubianto #PolitikNasional',
-            ],
-            [
-                'name' => 'iNews Official', 'handle' => '@inews', 'author_id' => 'inews', 'bg' => 'CC0000',
-                'video_id' => 'fD2MdkNt_l4', 'views' => 2850000, 'likes' => 184000, 'comments' => 17500,
-                'sentiment' => 'Negative', 'emotion' => 'anger', 'date' => '2026-09-13 18:00:00',
-                'title' => 'Eksklusif! Kepala Bappisus: Penyadapan Presiden Prabowo Makar, Upaya Gulingkan Pemerintah',
-                'content' => 'Kepala Bappisus menilai dugaan penyadapan terhadap Presiden sebagai tindakan serius yang mengarah pada upaya mengganggu kedaulatan pemerintahan. #Bappisus #Prabowo',
-            ],
-            [
-                'name' => 'CNN Indonesia', 'handle' => '@cnnindonesia', 'author_id' => 'cnnindonesia', 'bg' => 'CC0000',
-                'video_id' => 'NFeFOp7h_NE', 'views' => 1670000, 'likes' => 98000, 'comments' => 11800,
-                'sentiment' => 'Negative', 'emotion' => 'anger', 'date' => '2026-09-15 15:10:00',
-                'title' => '157 Orang Diamankan Pascademonstrasi Ricuh di Yogyakarta, 21 di Antaranya Pelajar',
-                'content' => 'Kepolisian mengamankan ratusan orang terkait kericuhan aksi demonstrasi di Yogyakarta yang berujung perusakan fasilitas umum. #DemoJogja #PenegakanHukum',
-            ],
-            [
-                'name' => 'Tribunnews', 'handle' => '@tribunnews', 'author_id' => 'tribunnews', 'bg' => '0070BA',
-                'video_id' => 'WAAPUeNJyYU', 'views' => 1310000, 'likes' => 78000, 'comments' => 8500,
-                'sentiment' => 'Negative', 'emotion' => 'anger', 'date' => '2026-09-18 11:30:00',
-                'title' => '🔴LIVE: Ratusan Orang Ditangkap seusai Aksi 10 November yang Berakhir Ricuh di Jogja',
-                'content' => 'Laporan terkini pasca-aksi 10 November di Yogyakarta yang berakhir ricuh serta proses pemeriksaan terhadap para pelaku. #KericuhanJogja #Hukum',
-            ],
-            [
-                'name' => 'CNN Indonesia', 'handle' => '@cnnindonesia', 'author_id' => 'cnnindonesia', 'bg' => 'CC0000',
-                'video_id' => 'TGQN0ZqECXc', 'views' => 1780000, 'likes' => 112000, 'comments' => 12600,
-                'sentiment' => 'Negative', 'emotion' => 'anger', 'date' => '2026-09-20 16:45:00',
-                'title' => 'Kapolri Tegaskan Tak Kompromi soal Dugaan Penyadapan Presiden',
-                'content' => 'Kapolri menegaskan tidak akan memberi kompromi terhadap oknum yang terlibat dalam kasus dugaan penyadapan Presiden RI. #Kapolri #PolriPresisi',
-            ],
-            [
-                'name' => 'Kompas TV', 'handle' => '@kompastv', 'author_id' => 'kompastv', 'bg' => '005596',
-                'video_id' => 'QGCcIDzceJA', 'views' => 1490000, 'likes' => 91000, 'comments' => 9700,
-                'sentiment' => 'Negative', 'emotion' => 'anger', 'date' => '2026-09-24 14:00:00',
-                'title' => 'Prabowo Bicara Soal APBN Bocor 30 Persen',
-                'content' => 'Presiden Prabowo menyoroti keras kebocoran anggaran negara dan menyerukan penghematan serta pengawasan ketat belanja APBN. #APBN #Prabowo',
-            ],
-            // ── FEAR (7 videos) ──
-            [
-                'name' => 'tvOneNews', 'handle' => '@tvonenews', 'author_id' => 'tvonenews', 'bg' => 'B22222',
-                'video_id' => 'inXusM5nyWo', 'views' => 1240000, 'likes' => 64000, 'comments' => 6800,
-                'sentiment' => 'Negative', 'emotion' => 'fear', 'date' => '2026-09-04 07:30:00',
-                'title' => 'Geger! AS Tak Lagi Berani Serang Iran, Pindahkan Pesawat Militer dari Inggris | OneNews Update',
-                'content' => 'Ketegangan geopolitik Timur Tengah memicu kekhawatiran pasar energi dan keamanan kawasan internasional. #Geopolitik #OneNews',
-            ],
-            [
-                'name' => 'tvOneNews', 'handle' => '@tvonenews', 'author_id' => 'tvonenews', 'bg' => 'B22222',
-                'video_id' => '6j7W7W2hg5s', 'views' => 1850000, 'likes' => 98000, 'comments' => 10400,
-                'sentiment' => 'Negative', 'emotion' => 'fear', 'date' => '2026-09-08 19:45:00',
-                'title' => 'Ngeri! Iran Pamer Rudal Bawah Tanah, AS Langsung ‘Ciut’ Tak Berani Nyerang | OneNews Update',
-                'content' => 'Perkembangan terbaru eskalasi militer di kawasan Timur Tengah dan dampaknya terhadap stabilitas global. #BeritaDunia #TimurTengah',
-            ],
-            [
-                'name' => 'CNN Indonesia', 'handle' => '@cnnindonesia', 'author_id' => 'cnnindonesia', 'bg' => 'CC0000',
-                'video_id' => 'NZfcFtEo2o8', 'views' => 1360000, 'likes' => 72000, 'comments' => 7900,
-                'sentiment' => 'Negative', 'emotion' => 'fear', 'date' => '2026-09-12 12:20:00',
-                'title' => 'Sadap Presiden, 4 Jenderal Polisi Terancam Dipecat, Kompolnas: Jenderal LSP Diperiksa Kapolri',
-                'content' => 'Sorotan publik dan Kompolnas terkait pemeriksaan internal terhadap perwira tinggi dalam kasus dugaan penyadapan Presiden. #Kompolnas #PenegakanHukum',
-            ],
-            [
-                'name' => 'Liputan 6', 'handle' => '@liputan6', 'author_id' => 'liputan6', 'bg' => 'EA580C',
-                'video_id' => 'hZ4tYWtMRuo', 'views' => 1110000, 'likes' => 58000, 'comments' => 5600,
-                'sentiment' => 'Negative', 'emotion' => 'fear', 'date' => '2026-09-15 08:50:00',
-                'title' => '🔴 LIVE | BNPB Update Penanganan Karhutla dan Bencana Hidrometeorologi Basah',
-                'content' => 'BNPB menyampaikan peringatan dini serta langkah penanganan kebakaran hutan dan bencana hidrometeorologi basah di berbagai daerah. #BNPB #MitigasiBencana',
-            ],
-            [
-                'name' => 'Liputan 6', 'handle' => '@liputan6', 'author_id' => 'liputan6', 'bg' => 'EA580C',
-                'video_id' => 'h6ux5qq2wzA', 'views' => 1030000, 'likes' => 52000, 'comments' => 4900,
-                'sentiment' => 'Negative', 'emotion' => 'fear', 'date' => '2026-09-19 14:10:00',
-                'title' => 'Pasukan TNI Siaga di Jakarta, Menko Polkam Ungkap Kondisi Keamanan Terkini | Liputan 6',
-                'content' => 'Status siaga keamanan di ibu kota menyusul dinamika politik nasional, Menko Polkam imbau masyarakat tetap waspada dan tenang. #KeamananJakarta #TNI',
-            ],
-            [
-                'name' => 'Metro TV', 'handle' => '@metrotv', 'author_id' => 'metrotv', 'bg' => '1E3A8A',
-                'video_id' => 'v2AQogeNPJ8', 'views' => 1590000, 'likes' => 91000, 'comments' => 9300,
-                'sentiment' => 'Negative', 'emotion' => 'fear', 'date' => '2026-09-22 17:30:00',
-                'title' => 'Metro Xinwen - Netanyahu dan Trump Dikabarkan Berselisih soal Kemungkinan Perang dengan Iran',
-                'content' => 'Ketegangan hubungan pemimpin AS dan Israel terkait kemungkinan perang dengan Iran memicu kekhawatiran stabilitas kawasan. #MetroXinwen #TimurTengah',
-            ],
-            [
-                'name' => 'CNBC Indonesia', 'handle' => '@cnbcindonesia', 'author_id' => 'cnbcindonesia', 'bg' => '003399',
-                'video_id' => '5HgcnhoLX74', 'views' => 1470000, 'likes' => 83000, 'comments' => 8600,
-                'sentiment' => 'Negative', 'emotion' => 'fear', 'date' => '2026-09-25 21:15:00',
-                'title' => 'KTT Asean di Manila, Krisis Energi Jadi Sorotan',
-                'content' => 'Krisis energi global menjadi agenda kekhawatiran utama para pemimpin negara dalam pertemuan KTT ASEAN di Manila. #KTTASEAN #KrisisEnergi',
-            ],
-            // ── SURPRISE (7 videos) ──
-            [
-                'name' => 'iNews Official', 'handle' => '@inews', 'author_id' => 'inews', 'bg' => 'CC0000',
-                'video_id' => 'sqie6qkAPvo', 'views' => 2380000, 'likes' => 142000, 'comments' => 13400,
-                'sentiment' => 'Neutral', 'emotion' => 'surprise', 'date' => '2026-09-03 16:00:00',
-                'title' => 'Pecah! Candaan Prabowo Cek Podium saat Pidato: Jangan-Jangan Aku Disadap!',
-                'content' => 'Momen tak terduga saat Presiden Prabowo mengecek podium pidato sambil melontarkan kelakar soal isu penyadapan di depan hadirin. #Prabowo #HUTNasDem',
-            ],
-            [
-                'name' => 'Kompas TV', 'handle' => '@kompastv', 'author_id' => 'kompastv', 'bg' => '005596',
-                'video_id' => 'CEzd23jN3no', 'views' => 2790000, 'likes' => 178000, 'comments' => 16900,
-                'sentiment' => 'Neutral', 'emotion' => 'surprise', 'date' => '2026-09-07 22:30:00',
-                'title' => 'Kelakar Prabowo Ungkap Agak Penuh Dinamika Politik: Jangan-Jangan Aku Disadap',
-                'content' => 'Candaan spontan Presiden Prabowo di tengah dinamika politik nasional langsung mengundang tawa para tokoh yang hadir. #PrabowoSubianto #PolitikIndonesia',
-            ],
-            [
-                'name' => 'Liputan 6', 'handle' => '@liputan6', 'author_id' => 'liputan6', 'bg' => 'EA580C',
-                'video_id' => 'DMN-MZNgjOo', 'views' => 1430000, 'likes' => 88000, 'comments' => 7200,
-                'sentiment' => 'Neutral', 'emotion' => 'surprise', 'date' => '2026-09-11 10:15:00',
-                'title' => 'Prabowo Berkelakar Soal Penyadapan, Ketum Parpol Tertawa Lepas | Liputan 6',
-                'content' => 'Reaksi para ketua umum partai politik saat Presiden Prabowo berkelakar santai menanggapi isu penyadapan. #Prabowo #Liputan6',
-            ],
-            [
-                'name' => 'Kompas TV', 'handle' => '@kompastv', 'author_id' => 'kompastv', 'bg' => '005596',
-                'video_id' => 'K2Ljv8Kvocs', 'views' => 1620000, 'likes' => 98000, 'comments' => 8500,
-                'sentiment' => 'Neutral', 'emotion' => 'surprise', 'date' => '2026-09-14 13:40:00',
-                'title' => 'Cerita Prabowo Protes ke Pramono Anung soal Iklan di Bundaran HI',
-                'content' => 'Cerita unik Presiden Prabowo saat menyapa Pramono Anung soal pemasangan iklan di kawasan Bundaran HI. #Prabowo #Jakarta',
-            ],
-            [
-                'name' => 'iNews Official', 'handle' => '@inews', 'author_id' => 'inews', 'bg' => 'CC0000',
-                'video_id' => 'uBNhjQHCpbg', 'views' => 1510000, 'likes' => 94000, 'comments' => 8100,
-                'sentiment' => 'Neutral', 'emotion' => 'surprise', 'date' => '2026-09-17 18:20:00',
-                'title' => 'PRABOWO RESPONS GIBRAN MUNDUR DARI WAPRES! Hanya Tersenyum dan Lambaikan Tangan | iNews Terkini',
-                'content' => 'Respons tenang dan senyum Presiden Prabowo saat ditanya wartawan mengenai kabar pengunduran diri Wapres Gibran. #PrabowoGibran #BeritaTerkini',
-            ],
-            [
-                'name' => 'Tribunnews', 'handle' => '@tribunnews', 'author_id' => 'tribunnews', 'bg' => '0070BA',
-                'video_id' => 'RguQ-R701fw', 'views' => 2490000, 'likes' => 161000, 'comments' => 14500,
-                'sentiment' => 'Neutral', 'emotion' => 'surprise', 'date' => '2026-09-21 11:30:00',
-                'title' => '🔴BREAKING NEWS: Gibran Serahkan Surat Pengunduran Diri ke Presiden Prabowo dari Jabatan Wapres',
-                'content' => 'Kabar mengejutkan penyerahan surat pengunduran diri Wapres Gibran kepada Presiden Prabowo memicu sorotan luas publik. #BreakingNews #Gibran',
-            ],
-            [
-                'name' => 'Liputan 6', 'handle' => '@liputan6', 'author_id' => 'liputan6', 'bg' => 'EA580C',
-                'video_id' => '4DZJOzufmqQ', 'views' => 1190000, 'likes' => 67000, 'comments' => 5800,
-                'sentiment' => 'Neutral', 'emotion' => 'surprise', 'date' => '2026-09-26 15:00:00',
-                'title' => 'BREAKING NEWS | Wapres Gibran Dikabarkan Sudah Berpamitan ke Presiden Prabowo di Bandara Halim',
-                'content' => 'Laporan suasana di Bandara Halim Perdanakusuma terkait momen perpisahan dan dinamika terbaru di pucuk pemerintahan. #BreakingNews #Nasional',
-            ],
-            // ── SADNESS (6 videos) ──
-            [
-                'name' => 'Tribunnews', 'handle' => '@tribunnews', 'author_id' => 'tribunnews', 'bg' => '0070BA',
-                'video_id' => 'c5SmcVrkysU', 'views' => 1890000, 'likes' => 112000, 'comments' => 9800,
-                'sentiment' => 'Negative', 'emotion' => 'sadness', 'date' => '2026-09-05 10:00:00',
-                'title' => '🔴LIVE: Pemuda Ditemukan Tewas seusai COD di Sukabumi, Jasad Terbungkus Plastik di Gorong-gorong',
-                'content' => 'Duka mendalam keluarga atas penemuan jasad seorang pemuda korban kejahatan usai transaksi COD di Sukabumi. #Kriminal #Sukabumi',
-            ],
-            [
-                'name' => 'Tribunnews', 'handle' => '@tribunnews', 'author_id' => 'tribunnews', 'bg' => '0070BA',
-                'video_id' => 'HIOm8XaSmJo', 'views' => 1540000, 'likes' => 86000, 'comments' => 8300,
-                'sentiment' => 'Negative', 'emotion' => 'sadness', 'date' => '2026-09-09 14:40:00',
-                'title' => '🔴LIVE: Kakek Bunuh Nenek di Pati, Ternyata Dipicu Korban yang Menolak Ikut Pengajian dengan Pelaku',
-                'content' => 'Peristiwa memilukan di Pati berujung hilangnya nyawa seorang lansia akibat perselisihan warga setempat. #BeritaDaerah #Hukum',
-            ],
-            [
-                'name' => 'tvOneNews', 'handle' => '@tvonenews', 'author_id' => 'tvonenews', 'bg' => 'B22222',
-                'video_id' => 'qIxIzIDmipc', 'views' => 1720000, 'likes' => 125000, 'comments' => 11400,
-                'sentiment' => 'Negative', 'emotion' => 'sadness', 'date' => '2026-09-13 17:15:00',
-                'title' => 'ABK Bunuh Rekan di Kapal, Berakhir Tewas Dikeroyok | Kabar Utama',
-                'content' => 'Tragedi bentrokan antar-ABK di atas kapal penangkap ikan menyisakan duka mendalam bagi keluarga korban. #KabarUtama #Kriminal',
-            ],
-            [
-                'name' => 'Detikcom', 'handle' => '@detikcom', 'author_id' => 'detikcom', 'bg' => '003399',
-                'video_id' => 'bnCo2V0K1Q0', 'views' => 1330000, 'likes' => 74000, 'comments' => 6900,
-                'sentiment' => 'Negative', 'emotion' => 'sadness', 'date' => '2026-09-16 11:20:00',
-                'title' => '2 ABK Asal Tegal Tewas Setelah Cekcok Saat Berlaut',
-                'content' => 'Dua awak kapal asal Tegal meninggal dunia akibat pertikaian saat melaut, keluarga menuntut keadilan hukum. #Tegal #BeritaDuka',
-            ],
-            [
-                'name' => 'Metro TV', 'handle' => '@metrotv', 'author_id' => 'metrotv', 'bg' => '1E3A8A',
-                'video_id' => 'kI9F-JN8-50', 'views' => 2050000, 'likes' => 139000, 'comments' => 13100,
-                'sentiment' => 'Negative', 'emotion' => 'sadness', 'date' => '2026-09-20 18:50:00',
-                'title' => 'Isu Gibran Mundur, Karhutla Terkendali, Longsor Kemang Hingga Laka Maut Bulgaria [Top News]',
-                'content' => 'Rangkuman berita duka tanah longsor di Kemang serta kecelakaan maut yang menelan korban jiwa menjadi perhatian utama pemirsa. #TopNews #BeritaDuka',
-            ],
-            [
-                'name' => 'CNBC Indonesia', 'handle' => '@cnbcindonesia', 'author_id' => 'cnbcindonesia', 'bg' => '003399',
-                'video_id' => 'fnLfsUN0JVM', 'views' => 1160000, 'likes' => 62000, 'comments' => 5500,
-                'sentiment' => 'Negative', 'emotion' => 'sadness', 'date' => '2026-09-25 15:30:00',
-                'title' => 'Boeing Bakal PHK 2.500 Karyawan',
-                'content' => 'Gelombang pemutusan hubungan kerja ribuan karyawan Boeing membawa kekhawatiran bagi ratusan keluarga pekerja sektor dirgantara. #PHK #EkonomiGlobal',
-            ],
-            // ── ANTICIPATION (6 videos) ──
-            [
-                'name' => 'CNN Indonesia', 'handle' => '@cnnindonesia', 'author_id' => 'cnnindonesia', 'bg' => 'CC0000',
-                'video_id' => '2PRtciO3_V0', 'views' => 1680000, 'likes' => 97000, 'comments' => 8400,
-                'sentiment' => 'Neutral', 'emotion' => 'anticipation', 'date' => '2026-09-06 13:00:00',
-                'title' => 'Jelang Libur Nataru 2026-2027, Kesiapan Kereta dan Kapal Diperiksa',
-                'content' => 'Menjelang libur Natal dan Tahun Baru 2026-2027, otoritas perhubungan menyiapkan pemeriksaan kelaikan kereta api dan kapal laut. #Nataru2026 #Transportasi',
-            ],
-            [
-                'name' => 'CNBC Indonesia', 'handle' => '@cnbcindonesia', 'author_id' => 'cnbcindonesia', 'bg' => '003399',
-                'video_id' => 'HByuZaJdSrE', 'views' => 1220000, 'likes' => 69000, 'comments' => 5700,
-                'sentiment' => 'Neutral', 'emotion' => 'anticipation', 'date' => '2026-09-10 10:15:00',
-                'title' => 'Pemerintah Siapkan Rp 883 M Diskon Tiket Nataru - Boeing Pangkas 2.500 Pekerja',
-                'content' => 'Pemerintah menyiapkan stimulus diskon tiket transportasi senilai Rp 883 miliar guna menyambut mobilitas masyarakat saat libur Nataru. #DiskonNataru #EkonomiRI',
-            ],
-            [
-                'name' => 'Detikcom', 'handle' => '@detikcom', 'author_id' => 'detikcom', 'bg' => '003399',
-                'video_id' => 'kUs7EYu_NY8', 'views' => 1440000, 'likes' => 78000, 'comments' => 7600,
-                'sentiment' => 'Neutral', 'emotion' => 'anticipation', 'date' => '2026-09-14 16:30:00',
-                'title' => '[detikPagi] - Edisi #812: Jika Gibran Mundur, Prabowo Harus Ajukan 2 Nama ke MPR',
-                'content' => 'Analisis pengamat tata negara mengenai mekanisme konstitusional MPR dan DPR apabila terjadi pergantian posisi Wakil Presiden. #detikPagi #Konstitusi',
-            ],
-            [
-                'name' => 'Kompas TV', 'handle' => '@kompastv', 'author_id' => 'kompastv', 'bg' => '005596',
-                'video_id' => '_tRzr-ipmUI', 'views' => 1810000, 'likes' => 114000, 'comments' => 9200,
-                'sentiment' => 'Neutral', 'emotion' => 'anticipation', 'date' => '2026-09-18 11:45:00',
-                'title' => 'Pengamat BRIN Soroti Relasi Prabowo-Gibran, Ingatkan Risiko Intervensi Politik terhadap DPR',
-                'content' => 'Peneliti BRIN memaparkan proyeksi dinamika hubungan eksekutif dan legislatif DPR dalam beberapa pekan ke depan. #BRIN #PolitikIndonesia',
-            ],
-            [
-                'name' => 'Tribunnews', 'handle' => '@tribunnews', 'author_id' => 'tribunnews', 'bg' => '0070BA',
-                'video_id' => 'UO_MrPh1rPQ', 'views' => 1350000, 'likes' => 81000, 'comments' => 6400,
-                'sentiment' => 'Neutral', 'emotion' => 'anticipation', 'date' => '2026-09-22 14:00:00',
-                'title' => 'Besok! Surat Mundur Gibran Diserahkan ke MPR, DPR Gelar Paripurna HMP Pemakzulan di Hari yang Sama',
-                'content' => 'Agenda rapat paripurna DPR RI menjadi sorotan publik yang menanti keputusan resmi terkait usulan Hak Menyatakan Pendapat. #DPRRI #Paripurna',
-            ],
-            [
-                'name' => 'Liputan 6', 'handle' => '@liputan6', 'author_id' => 'liputan6', 'bg' => 'EA580C',
-                'video_id' => 'SXp7iV_v5jA', 'views' => 2190000, 'likes' => 136000, 'comments' => 12800,
-                'sentiment' => 'Neutral', 'emotion' => 'anticipation', 'date' => '2026-09-24 20:00:00',
-                'title' => 'Usulan HMP Akan Dibawa ke Rapat Paripurna DPR Hari Kamis 12 November 2026 | Liputan 6',
-                'content' => 'Jadwal pembahasan usulan Hak Menyatakan Pendapat di rapat paripurna DPR RI pada 12 November dinantikan berbagai fraksi. #DPRRI #Liputan6',
-            ],
-            // ── DISGUST (6 videos) ──
-            [
-                'name' => 'Tribunnews', 'handle' => '@tribunnews', 'author_id' => 'tribunnews', 'bg' => '0070BA',
-                'video_id' => 'YJnxYDiCIb8', 'views' => 2410000, 'likes' => 156000, 'comments' => 16800,
-                'sentiment' => 'Negative', 'emotion' => 'disgust', 'date' => '2026-09-04 18:30:00',
-                'title' => 'WNA Suriah Jadi Tersangka TPPO, Eksploitasi 19 Karyawan Resto di Sidoarjo hingga Anak di Bawah Umur',
-                'content' => 'Kasus memprihatinkan dugaan tindak pidana perdagangan orang dan eksploitasi belasan pekerja resto di Sidoarjo diusut tuntas polisi. #TPPO #PenegakanHukum',
-            ],
-            [
-                'name' => 'tvOneNews', 'handle' => '@tvonenews', 'author_id' => 'tvonenews', 'bg' => 'B22222',
-                'video_id' => 'uJmFukLk0ck', 'views' => 1870000, 'likes' => 104000, 'comments' => 11900,
-                'sentiment' => 'Negative', 'emotion' => 'disgust', 'date' => '2026-09-08 21:10:00',
-                'title' => 'Kampung Ambon Kembali Digerebek Polisi, 1 Orang Diamankan | Kabar Utama',
-                'content' => 'Polisi kembali menggerebek praktik peredaran narkotika di Kampung Ambon yang meresahkan warga sekitar. #AntiNarkoba #Polri',
-            ],
-            [
-                'name' => 'CNN Indonesia', 'handle' => '@cnnindonesia', 'author_id' => 'cnnindonesia', 'bg' => 'CC0000',
-                'video_id' => 'p1HBoUNahtA', 'views' => 1260000, 'likes' => 68000, 'comments' => 7500,
-                'sentiment' => 'Negative', 'emotion' => 'disgust', 'date' => '2026-09-12 15:45:00',
-                'title' => 'Muhammad Rullyandi: Yang Terjadi Hari Ini Adalah Penzaliman | Head to Head 3',
-                'content' => 'Debat terbuka menyoroti dugaan praktik penyalahgunaan wewenang dan pelanggaran etik dalam polemik hukum terkini. #HeadToHead #Hukum',
-            ],
-            [
-                'name' => 'Kompas TV', 'handle' => '@kompastv', 'author_id' => 'kompastv', 'bg' => '005596',
-                'video_id' => 'ma8HNlnQ3Pg', 'views' => 2280000, 'likes' => 147000, 'comments' => 15200,
-                'sentiment' => 'Negative', 'emotion' => 'disgust', 'date' => '2026-09-17 19:20:00',
-                'title' => 'Saran Mahfud MD ke Gibran Usai Isu Pemakzulan: Mundur Lebih Bagus',
-                'content' => 'Mahfud MD mengkritik keras persoalan etika ketatanegaraan dan menyarankan langkah bermartabat untuk menjaga kehormatan institusi. #MahfudMD #EtikaPolitik',
-            ],
-            [
-                'name' => 'Metro TV', 'handle' => '@metrotv', 'author_id' => 'metrotv', 'bg' => '1E3A8A',
-                'video_id' => '4yzXceclSuQ', 'views' => 1390000, 'likes' => 79000, 'comments' => 8400,
-                'sentiment' => 'Negative', 'emotion' => 'disgust', 'date' => '2026-09-21 16:15:00',
-                'title' => 'Metro Xinwen - Nvidia Hadapi Gugatan Pemegang Saham Soal Skandal',
-                'content' => 'Gugatan pemegang saham mencuat setelah dugaan skandal pelanggaran tata kelola korporasi teknologi global terungkap ke publik. #SkandalKorporasi #MetroXinwen',
-            ],
-            [
-                'name' => 'Detikcom', 'handle' => '@detikcom', 'author_id' => 'detikcom', 'bg' => '003399',
-                'video_id' => 'fFrgfUO9AHg', 'views' => 1580000, 'likes' => 92000, 'comments' => 9600,
-                'sentiment' => 'Negative', 'emotion' => 'disgust', 'date' => '2026-09-25 12:45:00',
-                'title' => 'Adakah Jalan Ketiga untuk Gibran?',
-                'content' => 'Diskusi kritis membedah celah hukum dan polemik moralitas kekuasaan di tengah tekanan publik. #Detikcom #PolitikHukum',
-            ],
-        ];
+        if ($startDate && $endDate) {
+            $volCheck = OfflineDateFallbackService::getVolumeAndChart($projectId, 'youtube', $startDate, $endDate);
+            if (($volCheck['total'] ?? 0) === 0 && empty($volCheck['chart'])) {
+                return [];
+            }
+        }
 
-        $templates = [];
-        foreach ($rawVideos as $i => $v) {
-            $vid        = $v['video_id'];
-            $initials   = urlencode($this->getInitials($v['name']));
-            $avatar     = 'https://ui-avatars.com/api/?name=' . $initials . '&background=' . ($v['bg'] ?? 'FF0000') . '&color=fff&size=128';
-            $thumb      = 'https://img.youtube.com/vi/' . $vid . '/mqdefault.jpg';
-            $channelUrl = !empty($v['handle']) ? ('https://www.youtube.com/' . (str_starts_with($v['handle'], '@') ? $v['handle'] : '@' . $v['handle'])) : 'https://www.youtube.com';
-            $postUrl    = 'https://www.youtube.com/watch?v=' . $vid;
+        $items = [];
+        foreach (['youtube', 'ytb', 'yt'] as $mKey) {
+            $snap = ProjectApiSnapshot::findSnapshotForQuery($projectId, $mKey, 'ytb_top_status_100', $startDate, $endDate);
+            if (is_array($snap) && !empty($snap)) {
+                $items = isset($snap['data']) && is_array($snap['data']) ? $snap['data'] : $snap;
+                if (!empty($items)) break;
+            }
+        }
 
-            $templates[] = [
-                'sub_id'          => $vid,
-                'docid'           => $vid,
-                'video_id'        => $vid,
-                'author_name'     => $v['name'],
-                'author_id'       => $v['author_id'] ?? strtolower(preg_replace('/[^a-zA-Z0-9]/', '', $v['name'])),
-                'author_scr_name' => $v['handle'] ?? ('@' . strtolower(preg_replace('/[^a-zA-Z0-9]/', '', $v['name']))),
-                'name'            => $v['name'],
-                'title'           => $v['title'],
-                'content'         => $v['content'],
-                'views'           => (int) $v['views'],
-                'view_cnt'        => (int) $v['views'],
-                'likes'           => (int) $v['likes'],
-                'num_likes'       => (int) $v['likes'],
-                'comments'        => (int) $v['comments'],
-                'num_comments'    => (int) $v['comments'],
-                'engagement'      => (int) $v['likes'] + (int) $v['comments'],
-                'sentiment_str'   => $v['sentiment'],
-                'sentiment_prec'  => 0.92,
-                'emotion'         => $v['emotion'],
+        if (empty($items)) {
+            $newsSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions', $startDate, $endDate);
+            if (is_array($newsSnap) && !empty($newsSnap)) {
+                $rawNews = isset($newsSnap['data']) && is_array($newsSnap['data']) ? $newsSnap['data'] : $newsSnap;
+                foreach ($rawNews as $nr) {
+                    if (!is_array($nr)) continue;
+                    $tcode = strtolower((string) ($nr['tcode'] ?? $nr['media'] ?? ''));
+                    if (in_array($tcode, ['youtube', 'ytb', 'yt'], true)) {
+                        $items[] = $nr;
+                    }
+                }
+            }
+        }
+
+        if (empty($items) || !is_array($items)) {
+            return [];
+        }
+
+        $posts = [];
+        foreach ($items as $item) {
+            if (!is_array($item)) continue;
+
+            if ($startDate && $endDate && !empty($item['date_created'])) {
+                $dOnly = substr((string) $item['date_created'], 0, 10);
+                if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $dOnly) && ($dOnly < $startDate || $dOnly > $endDate)) {
+                    continue;
+                }
+            }
+
+            $authorName = $item['author_name'] ?? $item['name'] ?? '';
+            if (!$authorName) $authorName = $item['author_scr_name'] ?? '';
+            if (!$authorName || preg_match('/^UC[A-Za-z0-9_-]{20,}$/', $authorName)) {
+                $authorName = 'YouTube Channel';
+            }
+
+            $authorId   = $item['author_id'] ?? $item['author_scr_name'] ?? '';
+            $videoTitle = $item['title'] ?? $item['name'] ?? '';
+            $content    = $item['content'] ?? $item['caption'] ?? $videoTitle;
+            $profilePic = $item['profile_url'] ?? $item['avatar_url'] ?? $item['image'] ?? '';
+            $likes      = (int) ($item['num_likes'] ?? $item['likes'] ?? 0);
+            $comments   = (int) ($item['num_comments'] ?? $item['comments'] ?? 0);
+            $views      = (int) ($item['num_views'] ?? $item['view_cnt'] ?? $item['views'] ?? 0);
+            $postUrl    = $item['url'] ?? $item['link'] ?? null;
+            $docId      = (string) ($item['docid'] ?? $item['sub_id'] ?? $item['id'] ?? '');
+
+            $cleanDocId = preg_replace('/^(?:yt-|youtube-)/i', '', $docId);
+            if (!preg_match('/^[a-zA-Z0-9_-]{11}$/', $cleanDocId)) {
+                if ($postUrl && preg_match('/(?:v=|\/embed\/|youtu\.be\/|\/shorts\/)([a-zA-Z0-9_-]{11})/', $postUrl, $vm)) {
+                    $cleanDocId = $vm[1];
+                } else {
+                    $cleanDocId = '';
+                }
+            }
+            if ($cleanDocId && !$postUrl) {
+                $postUrl = "https://www.youtube.com/watch?v={$cleanDocId}";
+            }
+            $thumbUrl   = $item['thumbnail_url'] ?? $item['image'] ?? ($cleanDocId ? "https://img.youtube.com/vi/{$cleanDocId}/mqdefault.jpg" : '');
+            $handle     = $item['author_scr_name'] ?? $authorId;
+            $channelUrl = !empty($handle) ? ('https://www.youtube.com/' . (str_starts_with($handle, '@') ? $handle : '@' . $handle)) : 'https://www.youtube.com';
+
+            $posts[] = [
+                'id'              => $item['id'] ?? $docId,
+                'sub_id'          => $docId ?: $cleanDocId,
+                'docid'           => $docId ?: $cleanDocId,
+                'video_id'        => $cleanDocId,
+                'author_name'     => $authorName,
+                'author_id'       => $authorId,
+                'author_scr_name' => $item['author_scr_name'] ?? '',
+                'name'            => $authorName,
+                'title'           => $videoTitle,
+                'content'         => $content,
+                'num_views'       => $views,
+                'views'           => $views,
+                'view_cnt'        => $views,
+                'num_likes'       => $likes,
+                'likes'           => $likes,
+                'num_comments'    => $comments,
+                'comments'        => $comments,
+                'engagement'      => $likes + $comments,
+                'sentiment_str'   => $item['sentiment_str'] ?? 'Neutral',
+                'sentiment_prec'  => $item['sentiment_prec'] ?? 0,
+                'date_created'    => $item['date_created'] ?? '',
                 'url'             => $postUrl,
                 'channel_url'     => $channelUrl,
-                'avatar_url'      => $avatar,
-                'image'           => $thumb,
-                'thumbnail_url'   => $thumb,
-                'tcode'           => 'youtube',
+                'avatar_url'      => $profilePic,
+                'image'           => $thumbUrl,
+                'thumbnail_url'   => $thumbUrl,
+                'tcode'           => $item['tcode'] ?? 'youtube',
                 'author'          => [
-                    'name'        => $v['name'],
-                    'scr_name'    => $v['handle'],
+                    'name'        => $authorName,
+                    'scr_name'    => $item['author_scr_name'] ?? $authorId,
                     'channel_url' => $channelUrl,
-                    'image'       => $avatar,
+                    'image'       => $profilePic,
                 ],
             ];
         }
 
-        $posts = OfflineDateFallbackService::adaptPostsForDateRange(
-            $templates,
-            'youtube',
-            (int) $projectId,
-            $startDate,
-            $endDate,
-            $limit,
-            $sub,
-            function (array $item, int $i) use ($projectId) {
-                $item['id'] = 'yt_' . $projectId . '_' . str_pad($i + 1, 2, '0', STR_PAD_LEFT);
-                $item['num_views'] = $item['views'] ?? $item['view_cnt'] ?? 0;
-                $item['num_likes'] = $item['likes'] ?? 0;
-                $item['num_comments'] = $item['comments'] ?? 0;
-                return $item;
-            }
-        );
-
-        // Sort based on $sub
         usort($posts, match ($sub) {
             'postbylike'    => fn($a, $b) => ($b['likes'] ?? 0) <=> ($a['likes'] ?? 0),
             'postbycomment' => fn($a, $b) => ($b['comments'] ?? 0) <=> ($a['comments'] ?? 0),
@@ -1123,15 +718,22 @@ class YoutubeOverviewController extends Controller
     // ─────────────────────────────────────────────────────
 
     /**
-     * Fallback YouTube Trending Topics / Hashtags based on project snapshots and curated items.
+     * Fallback YouTube Trending Topics / Hashtags strictly from date-scoped DB snapshots & real posts.
      */
     public function getFallbackYoutubeTopics(int $projectId, ?string $startDate, ?string $endDate): array
     {
+        if ($startDate && $endDate) {
+            $volCheck = OfflineDateFallbackService::getVolumeAndChart($projectId, 'youtube', $startDate, $endDate);
+            if (($volCheck['total'] ?? 0) === 0 && empty($volCheck['chart'])) {
+                return [];
+            }
+        }
+
         $topics = [];
 
-        // 1. Try snapshot top_hashtags
         try {
-            $snap = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'all', 'top_hashtags', $startDate, $endDate);
+            $snap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'youtube', 'top_hashtags', $startDate, $endDate)
+                ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'top_hashtags', $startDate, $endDate);
             if (!empty($snap) && is_array($snap)) {
                 $rawList = isset($snap['data']['hashtags']) ? $snap['data']['hashtags'] : (isset($snap['data']) ? $snap['data'] : $snap);
                 if (is_array($rawList)) {
@@ -1148,17 +750,14 @@ class YoutubeOverviewController extends Controller
             }
 
             if (empty($topics)) {
-                $anySnap = ProjectApiSnapshot::where('project_id', (int)$projectId)
-                    ->where('endpoint_key', 'top_hashtags')
-                    ->latest('id')
-                    ->first();
-                if ($anySnap && !empty($anySnap->payload)) {
-                    $raw = is_array($anySnap->payload) ? $anySnap->payload : json_decode($anySnap->payload, true);
-                    if (is_array($raw)) {
-                        foreach ($raw as $item) {
+                $wcSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'word_cloud', $startDate, $endDate);
+                if (!empty($wcSnap) && is_array($wcSnap)) {
+                    $rawWc = $wcSnap['phrases'] ?? $wcSnap['data'] ?? $wcSnap;
+                    if (is_array($rawWc)) {
+                        foreach ($rawWc as $item) {
                             if (!is_array($item)) continue;
-                            $name = $item['name'] ?? $item['hashtag'] ?? $item['tag'] ?? '';
-                            $size = (int)($item['size'] ?? $item['count'] ?? $item['mention'] ?? 0);
+                            $name = $item['name'] ?? $item['word'] ?? $item['text'] ?? '';
+                            $size = (int) ($item['size'] ?? $item['count'] ?? $item['weight'] ?? 0);
                             if ($name && $size > 0) {
                                 $clean = ltrim($name, '#');
                                 $topics[$clean] = max($topics[$clean] ?? 0, $size);
@@ -1171,56 +770,20 @@ class YoutubeOverviewController extends Controller
             Log::warning('YT getFallbackYoutubeTopics snapshot error: ' . $e->getMessage());
         }
 
-        // 2. Curated YouTube topics (40 items)
-        $curated = [
-            'prabowo'               => 1420,
-            'prabowosubianto'       => 1180,
-            'kabinetmerahputih'     => 940,
-            'makanbergizigratis'    => 860,
-            'indonesiamaju'         => 780,
-            'gibran'                => 720,
-            'kompastv'              => 690,
-            'najwashihab'           => 640,
-            'matanajwa'             => 590,
-            'tvonenews'             => 560,
-            'metrotv'               => 520,
-            'beritaterkini'         => 490,
-            'hilirisasi'            => 460,
-            'iknnusantara'          => 430,
-            'ekonomiindonesia'      => 410,
-            'ihsg'                  => 390,
-            'kemhanri'              => 370,
-            'tni'                   => 350,
-            'polri'                 => 330,
-            'swasembadapangan'      => 310,
-            'petanisejahtera'       => 290,
-            'nelayanmaju'           => 280,
-            'banggabuatanindonesia' => 260,
-            'pendidikan'            => 250,
-            'kesehatanrakyat'       => 240,
-            'narasi'                => 230,
-            'tribunnews'            => 220,
-            'detikcom'              => 210,
-            'inewsofficial'         => 195,
-            'liputan6'              => 185,
-            'bumn'                  => 175,
-            'kpk'                   => 165,
-            'bpkp'                  => 155,
-            'bankindonesia'         => 145,
-            'kemendikbud'           => 140,
-            'kemenkes'              => 130,
-            'kemenkeu'              => 125,
-            'infrastruktur'         => 115,
-            'timnasindonesia'       => 110,
-            'garudamuda'            => 95,
-        ];
-
-        foreach ($curated as $tag => $cnt) {
-            if (!isset($topics[$tag])) {
-                $topics[$tag] = $cnt;
-            } else {
-                $topics[$tag] = max($topics[$tag], $cnt);
+        if (empty($topics)) {
+            $posts = $this->getFallbackYoutubePosts($projectId, $startDate, $endDate, 100, 'postbyview');
+            foreach ($posts as $p) {
+                $text = ($p['title'] ?? '') . ' ' . ($p['content'] ?? '');
+                if (preg_match_all('/#([A-Za-z0-9_]{2,})/', $text, $m)) {
+                    foreach ($m[1] as $tag) {
+                        $topics[$tag] = ($topics[$tag] ?? 0) + 1;
+                    }
+                }
             }
+        }
+
+        if (empty($topics)) {
+            return [];
         }
 
         arsort($topics);
@@ -1234,7 +797,7 @@ class YoutubeOverviewController extends Controller
             ];
         }
 
-        return OfflineDateFallbackService::adaptTrendingTopics($result, 'youtube', (int) $projectId, $startDate, $endDate);
+        return array_slice($result, 0, 40);
     }
 
     public function trendingTopicsPage(Request $request)
@@ -1768,12 +1331,6 @@ class YoutubeOverviewController extends Controller
             }
 
             $totalPosts = $positive + $negative + $neutral;
-            if ($totalPosts <= 0) {
-                $totalPosts = 13981;
-                $positive   = 8215;
-                $negative   = 4019;
-                $neutral    = 1747;
-            }
 
             // 2. Emotion proportions per sentiment bucket (Plutchik wheel)
             $emotionMap = [
@@ -1811,38 +1368,21 @@ class YoutubeOverviewController extends Controller
                 }
             }
 
-            // 3. Postingan YouTube (60 authentic videos dengan Plutchik emotions)
+            // 3. Postingan YouTube dari DB snapshot / API real
             $posts = $this->getFallbackYoutubePosts((int)$projectId, $startDate, $endDate, $rows, 'postbyview');
 
-            // 4. Trend array (dinamis dari trend_mentions snapshot atau gelombang harian)
+            // 4. Trend array murni dari data harian asli (tanpa gelombang sintetis)
             $sTime = strtotime($startDate);
             $eTime = strtotime($endDate);
-            if ($eTime <= $sTime) $eTime = $sTime + 86400 * 7;
+            if ($eTime < $sTime) $eTime = $sTime;
             $daysCount = max(1, (int)(($eTime - $sTime) / 86400) + 1);
 
             $dailyVolumeMap = [];
-            $trendSnap = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'all', 'trend_mentions', $startDate, $endDate);
-            if (!empty($trendSnap['data']) && is_array($trendSnap['data'])) {
-                foreach ($trendSnap['data'] as $pData) {
-                    if (in_array(strtolower($pData['key'] ?? ''), ['youtube', 'yt', 'ytb'])) {
-                        foreach ($pData['data'] ?? [] as $pt) {
-                            $dStr = $pt['date'] ?? '';
-                            if ($dStr && isset($pt['count'])) {
-                                $dailyVolumeMap[$dStr] = (int)$pt['count'];
-                            }
-                        }
-                        break;
-                    }
-                }
-            }
-
-            if (empty($dailyVolumeMap)) {
-                $fbVol = OfflineDateFallbackService::getVolumeAndChart((int)$projectId, 'youtube', $startDate, $endDate);
-                foreach ($fbVol['chart'] ?? [] as $pt) {
-                    $dStr = $pt['date'] ?? '';
-                    if ($dStr && isset($pt['count'])) {
-                        $dailyVolumeMap[$dStr] = (int)$pt['count'];
-                    }
+            $fbVol = OfflineDateFallbackService::getVolumeAndChart((int)$projectId, 'youtube', $startDate, $endDate);
+            foreach ($fbVol['chart'] ?? [] as $pt) {
+                $dStr = $pt['date'] ?? '';
+                if ($dStr && isset($pt['count'])) {
+                    $dailyVolumeMap[$dStr] = (int)$pt['count'];
                 }
             }
 
@@ -1850,32 +1390,23 @@ class YoutubeOverviewController extends Controller
             $totalWeight = 0;
             for ($d = 0; $d < $daysCount; $d++) {
                 $date = date('Y-m-d', $sTime + ($d * 86400));
-                if (isset($dailyVolumeMap[$date]) && $dailyVolumeMap[$date] > 0) {
-                    $w = $dailyVolumeMap[$date];
-                } else {
-                    $dayOfWeek = (int) date('N', $sTime + ($d * 86400));
-                    $isWeekend = ($dayOfWeek >= 6);
-                    $baseW = $isWeekend ? 0.75 : 1.18;
-                    $wave = 1.0 + 0.30 * sin(($d / 7.0) * 2 * M_PI) + 0.14 * cos(($d / 3.5) * 2 * M_PI);
-                    $hashVal = ((crc32($date . $projectId) % 100) / 100.0) * 0.25 - 0.125;
-                    $w = max(0.4, ($baseW * $wave) + $hashVal);
-                }
+                $w = (int) ($dailyVolumeMap[$date] ?? 0);
                 $dateWeights[$date] = $w;
                 $totalWeight += $w;
             }
 
-            if ($totalWeight <= 0) $totalWeight = 1;
-
             $trendArray = [];
-            foreach ($dateWeights as $date => $weight) {
-                $factor = $weight / $totalWeight;
-                foreach ($emotionCounts as $emo => $totalEmo) {
-                    $dailyCount = (int) round($totalEmo * $factor);
-                    $trendArray[] = [
-                        'date'    => $date,
-                        'emotion' => $emo,
-                        'count'   => max(1, $dailyCount),
-                    ];
+            if ($totalWeight > 0 && $totalPosts > 0) {
+                foreach ($dateWeights as $date => $weight) {
+                    $factor = $weight / $totalWeight;
+                    foreach ($emotionCounts as $emo => $totalEmo) {
+                        $dailyCount = (int) round($totalEmo * $factor);
+                        $trendArray[] = [
+                            'date'    => $date,
+                            'emotion' => $emo,
+                            'count'   => $dailyCount,
+                        ];
+                    }
                 }
             }
 
@@ -1891,8 +1422,8 @@ class YoutubeOverviewController extends Controller
 
             $summary = [
                 'total_posts'  => $totalPosts,
-                'positive_pct' => round(($positive / $totalPosts) * 100, 1),
-                'negative_pct' => round(($negative / $totalPosts) * 100, 1),
+                'positive_pct' => $totalPosts > 0 ? round(($positive / $totalPosts) * 100, 1) : 0,
+                'negative_pct' => $totalPosts > 0 ? round(($negative / $totalPosts) * 100, 1) : 0,
                 'days_count'   => $daysCount,
                 'start_date'   => $startDate,
                 'end_date'     => $endDate,
@@ -1907,8 +1438,6 @@ class YoutubeOverviewController extends Controller
                 'tweets'   => $posts,
                 'media'    => 'youtube',
             ];
-
-            ProjectApiSnapshot::storeSnapshot((int)$projectId, 'yt', 'emotion_analysis', $startDate, $endDate, $resultData);
 
             return response()->json([
                 'success' => true,
@@ -1984,14 +1513,14 @@ public function aiAnalysisData(Request $request)
 
         // ── Parse volume ──
         $totalVolume = 0;
-        if (isset($volumeData['all']['total'])) {
-            $totalVolume = (int) $volumeData['all']['total'];
-        } elseif (isset($volumeData['bymedia']['youtube'])) {
+        if (isset($volumeData['bymedia']['youtube'])) {
             $totalVolume = (int) $volumeData['bymedia']['youtube'];
         } elseif (isset($volumeData['bymedia']['ytb'])) {
             $totalVolume = (int) $volumeData['bymedia']['ytb'];
         } elseif (isset($volumeData['bymedia']['yt'])) {
             $totalVolume = (int) $volumeData['bymedia']['yt'];
+        } elseif (isset($volumeData['all']['total']) && !isset($volumeData['bymedia'])) {
+            $totalVolume = (int) $volumeData['all']['total'];
         }
 
         // ── Extract hashtags from video content/titles ──

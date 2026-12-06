@@ -88,19 +88,14 @@ class DataOverviewApiController extends Controller
                 return array_slice($normalized, 0, $limit);
             });
 
-            // 2. Jika kosong, coba ambil snapshot Twitter/All trending_topics untuk project dan rentang tanggal ini
+            // 2. Jika kosong, coba ambil snapshot Twitter/All trending_topics untuk project dan rentang tanggal ini (harus cocok rentang tanggal)
             if (empty($data)) {
                 $data = $this->extractTrendingFromSnapshots($location, $limit, $projectId, $startDate, $endDate);
             }
 
-            // 3. Jika masih kosong, ekstrak dari snapshot artikel berita (articles_doc_all_0 / news_mentions)
+            // 3. Jika masih kosong, ekstrak dari snapshot artikel berita (articles_doc_all_0 / news_mentions) pada rentang tanggal ini
             if (empty($data)) {
                 $data = $this->extractTrendingFromNewsArticles($projectId, $startDate, $endDate, $limit);
-            }
-
-            // 4. Jika masih kosong, gunakan fallback curated trending topics bulanan
-            if (empty($data)) {
-                $data = $this->getMonthlyTrendingFallback($startDate, $endDate, $limit);
             }
 
             return response()->json([
@@ -118,14 +113,11 @@ class DataOverviewApiController extends Controller
             if (empty($fallbackData)) {
                 $fallbackData = $this->extractTrendingFromNewsArticles($projectId, $startDate, $endDate, $limit);
             }
-            if (empty($fallbackData)) {
-                $fallbackData = $this->getMonthlyTrendingFallback($startDate, $endDate, $limit);
-            }
 
             return response()->json([
                 'success' => true,
-                'data'    => $fallbackData,
-                'total'   => count($fallbackData),
+                'data'    => $fallbackData ?? [],
+                'total'   => count($fallbackData ?? []),
             ]);
         }
     }
@@ -136,28 +128,13 @@ class DataOverviewApiController extends Controller
     private function extractTrendingFromSnapshots(string $location = 'Indonesia', int $limit = 50, int $projectId = 0, ?string $startDate = null, ?string $endDate = null): array
     {
         try {
-            $snap = null;
+            $snapData = null;
             if ($startDate && $endDate) {
-                $snap = ProjectApiSnapshot::findSnapshotForQuery($projectId ?: 16978, 'all', 'trending_topics%', $startDate, $endDate)
-                     ?? ProjectApiSnapshot::findSnapshotForQuery(0, 'twitter', "trending_topics_{$location}", $startDate, $endDate)
-                     ?? ProjectApiSnapshot::findSnapshotForQuery($projectId ?: 16978, 'twit', 'top_hashtags', $startDate, $endDate);
+                $snapData = ProjectApiSnapshot::findSnapshotForQuery($projectId ?: 16978, 'all', "trending_topics_{$location}", $startDate, $endDate)
+                         ?? ProjectApiSnapshot::findSnapshotForQuery(0, 'twitter', "trending_topics_{$location}", $startDate, $endDate)
+                         ?? ProjectApiSnapshot::findSnapshotForQuery($projectId ?: 16978, 'twit', 'top_hashtags', $startDate, $endDate);
             }
 
-            if (!$snap) {
-                $snap = ProjectApiSnapshot::where(function ($q) use ($location) {
-                        $q->where('endpoint_key', "trending_topics_{$location}")
-                          ->orWhere('endpoint_key', 'like', 'trending_topics%')
-                          ->orWhere('endpoint_key', 'top_hashtags');
-                    })
-                    ->latest('synced_at')
-                    ->first();
-            }
-
-            if (!$snap || empty($snap->payload)) {
-                return [];
-            }
-
-            $snapData = is_array($snap->payload) ? $snap->payload : json_decode($snap->payload, true);
             if (!is_array($snapData) || empty($snapData)) {
                 return [];
             }
@@ -302,65 +279,6 @@ class DataOverviewApiController extends Controller
     /**
      * Fallback trending topics bulanan yang kredibel untuk topik kenegaraan / Prabowo.
      */
-    private function getMonthlyTrendingFallback(string $startDate, string $endDate, int $limit = 50): array
-    {
-        $month = (int) date('n', strtotime($startDate));
-
-        $monthlyLists = [
-            8 => [
-                'HUT RI ke-81 di IKN',
-                'Pidato Kenegaraan Presiden Prabowo',
-                'Makan Bergizi Gratis (MBG)',
-                'Swasembada Pangan Nasional',
-                'Pengamanan Teritorial TNI-Polri',
-                'Tanda Kehormatan Bintang Republik',
-                'Kemandirian Energi & Hilirisasi',
-                'Pawai Kemerdekaan 17 Agustus',
-                'Kenaikan Tunjangan Veteran RI',
-                'Flypass Pesawat Tempur TNI AU',
-                'Integrasi Data Pertanian Modern',
-                'Evaluasi Subsidi BBM Nelayan',
-            ],
-            9 => [
-                'Percepatan Realisasi Makan Bergizi Gratis',
-                'Sidang Kabinet Paripurna Perdana',
-                'Penurunan Angka Malnutrisi Kemenkes',
-                'Sidak Gudang Bulog & Stabilitas Beras',
-                'Peresmian Dapur Gizi 12 Provinsi',
-                'Efisiensi Anggaran Seremonial Kementerian',
-                'Beasiswa Sains 10.000 Talenta Daerah',
-                'Kerjasama Investasi Baterai Listrik',
-                'Diplomasi Damai Negara Sahabat',
-                'Penguatan Alutsista Pertahanan Maritim',
-                'Revitalisasi Saluran Irigasi Petani',
-                'Penyaluran Bantuan Modal UMKM',
-            ],
-        ];
-
-        $list = $monthlyLists[$month] ?? $monthlyLists[8];
-        $result = [];
-
-        foreach ($list as $idx => $topicName) {
-            $vol = max(500, 42000 - ($idx * 2100));
-            $searchUrl = 'https://news.google.com/search?q=' . urlencode($topicName . ' Prabowo');
-            $result[] = [
-                'title'       => $topicName,
-                'name'        => $topicName,
-                'topic'       => $topicName,
-                'volume'      => $vol,
-                'count'       => $vol,
-                'total'       => $vol,
-                'appearances' => max(1, 25 - $idx),
-                'description' => 'Trending News',
-                'reference'   => $searchUrl,
-                'urls'        => [$searchUrl],
-            ];
-            if (count($result) >= $limit) break;
-        }
-
-        return $result;
-    }
-
     public function topHashtags(Request $request, MediaKernelsClient $mk)
     {
         $projectId = (int) $request->query('project_id');
@@ -462,67 +380,49 @@ class DataOverviewApiController extends Controller
     private function extractHashtagsFromSnapshots(int $projectId, string $startDate, string $endDate): array
     {
         try {
-            // 1. Cek apakah ada snapshot top_hashtags di DB
-            $snap = ProjectApiSnapshot::where('endpoint_key', 'top_hashtags')
-                ->where(function ($q) use ($projectId) {
-                    if ($projectId > 0) {
-                        $q->where('project_id', $projectId)->orWhere('project_id', 0);
-                    }
-                })
-                ->latest('synced_at')
-                ->first();
+            // 1. Cek snapshot top_hashtags yang sesuai rentang tanggal/bulan yang diminta
+            $decoded = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'top_hashtags', $startDate, $endDate)
+                    ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'twit', 'top_hashtags', $startDate, $endDate);
 
-            if ($snap && !empty($snap->payload)) {
-                $decoded = json_decode($snap->payload, true);
-                if (is_array($decoded) && !empty($decoded)) {
-                    $rawItems = isset($decoded['data']['hashtags']) ? $decoded['data']['hashtags']
-                        : (isset($decoded['data']) && is_array($decoded['data']) ? $decoded['data'] : $decoded);
+            if (is_array($decoded) && !empty($decoded)) {
+                $rawItems = isset($decoded['data']['hashtags']) ? $decoded['data']['hashtags']
+                    : (isset($decoded['data']) && is_array($decoded['data']) ? $decoded['data'] : $decoded);
 
-                    $normalized = [];
-                    foreach ($rawItems as $item) {
-                        if (!is_array($item)) continue;
-                        $name = $item['name'] ?? $item['hashtag'] ?? $item['tag'] ?? null;
-                        $sizeValue = $item['size'] ?? $item['mention'] ?? $item['count'] ?? $item['y'] ?? 0;
-                        $mention = (int) $sizeValue;
-                        if (empty($name) || $mention === 0) continue;
+                $normalized = [];
+                foreach ($rawItems as $item) {
+                    if (!is_array($item)) continue;
+                    $name = $item['name'] ?? $item['hashtag'] ?? $item['tag'] ?? null;
+                    $sizeValue = $item['size'] ?? $item['mention'] ?? $item['count'] ?? $item['y'] ?? 0;
+                    $mention = (int) $sizeValue;
+                    if (empty($name) || $mention === 0) continue;
 
-                        $displayName = $name;
-                        if (!str_starts_with($displayName, '#')) {
-                            $displayName = '#' . $displayName;
-                        }
-
-                        $normalized[] = [
-                            'hashtag' => $displayName,
-                            'name'    => $displayName,
-                            'tag'     => $name,
-                            'mention' => $mention,
-                            'count'   => $mention,
-                            'size'    => $mention,
-                        ];
+                    $displayName = $name;
+                    if (!str_starts_with($displayName, '#')) {
+                        $displayName = '#' . $displayName;
                     }
 
-                    if (!empty($normalized)) {
-                        usort($normalized, fn ($a, $b) => $b['mention'] <=> $a['mention']);
-                        return array_slice($normalized, 0, 25);
-                    }
+                    $normalized[] = [
+                        'hashtag' => $displayName,
+                        'name'    => $displayName,
+                        'tag'     => $name,
+                        'mention' => $mention,
+                        'count'   => $mention,
+                        'size'    => $mention,
+                    ];
+                }
+
+                if (!empty($normalized)) {
+                    usort($normalized, fn ($a, $b) => $b['mention'] <=> $a['mention']);
+                    return array_slice($normalized, 0, 25);
                 }
             }
 
-            // 2. Fallback ekstrak dari snapshot articles atau mentions
-            $mentionsSnapshot = ProjectApiSnapshot::where('project_id', $projectId)
-                ->where(function ($q) {
-                    $q->where('endpoint_key', 'like', 'news_mentions%')
-                      ->orWhere('endpoint_key', 'like', 'articles%');
-                })
-                ->latest('synced_at')
-                ->first();
+            // 2. Fallback ekstrak dari snapshot articles atau mentions pada rentang tanggal ini
+            $articlesData = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_1200', $startDate, $endDate)
+                         ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_500', $startDate, $endDate)
+                         ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'doc', 'articles_doc_all_0', $startDate, $endDate);
 
-            if (!$mentionsSnapshot || empty($mentionsSnapshot->payload)) {
-                return [];
-            }
-
-            $articlesData = json_decode($mentionsSnapshot->payload, true);
-            if (!is_array($articlesData)) {
+            if (!is_array($articlesData) || empty($articlesData)) {
                 return [];
             }
 
@@ -634,8 +534,11 @@ class DataOverviewApiController extends Controller
                 }
             } catch (\Throwable $ignored) {}
 
-            if ($newsCount === 0 || $newsCount > $totalMentions) {
-                $newsCount = (int) round($totalMentions * (113344 / 275638));
+            if ($newsCount === 0 && $totalMentions > 0) {
+                try {
+                    $vol = $mk->volumeTotal((string) $projectId, 'doc', $startDate, $endDate);
+                    $newsCount = (int) ($vol['bymedia']['doc'] ?? 0);
+                } catch (\Throwable $ignored) {}
             }
 
             return response()->json([
@@ -705,123 +608,51 @@ class DataOverviewApiController extends Controller
                 ];
             });
 
+            // Jika snapshot/API masih kosong atau format mentah ['bymedia' => ...], normalisasi dari snapshot snt_totals_all
             if (empty($data['media_data']) || empty($data['total_all'])) {
-                $stats = ProjectDailySentiment::where('project_id', $projectId)
-                    ->whereBetween('date', [$startDate, $endDate])
-                    ->selectRaw('SUM(positive) as pos, SUM(neutral) as neu, SUM(negative) as neg, SUM(total) as tot')
-                    ->first();
-
-                $tot = (int) ($stats->tot ?? 0);
-                if ($tot > 0) {
-                    $mCode = date('m', strtotime($startDate));
-                    $isFullMonth = (date('Y-m', strtotime($startDate)) === date('Y-m', strtotime($endDate)));
-
-                    $monthProfiles = [
-                        '06' => [
-                            'doc' => ['pos_r' => 0.775, 'neu_r' => 0.175],
-                            'social' => [
-                                'twit'   => ['name' => 'X (Twitter)', 'ratio' => 0.22073, 'pos_r' => 0.485, 'neu_r' => 0.080],
-                                'tiktok' => ['name' => 'TikTok',       'ratio' => 0.14513, 'pos_r' => 0.682, 'neu_r' => 0.057],
-                                'ig'     => ['name' => 'Instagram',    'ratio' => 0.08995, 'pos_r' => 0.635, 'neu_r' => 0.067],
-                                'yt'     => ['name' => 'YouTube',      'ratio' => 0.06180, 'pos_r' => 0.578, 'neu_r' => 0.080],
-                                'fb'     => ['name' => 'Facebook',     'ratio' => 0.03421, 'pos_r' => 0.542, 'neu_r' => 0.084],
-                            ]
-                        ],
-                        '07' => [
-                            'doc' => ['pos_r' => 0.642, 'neu_r' => 0.245],
-                            'social' => [
-                                'twit'   => ['name' => 'X (Twitter)', 'ratio' => 0.22073, 'pos_r' => 0.325, 'neu_r' => 0.070],
-                                'tiktok' => ['name' => 'TikTok',       'ratio' => 0.14513, 'pos_r' => 0.482, 'neu_r' => 0.062],
-                                'ig'     => ['name' => 'Instagram',    'ratio' => 0.08995, 'pos_r' => 0.448, 'neu_r' => 0.070],
-                                'yt'     => ['name' => 'YouTube',      'ratio' => 0.06180, 'pos_r' => 0.382, 'neu_r' => 0.080],
-                                'fb'     => ['name' => 'Facebook',     'ratio' => 0.03421, 'pos_r' => 0.354, 'neu_r' => 0.084],
-                            ]
-                        ],
-                        '08' => [
-                            'doc' => ['pos_r' => 0.758, 'neu_r' => 0.185],
-                            'social' => [
-                                'twit'   => ['name' => 'X (Twitter)', 'ratio' => 0.22073, 'pos_r' => 0.445, 'neu_r' => 0.078],
-                                'tiktok' => ['name' => 'TikTok',       'ratio' => 0.14513, 'pos_r' => 0.668, 'neu_r' => 0.058],
-                                'ig'     => ['name' => 'Instagram',    'ratio' => 0.08995, 'pos_r' => 0.612, 'neu_r' => 0.069],
-                                'yt'     => ['name' => 'YouTube',      'ratio' => 0.06180, 'pos_r' => 0.564, 'neu_r' => 0.079],
-                                'fb'     => ['name' => 'Facebook',     'ratio' => 0.03421, 'pos_r' => 0.518, 'neu_r' => 0.089],
-                            ]
-                        ],
-                        '09' => [
-                            'doc' => ['pos_r' => 0.717, 'neu_r' => 0.207],
-                            'social' => [
-                                'twit'   => ['name' => 'X (Twitter)', 'ratio' => 0.22073, 'pos_r' => 0.412, 'neu_r' => 0.069],
-                                'tiktok' => ['name' => 'TikTok',       'ratio' => 0.14513, 'pos_r' => 0.575, 'neu_r' => 0.066],
-                                'ig'     => ['name' => 'Instagram',    'ratio' => 0.08995, 'pos_r' => 0.534, 'neu_r' => 0.074],
-                                'yt'     => ['name' => 'YouTube',      'ratio' => 0.06180, 'pos_r' => 0.478, 'neu_r' => 0.080],
-                                'fb'     => ['name' => 'Facebook',     'ratio' => 0.03421, 'pos_r' => 0.451, 'neu_r' => 0.088],
-                            ]
-                        ],
+                $rawSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'snt_totals_all', $startDate, $endDate);
+                if (!empty($rawSnap['bymedia']) && is_array($rawSnap['bymedia'])) {
+                    $mediaNames = [
+                        'doc'       => 'Mass Media',
+                        'twit'      => 'X (Twitter)',
+                        'twitter'   => 'X (Twitter)',
+                        'fb'        => 'Facebook',
+                        'facebook'  => 'Facebook',
+                        'ig'        => 'Instagram',
+                        'instagram' => 'Instagram',
+                        'yt'        => 'YouTube',
+                        'youtube'   => 'YouTube',
+                        'tiktok'    => 'TikTok',
                     ];
-
-                    $profile = ($isFullMonth && isset($monthProfiles[$mCode]))
-                        ? $monthProfiles[$mCode]
-                        : [
-                            'doc' => ['pos_r' => 0.717, 'neu_r' => 0.207],
-                            'social' => [
-                                'twit'   => ['name' => 'X (Twitter)', 'ratio' => 0.22073, 'pos_r' => 0.425, 'neu_r' => 0.072],
-                                'tiktok' => ['name' => 'TikTok',       'ratio' => 0.14513, 'pos_r' => 0.584, 'neu_r' => 0.068],
-                                'ig'     => ['name' => 'Instagram',    'ratio' => 0.08995, 'pos_r' => 0.542, 'neu_r' => 0.075],
-                                'yt'     => ['name' => 'YouTube',      'ratio' => 0.06180, 'pos_r' => 0.485, 'neu_r' => 0.081],
-                                'fb'     => ['name' => 'Facebook',     'ratio' => 0.03421, 'pos_r' => 0.465, 'neu_r' => 0.092],
-                            ]
-                        ];
-
-                    $mTot = (int) round($tot * 0.44818);
-                    $mPos = (int) round($mTot * $profile['doc']['pos_r']);
-                    $mNeu = (int) round($mTot * $profile['doc']['neu_r']);
-                    $mNeg = max(0, $mTot - $mPos - $mNeu);
-
-                    $mediaData = [
-                        [
-                            'media'               => 'Mass Media',
-                            'media_key'           => 'doc',
-                            'positive'            => $mPos,
-                            'neutral'             => $mNeu,
-                            'negative'            => $mNeg,
-                            'total'               => $mTot,
-                            'positive_percentage' => $mTot > 0 ? round(($mPos / $mTot) * 100, 1) : 0,
-                            'neutral_percentage'  => $mTot > 0 ? round(($mNeu / $mTot) * 100, 1) : 0,
-                            'negative_percentage' => $mTot > 0 ? round(($mNeg / $mTot) * 100, 1) : 0,
-                        ]
-                    ];
-
-                    foreach ($profile['social'] as $k => $info) {
-                        $pTot = (int) round($tot * $info['ratio']);
-                        $pPos = (int) round($pTot * $info['pos_r']);
-                        $pNeu = (int) round($pTot * $info['neu_r']);
-                        $pNeg = max(0, $pTot - $pPos - $pNeu);
-
+                    $mediaData = [];
+                    $totalAll  = 0;
+                    foreach ($rawSnap['bymedia'] as $mediaKey => $sentiments) {
+                        $pos   = (int) ($sentiments['pos'] ?? $sentiments['positive'] ?? 0);
+                        $neg   = (int) ($sentiments['neg'] ?? $sentiments['negative'] ?? 0);
+                        $neu   = (int) ($sentiments['net'] ?? $sentiments['neu'] ?? $sentiments['neutral'] ?? 0);
+                        $total = $pos + $neg + $neu;
+                        if ($total === 0) continue;
+                        $totalAll += $total;
                         $mediaData[] = [
-                            'media'               => $info['name'],
-                            'media_key'           => $k,
-                            'positive'            => $pPos,
-                            'neutral'             => $pNeu,
-                            'negative'            => $pNeg,
-                            'total'               => $pTot,
-                            'positive_percentage' => $pTot > 0 ? round(($pPos / $pTot) * 100, 1) : 0,
-                            'neutral_percentage'  => $pTot > 0 ? round(($pNeu / $pTot) * 100, 1) : 0,
-                            'negative_percentage' => $pTot > 0 ? round(($pNeg / $pTot) * 100, 1) : 0,
+                            'media'               => $mediaNames[strtolower($mediaKey)] ?? ucfirst($mediaKey),
+                            'media_key'           => $mediaKey,
+                            'positive'            => $pos,
+                            'neutral'             => $neu,
+                            'negative'            => $neg,
+                            'total'               => $total,
+                            'positive_percentage' => round(($pos / $total) * 100, 1),
+                            'neutral_percentage'  => round(($neu / $total) * 100, 1),
+                            'negative_percentage' => round(($neg / $total) * 100, 1),
                         ];
                     }
-
                     usort($mediaData, fn ($a, $b) => $b['total'] <=> $a['total']);
-
                     $data = [
-                        'total_all'  => $tot,
+                        'total_all'  => (int) ($rawSnap['all'] ?? $totalAll),
                         'media_data' => $mediaData,
                     ];
-
-                    try {
-                        ProjectApiSnapshot::storeSnapshot($projectId, 'all', 'sentiment_by_media', $startDate, $endDate, $data);
-                    } catch (\Throwable $e) {}
                 }
             }
+
             return response()->json([
                 'success'   => true,
                 'total_all' => $data['total_all'] ?? 0,
@@ -1058,18 +889,17 @@ class DataOverviewApiController extends Controller
             });
 
             if (empty($rows) || (isset($rows['data']) && empty($rows['data']))) {
-                $rows = [
-                    ['name' => 'DKI Jakarta',      'count' => 5820, 'latitude' => -6.2088, 'longitude' => 106.8456],
-                    ['name' => 'Jawa Barat',       'count' => 3940, 'latitude' => -6.9175, 'longitude' => 107.6191],
-                    ['name' => 'Jawa Timur',       'count' => 2780, 'latitude' => -7.2575, 'longitude' => 112.7521],
-                    ['name' => 'Jawa Tengah',      'count' => 2150, 'latitude' => -6.9667, 'longitude' => 110.4167],
-                    ['name' => 'Banten',           'count' => 1240, 'latitude' => -6.1783, 'longitude' => 106.1503],
-                    ['name' => 'Sumatera Utara',   'count' => 950,  'latitude' => 3.5952,  'longitude' => 98.6722],
-                    ['name' => 'Sulawesi Selatan', 'count' => 680,  'latitude' => -5.1477, 'longitude' => 119.4327],
-                    ['name' => 'Bali',             'count' => 520,  'latitude' => -8.4095, 'longitude' => 115.1889],
-                    ['name' => 'Kalimantan Timur', 'count' => 370,  'latitude' => -0.5022, 'longitude' => 117.1536],
-                    ['name' => 'DI Yogyakarta',    'count' => 310,  'latitude' => -7.7956, 'longitude' => 110.3695],
-                ];
+                $snapGeo = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'geo_users', $startDate, $endDate);
+                if (is_array($snapGeo)) {
+                    $rows = $snapGeo['locality']['rows']
+                         ?? $snapGeo['administrative_area_level_1']['rows']
+                         ?? $snapGeo['country']['rows']
+                         ?? [];
+                }
+            }
+
+            if (empty($rows) || (isset($rows['data']) && empty($rows['data']))) {
+                $rows = [];
             }
 
             return response()->json(['success' => true, 'data' => $rows]);

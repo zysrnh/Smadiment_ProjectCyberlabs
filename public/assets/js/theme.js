@@ -334,12 +334,12 @@ function layout_change(layout) {
   // Logo paths handled by templates
   // const logoPath = getBasePath() + `assets/images/logo-${layout === 'dark' ? 'white' : 'dark'}.svg`;
 
-  // Update logos across multiple locations
-  updateLogo('.footer-top .footer-logo', logoPath);
-  updateLogo('.brand-logo', logoPath);
-  updateLogo('.invoice-logo', logoPath);
-  updateLogo('.auth-wrapper:not(.v3) a>img', logoPath);
-  updateLogo('[data-pc-layout="horizontal"] .pc-sidebar .m-header .logo-lg', logoPath);
+  // Logo updates skipped when managed by templates
+  // updateLogo('.footer-top .footer-logo', logoPath);
+  // updateLogo('.brand-logo', logoPath);
+  // updateLogo('.invoice-logo', logoPath);
+  // updateLogo('.auth-wrapper:not(.v3) a>img', logoPath);
+  // updateLogo('[data-pc-layout="horizontal"] .pc-sidebar .m-header .logo-lg', logoPath);
 
   // Update active button state
   updateActiveButton(layout);

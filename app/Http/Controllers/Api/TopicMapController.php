@@ -339,40 +339,6 @@ class TopicMapController extends Controller
             }
         }
 
-        // 3. Fallback standard high-volume topic cloud if database snapshots are sparse
-        if (count($topics) < 20) {
-            $defaults = [
-                ['name' => 'Prabowo Subianto',         'count' => 14850],
-                ['name' => 'Presiden RI',              'count' => 11200],
-                ['name' => 'Kabinet Merah Putih',      'count' => 8940],
-                ['name' => 'Makan Bergizi Gratis',     'count' => 7820],
-                ['name' => 'Swasembada Pangan',        'count' => 6450],
-                ['name' => 'Diplomasi Internasional',  'count' => 5920],
-                ['name' => 'Ketahanan Energi',         'count' => 5310],
-                ['name' => 'Hilirisasi Industri',      'count' => 4980],
-                ['name' => 'Pertahanan Nasional',      'count' => 4760],
-                ['name' => 'Pertumbuhan Ekonomi 8%',   'count' => 4320],
-                ['name' => 'Koperasi Desa',            'count' => 3890],
-                ['name' => 'IKN Nusantara',            'count' => 3650],
-                ['name' => 'Perpres 82/2026',          'count' => 3240],
-                ['name' => 'Pengentasan Kemiskinan',   'count' => 2980],
-                ['name' => 'Modernisasi Alutsista',    'count' => 2750],
-                ['name' => 'Kedaulatan Maritim',       'count' => 2410],
-                ['name' => 'Kesejahteraan Petani',     'count' => 2190],
-                ['name' => 'BUMN Strategis',           'count' => 1980],
-                ['name' => 'Transformasi Digital',     'count' => 1850],
-                ['name' => 'Stabilitas Nasional',      'count' => 1720],
-                ['name' => 'Subsidi Tepat Sasaran',    'count' => 1610],
-                ['name' => 'Gerindra',                 'count' => 1540],
-                ['name' => 'Kerjasama Bilateral',      'count' => 1420],
-                ['name' => 'KTT BRICS',                'count' => 1350],
-                ['name' => 'Pemberantasan Korupsi',    'count' => 1280],
-            ];
-            foreach ($defaults as $def) {
-                $topics[] = $def;
-            }
-        }
-
         return $topics;
     }
 

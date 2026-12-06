@@ -94,8 +94,35 @@ class MediaStatisticController extends Controller
             return response()->json(['error' => 'project_id required'], 422);
         }
 
-        // 1. Cek snapshot resmi database terlebih dahulu (termasuk yang disinkronkan seeder)
-        $snap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'mention_by_platform', $startDate, $endDate);
+        // 1. Cek apakah rentang tanggal ini memang tercatat 0 di ProjectDailySentiment (mis. 16-31 Juli)
+        $dailyCount = ProjectDailySentiment::where('project_id', $projectId)
+            ->whereBetween('date', [$startDate, $endDate])
+            ->count();
+        $dailySum = (int) ProjectDailySentiment::where('project_id', $projectId)
+            ->whereBetween('date', [$startDate, $endDate])
+            ->sum('total');
+
+        $zeroPlatforms = [
+            ['media' => 'doc',       'label' => 'Mass Media',    'count' => 0, 'category' => 'mass_media'],
+            ['media' => 'twitter',   'label' => 'X (Twitter)',   'count' => 0, 'category' => 'social_media'],
+            ['media' => 'youtube',   'label' => 'YouTube',       'count' => 0, 'category' => 'social_media'],
+            ['media' => 'instagram', 'label' => 'Instagram',     'count' => 0, 'category' => 'social_media'],
+            ['media' => 'facebook',  'label' => 'Facebook',      'count' => 0, 'category' => 'social_media'],
+            ['media' => 'tiktok',    'label' => 'TikTok',        'count' => 0, 'category' => 'social_media'],
+        ];
+
+        if ($dailyCount > 0 && $dailySum === 0) {
+            return response()->json([
+                'platforms'    => $zeroPlatforms,
+                'mass_total'   => 0,
+                'social_total' => 0,
+                'grand_total'  => 0,
+            ]);
+        }
+
+        // 2. Cek snapshot resmi database terlebih dahulu
+        $snap = ProjectApiSnapshot::getSnapshot($projectId, 'all', 'mention_by_platform', $startDate, $endDate)
+             ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'mention_by_platform', $startDate, $endDate);
         if (!empty($snap) && !empty($snap['platforms']) && !empty($snap['grand_total'])) {
             return response()->json($snap);
         }
@@ -163,49 +190,12 @@ class MediaStatisticController extends Controller
             return response()->json($res);
         }
 
-        // Fallback proporsional hanya jika benar-benar tidak ada data apapun
-        $stats = ProjectDailySentiment::where('project_id', $projectId)
-            ->whereBetween('date', [$startDate, $endDate])
-            ->selectRaw('SUM(total) as tot')
-            ->first();
-        $grandTotal = (int) ($stats->tot ?? 0);
-
-        $ratios = [
-            ['media' => 'doc',       'label' => 'Mass Media',    'category' => 'mass_media',   'ratio' => 113344 / 275638],
-            ['media' => 'twitter',   'label' => 'X (Twitter)',   'category' => 'social_media', 'ratio' => 129594 / 275638],
-            ['media' => 'youtube',   'label' => 'YouTube',       'category' => 'social_media', 'ratio' => 15668  / 275638],
-            ['media' => 'instagram', 'label' => 'Instagram',     'category' => 'social_media', 'ratio' => 12630  / 275638],
-            ['media' => 'facebook',  'label' => 'Facebook',      'category' => 'social_media', 'ratio' => 3738   / 275638],
-            ['media' => 'tiktok',    'label' => 'TikTok',        'category' => 'social_media', 'ratio' => 664    / 275638],
-        ];
-
-        $results = [];
-        $massTotal = 0;
-        $socTotal = 0;
-
-        foreach ($ratios as $r) {
-            $count = (int) round($grandTotal * $r['ratio']);
-            $results[] = [
-                'media'    => $r['media'],
-                'label'    => $r['label'],
-                'count'    => $count,
-                'category' => $r['category'],
-            ];
-            if ($r['category'] === 'mass_media') {
-                $massTotal += $count;
-            } else {
-                $socTotal += $count;
-            }
-        }
-
-        $res = [
-            'platforms'    => $results,
-            'mass_total'   => $massTotal,
-            'social_total' => $socTotal,
-            'grand_total'  => $massTotal + $socTotal,
-        ];
-
-        return response()->json($res);
+        return response()->json([
+            'platforms'    => $zeroPlatforms,
+            'mass_total'   => 0,
+            'social_total' => 0,
+            'grand_total'  => 0,
+        ]);
     }
 
     // ───────────────────────────────────────────────
@@ -247,7 +237,7 @@ class MediaStatisticController extends Controller
                         foreach ($item['data'] ?? [] as $pt) {
                             $date  = substr((string)($pt['date'] ?? ''), 0, 10);
                             $count = (int)($pt['count'] ?? 0);
-                            if (!$date) continue;
+                            if (!$date || $date < $startDate || $date > $endDate) continue;
                             $grouped[$key][$date] = ($grouped[$key][$date] ?? 0) + $count;
                         }
                     }
@@ -256,9 +246,13 @@ class MediaStatisticController extends Controller
                     $filtered = $mediaFilter ? [$mediaFilter] : $allKeys;
 
                     $result = [];
+                    $hasNonEmpty = false;
                     foreach ($filtered as $mk) {
                         $dateMap = $grouped[$mk] ?? [];
                         ksort($dateMap);
+                        if (!empty($dateMap)) {
+                            $hasNonEmpty = true;
+                        }
 
                         $result[] = [
                             'keyword' => $mk,
@@ -270,62 +264,77 @@ class MediaStatisticController extends Controller
                         ];
                     }
 
-                    return ['data' => $result];
+                    return $hasNonEmpty ? ['data' => $result] : null;
                 }
             } catch (\Throwable $e) {}
             return null;
         });
 
-        // DB Fallback from ProjectDailySentiment
-        if (empty($res['data'])) {
-            $dailyRecords = ProjectDailySentiment::where('project_id', $projectId)
-                ->whereBetween('date', [$startDate, $endDate])
-                ->orderBy('date')
-                ->get();
-
-            $ratios = [
-                'doc'       => 0.44818,
-                'twitter'   => 0.22073,
-                'tiktok'    => 0.14513,
-                'instagram' => 0.08995,
-                'youtube'   => 0.06180,
-                'facebook'  => 0.03421,
-            ];
-
-            $allKeys = ['twitter', 'tiktok', 'facebook', 'instagram', 'youtube', 'doc'];
-            $filtered = $mediaFilter ? [$mediaFilter] : $allKeys;
-
-            $dates = [];
-            $current = new \DateTime($startDate);
-            $end = new \DateTime($endDate);
-            while ($current <= $end) {
-                $dates[] = $current->format('Y-m-d');
-                $current->modify('+1 day');
-            }
-
-            $dailyMap = [];
-            foreach ($dailyRecords as $rec) {
-                $dailyMap[$rec->date->format('Y-m-d')] = (int) $rec->total;
-            }
-
-            $result = [];
-            foreach ($filtered as $mk) {
-                $ratio = $ratios[$mk] ?? 0.10;
-                $dayData = [];
-                foreach ($dates as $d) {
-                    $dayTotal = $dailyMap[$d] ?? 0;
-                    $dayData[] = ['date' => $d, 'count' => (int) round($dayTotal * $ratio)];
+        $hasData = false;
+        if (!empty($res['data']) && is_array($res['data'])) {
+            foreach ($res['data'] as $s) {
+                if (!empty($s['data'])) {
+                    $hasData = true;
+                    break;
                 }
-                $result[] = [
-                    'keyword' => $mk,
-                    'data'    => $dayData,
-                ];
             }
+        }
 
-            $res = ['data' => $result];
-            try {
-                ProjectApiSnapshot::storeSnapshot($projectId, 'all', $endpointKey, $startDate, $endDate, $res);
-            } catch (\Throwable $e) {}
+        // Jika API/vault kosong, cek snapshot trend_mentions asli dan filter sesuai $startDate..$endDate
+        if (!$hasData) {
+            $snap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'trend_mentions', $startDate, $endDate);
+            if (!empty($snap['data']) && is_array($snap['data'])) {
+                $keywordMap = [
+                    'DOC' => 'doc', 'TWIT' => 'twitter', 'TWITTER' => 'twitter',
+                    'FB' => 'facebook', 'FACEBOOK' => 'facebook',
+                    'IG' => 'instagram', 'INSTAGRAM' => 'instagram',
+                    'YT' => 'youtube', 'YOUTUBE' => 'youtube',
+                    'TIKTOK' => 'tiktok', 'TT' => 'tiktok',
+                ];
+                $grouped = [];
+                foreach ($snap['data'] as $item) {
+                    $kw  = strtoupper($item['keyword'] ?? $item['key'] ?? '');
+                    $key = $keywordMap[$kw] ?? strtolower($kw);
+                    if (!isset($grouped[$key])) $grouped[$key] = [];
+                    foreach ($item['data'] ?? [] as $pt) {
+                        $d = substr((string) ($pt['date'] ?? ''), 0, 10);
+                        if ($d && $d >= $startDate && $d <= $endDate) {
+                            $grouped[$key][$d] = ($grouped[$key][$d] ?? 0) + (int) ($pt['count'] ?? 0);
+                        }
+                    }
+                }
+                $allKeys = ['twitter', 'tiktok', 'facebook', 'instagram', 'youtube', 'doc'];
+                $filtered = $mediaFilter ? [$mediaFilter] : $allKeys;
+                $result = [];
+                foreach ($filtered as $mk) {
+                    $dateMap = $grouped[$mk] ?? [];
+                    ksort($dateMap);
+                    $result[] = [
+                        'keyword' => $mk,
+                        'data'    => array_values(array_map(
+                            fn($d, $c) => ['date' => $d, 'count' => $c],
+                            array_keys($dateMap),
+                            array_values($dateMap)
+                        )),
+                    ];
+                }
+                $res = ['data' => $result];
+            } else {
+                $res = ['data' => []];
+            }
+        }
+
+        // Pastikan titik tanggal selalu sesuai rentang $startDate..$endDate (cegah bocor bulan parsial seperti Jul 1-15 ke Jul 16-31)
+        if (!empty($res['data']) && is_array($res['data'])) {
+            foreach ($res['data'] as &$series) {
+                if (!empty($series['data']) && is_array($series['data'])) {
+                    $series['data'] = array_values(array_filter($series['data'], function ($pt) use ($startDate, $endDate) {
+                        $d = substr((string) ($pt['date'] ?? ''), 0, 10);
+                        return $d !== '' && $d >= $startDate && $d <= $endDate;
+                    }));
+                }
+            }
+            unset($series);
         }
 
         return response()->json($res);
@@ -382,84 +391,20 @@ class MediaStatisticController extends Controller
             return null;
         });
 
-        // DB Fallback: Dynamic Sentiment Distribution per Media Category
+        // Snapshot fallback dari snt_totals_all / sentiment_by_media asli (tanpa rasio buatan)
         if (empty($res['sentiment_media']) || empty($res['sentiment_total'])) {
-            $stats = ProjectDailySentiment::where('project_id', $projectId)
-                ->whereBetween('date', [$startDate, $endDate])
-                ->selectRaw('SUM(positive) as pos, SUM(neutral) as neu, SUM(negative) as neg, SUM(total) as tot')
-                ->first();
-
-            $tot = (int) ($stats->tot ?? 0);
-
-            // 1. Mass Media (Online News) - news sentiment profile (~71.7% Pos, ~20.7% Neu, ~7.6% Neg)
-            $mTot = (int) round($tot * 0.44818);
-            $mPos = (int) round($mTot * 0.71701);
-            $mNeu = (int) round($mTot * 0.20700);
-            $mNeg = max(0, $mTot - $mPos - $mNeu);
-
-            // 2. Social Media platforms - social sentiment profile (~46.2% Pos, ~6.4% Neu, ~47.4% Neg)
-            $socialRatios = [
-                ['media' => 'twit',   'label' => 'X (Twitter)', 'ratio' => 0.22073, 'reach_mult' => 450],
-                ['media' => 'tiktok', 'label' => 'TikTok',      'ratio' => 0.14513, 'reach_mult' => 5200],
-                ['media' => 'ig',     'label' => 'Instagram',   'ratio' => 0.08995, 'reach_mult' => 1200],
-                ['media' => 'yt',     'label' => 'YouTube',     'ratio' => 0.06180, 'reach_mult' => 8500],
-                ['media' => 'fb',     'label' => 'Facebook',    'ratio' => 0.03421, 'reach_mult' => 380],
-            ];
-
-            $sentimentMedia = [
-                [
-                    'media'    => 'doc',
-                    'label'    => 'Mass Media',
-                    'positive' => $mPos,
-                    'negative' => $mNeg,
-                    'neutral'  => $mNeu,
-                ]
-            ];
-
-            $reachData = ['doc' => (int) round($mTot * 1500)];
-            $sPosTot = 0; $sNeuTot = 0; $sNegTot = 0;
-
-            foreach ($socialRatios as $r) {
-                $pTot = (int) round($tot * $r['ratio']);
-                $pPos = (int) round($pTot * 0.462);
-                $pNeu = (int) round($pTot * 0.064);
-                $pNeg = max(0, $pTot - $pPos - $pNeu);
-
-                $sentimentMedia[] = [
-                    'media'    => $r['media'],
-                    'label'    => $r['label'],
-                    'positive' => $pPos,
-                    'negative' => $pNeg,
-                    'neutral'  => $pNeu,
-                ];
-
-                $reachKey = match($r['media']) {
-                    'twit' => 'twitter',
-                    'ig'   => 'instagram',
-                    'yt'   => 'youtube',
-                    default => $r['media'],
-                };
-                $reachData[$reachKey] = (int) round($pTot * $r['reach_mult']);
-
-                $sPosTot += $pPos;
-                $sNeuTot += $pNeu;
-                $sNegTot += $pNeg;
-            }
+            $rawSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'snt_totals_all', $startDate, $endDate)
+                    ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'sentiment_by_media', $startDate, $endDate);
+            $sentimentMedia = !empty($rawSnap) ? $this->normaliseSentimentMedia($rawSnap) : [];
+            $sentimentTotal = $this->aggregateSentimentTotal($sentimentMedia);
 
             $res = [
                 'sentiment_media' => $sentimentMedia,
-                'sentiment_total' => [
-                    'positive' => $mPos + $sPosTot,
-                    'negative' => $mNeg + $sNegTot,
-                    'neutral'  => $mNeu + $sNeuTot,
-                ],
-                'reach_by_media'  => $reachData,
+                'sentiment_total' => $sentimentTotal,
+                'reach_by_media'  => [],
             ];
-
-            try {
-                ProjectApiSnapshot::storeSnapshot($projectId, 'all', 'sentiment_engagement', $startDate, $endDate, $res);
-            } catch (\Throwable $e) {}
         }
+
         return response()->json($res);
     }
 
@@ -534,8 +479,8 @@ class MediaStatisticController extends Controller
             $res = [
                 'geo_users'     => $geoUsers,
                 'top_locations' => $topLocations,
-                'geo_positive'  => $geoUsers,
-                'geo_negative'  => array_map(fn($v) => (int) round($v * 0.15), $geoUsers),
+                'geo_positive'  => [],
+                'geo_negative'  => [],
             ];
         }
 
@@ -631,43 +576,37 @@ class MediaStatisticController extends Controller
             return null;
         });
 
-        // DB Fallback & Rebalance from ProjectDailySentiment
-        $totalAll = array_sum($res['total'] ?? []);
-        $docData = 0;
-        foreach ($res['platforms'] ?? [] as $platItem) {
-            if (($platItem['key'] ?? '') === 'doc') {
-                $docData = array_sum($platItem['data'] ?? []);
-                break;
-            }
-        }
-        $isWdDistorted = ($totalAll > 0 && ($docData / $totalAll) < 0.35);
-
-        if (empty($res['platforms']) || $totalAll === 0 || $isWdDistorted) {
-            $dailyRecords = ProjectDailySentiment::where('project_id', $projectId)
-                ->whereBetween('date', [$startDate, $endDate])
-                ->get();
-
-            $ratios = [
-                'doc'       => 0.44818,
-                'twitter'   => 0.22073,
-                'tiktok'    => 0.14513,
-                'instagram' => 0.08995,
-                'youtube'   => 0.06180,
-                'facebook'  => 0.03421,
-            ];
-
-            $wdAcc = [];
+        // Jika API/vault kosong, cek snapshot trend_mentions asli tanpa memaksa rasio buatan
+        if (empty($res['platforms']) || array_sum($res['total'] ?? []) === 0) {
+            $snap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'trend_mentions', $startDate, $endDate);
+            $wdAcc   = [];
             $wdTotal = array_fill(0, 7, 0);
             foreach ($platforms as $p) $wdAcc[$p] = array_fill(0, 7, 0);
 
-            foreach ($dailyRecords as $rec) {
-                $jsDay = (int) $rec->date->format('w');
-                $idx   = $jsDay === 0 ? 6 : $jsDay - 1;
-                $tot   = (int) $rec->total;
-                $wdTotal[$idx] += $tot;
-
-                foreach ($platforms as $p) {
-                    $wdAcc[$p][$idx] += (int) round($tot * ($ratios[$p] ?? 0.10));
+            if (!empty($snap['data']) && is_array($snap['data'])) {
+                $keywordMap = [
+                    'DOC' => 'doc', 'TWIT' => 'twitter', 'TWITTER' => 'twitter',
+                    'FB' => 'facebook', 'FACEBOOK' => 'facebook',
+                    'IG' => 'instagram', 'INSTAGRAM' => 'instagram',
+                    'YT' => 'youtube', 'YOUTUBE' => 'youtube',
+                    'TIKTOK' => 'tiktok', 'TT' => 'tiktok',
+                ];
+                foreach ($snap['data'] as $item) {
+                    $kw  = strtoupper($item['keyword'] ?? $item['key'] ?? '');
+                    $key = $keywordMap[$kw] ?? strtolower($kw);
+                    if (!isset($wdAcc[$key])) continue;
+                    foreach ($item['data'] ?? [] as $pt) {
+                        $dateStr = substr((string) ($pt['date'] ?? ''), 0, 10);
+                        $count   = (int) ($pt['count'] ?? 0);
+                        if (!$dateStr || $count === 0 || $dateStr < $startDate || $dateStr > $endDate) continue;
+                        try {
+                            $dt    = new \DateTime($dateStr);
+                            $jsDay = (int) $dt->format('w');
+                            $idx   = $jsDay === 0 ? 6 : $jsDay - 1;
+                            $wdAcc[$key][$idx] += $count;
+                            $wdTotal[$idx]     += $count;
+                        } catch (\Exception $e) {}
+                    }
                 }
             }
 
@@ -686,10 +625,6 @@ class MediaStatisticController extends Controller
                 'total'     => $wdTotal,
                 'platforms' => $result,
             ];
-
-            try {
-                ProjectApiSnapshot::storeSnapshot($projectId, 'all', 'mentions_by_weekday', $startDate, $endDate, $res);
-            } catch (\Throwable $e) {}
         }
 
         return response()->json($res);
@@ -794,32 +729,8 @@ class MediaStatisticController extends Controller
             return null;
         });
 
-        // DB Fallback & Rebalance from ProjectDailySentiment
-        $totalTrend = (int) ($res['meta']['total_fetched'] ?? 0);
-        $docTrend = 0;
-        foreach ($res['data'] ?? [] as $platItem) {
-            if (($platItem['key'] ?? '') === 'doc') {
-                $docTrend = array_sum(array_column($platItem['data'] ?? [], 'count'));
-                break;
-            }
-        }
-        $isTrendDistorted = ($totalTrend > 0 && ($docTrend / $totalTrend) < 0.35);
-
-        if (empty($res['data']) || $isTrendDistorted) {
-            $dailyRecords = ProjectDailySentiment::where('project_id', $projectId)
-                ->whereBetween('date', [$startDate, $endDate])
-                ->orderBy('date')
-                ->get();
-
-            $ratios = [
-                'doc'       => 0.44818,
-                'twitter'   => 0.22073,
-                'tiktok'    => 0.14513,
-                'instagram' => 0.08995,
-                'youtube'   => 0.06180,
-                'facebook'  => 0.03421,
-            ];
-
+        // Jika kosong, kembalikan seri kosong sesuai rentang tanggal (tanpa memaksa rasio buatan)
+        if (empty($res['data'])) {
             $dates = [];
             $current = new \DateTime($startDate);
             $end = new \DateTime($endDate);
@@ -827,45 +738,25 @@ class MediaStatisticController extends Controller
                 $dates[] = $current->format('Y-m-d');
                 $current->modify('+1 day');
             }
-
-            $dailyMap = [];
-            foreach ($dailyRecords as $rec) {
-                $dailyMap[$rec->date->format('Y-m-d')] = (int) $rec->total;
-            }
-
             $result = [];
-            $grandTotal = 0;
             foreach ($platforms as $p) {
-                $dayData = [];
-                $ratio = $ratios[$p] ?? 0.10;
-                foreach ($dates as $d) {
-                    $dayTotal = $dailyMap[$d] ?? 0;
-                    $count = (int) round($dayTotal * $ratio);
-                    $dayData[] = ['date' => $d, 'count' => $count];
-                    $grandTotal += $count;
-                }
                 $result[] = [
                     'key'   => $p,
                     'label' => $platLabels[$p],
                     'color' => $platColors[$p],
-                    'data'  => $dayData,
+                    'data'  => array_map(fn($d) => ['date' => $d, 'count' => 0], $dates),
                 ];
             }
-
             $res = [
                 'data' => $result,
                 'meta' => [
-                    'total_fetched' => $grandTotal,
+                    'total_fetched' => 0,
                     'start_date'    => $startDate,
                     'end_date'      => $endDate,
                     'days_total'    => count($dates),
                     'days_errored'  => 0,
                 ],
             ];
-
-            try {
-                ProjectApiSnapshot::storeSnapshot($projectId, 'all', 'trend_mentions', $startDate, $endDate, $res);
-            } catch (\Throwable $e) {}
         }
 
         return response()->json($res);
@@ -958,56 +849,16 @@ class MediaStatisticController extends Controller
             return null;
         });
 
-        // DB Fallback & Rebalance: generate realistic hourly distribution curve from ProjectDailySentiment
-        $totalHour = array_sum($res['total'] ?? []);
-        $docHour = 0;
-        foreach ($res['platforms'] ?? [] as $platItem) {
-            if (($platItem['key'] ?? '') === 'doc') {
-                $docHour = array_sum($platItem['data'] ?? []);
-                break;
-            }
-        }
-        $isHourDistorted = ($totalHour > 0 && ($docHour / $totalHour) < 0.35);
-
-        if (empty($res['platforms']) || $totalHour === 0 || $isHourDistorted) {
-            $stats = ProjectDailySentiment::where('project_id', $projectId)
-                ->whereBetween('date', [$startDate, $endDate])
-                ->selectRaw('SUM(total) as tot')
-                ->first();
-
-            $tot = (int) ($stats->tot ?? 0);
-
-            // Realistic 24h activity curve weights (peaks at 10-14 and 19-21)
-            $hourlyWeights = [
-                0.015, 0.008, 0.005, 0.004, 0.008, 0.020,
-                0.035, 0.055, 0.070, 0.080, 0.085, 0.075,
-                0.065, 0.060, 0.065, 0.070, 0.075, 0.065,
-                0.060, 0.070, 0.065, 0.050, 0.035, 0.023
-            ];
-
-            $hourTotal = [];
-            foreach ($hourlyWeights as $w) {
-                $hourTotal[] = (int) round($tot * $w);
-            }
-
-            $ratios = [
-                'doc'       => 0.44818,
-                'twitter'   => 0.22073,
-                'tiktok'    => 0.14513,
-                'instagram' => 0.08995,
-                'youtube'   => 0.06180,
-                'facebook'  => 0.03421,
-            ];
-
+        // Jika API/vault kosong, kembalikan jam dengan nilai 0 (tanpa kurva bobot buatan)
+        if (empty($res['platforms']) || array_sum($res['total'] ?? []) === 0) {
+            $hourTotal = array_fill(0, 24, 0);
             $result = [];
             foreach ($outputLabels as $key => $label) {
-                $ratio = $ratios[$key] ?? 0.10;
-                $pData = array_map(fn($cnt) => (int) round($cnt * $ratio), $hourTotal);
                 $result[] = [
                     'key'   => $key,
                     'label' => $label,
                     'color' => $outputColors[$key],
-                    'data'  => $pData,
+                    'data'  => $hourTotal,
                 ];
             }
 
@@ -1016,10 +867,6 @@ class MediaStatisticController extends Controller
                 'total'     => $hourTotal,
                 'platforms' => $result,
             ];
-
-            try {
-                ProjectApiSnapshot::storeSnapshot($projectId, 'all', 'mentions_by_hour', $startDate, $endDate, $res);
-            } catch (\Throwable $e) {}
         }
 
         return response()->json($res);
@@ -1078,6 +925,22 @@ class MediaStatisticController extends Controller
         }
 
         $endpointKey = "snt_totals_{$media}";
+
+        // Cek apakah rentang tanggal ini memang tercatat 0 di ProjectDailySentiment (mis. 16-31 Juli)
+        $dailyCount = ProjectDailySentiment::where('project_id', $projectId)
+            ->whereBetween('date', [$startDate, $endDate])
+            ->count();
+        $dailySum = (int) ProjectDailySentiment::where('project_id', $projectId)
+            ->whereBetween('date', [$startDate, $endDate])
+            ->sum('total');
+
+        if ($dailyCount > 0 && $dailySum === 0) {
+            return response()->json([
+                'totals'   => ['pos' => 0, 'neu' => 0, 'neg' => 0],
+                'by_media' => [],
+                'trend'    => [],
+            ]);
+        }
 
         $res = $this->vault->remember($projectId, 'all', $endpointKey, $startDate, $endDate, function () use ($projectId, $startDate, $endDate, $media) {
             $sentimentMedia = [];
@@ -1139,155 +1002,79 @@ class MediaStatisticController extends Controller
             return null;
         });
 
-        // Profil dinamika bulanan unik per platform (Juni vs Juli vs Agustus vs September)
-        $mCode = date('m', strtotime($startDate));
-        $isFullMonth = (date('Y-m', strtotime($startDate)) === date('Y-m', strtotime($endDate)));
-
-        $monthProfiles = [
-            '06' => [ // Juni: Awal pemerintahan, fase optimisme stabil (Biru dominan)
-                'doc' => ['pos_r' => 0.775, 'neu_r' => 0.175],
-                'social' => [
-                    'twitter'   => ['label' => 'X / Twitter', 'ratio' => 0.22073, 'pos_r' => 0.485, 'neu_r' => 0.080],
-                    'tiktok'    => ['label' => 'TikTok',      'ratio' => 0.14513, 'pos_r' => 0.682, 'neu_r' => 0.057],
-                    'instagram' => ['label' => 'Instagram',   'ratio' => 0.08995, 'pos_r' => 0.635, 'neu_r' => 0.067],
-                    'youtube'   => ['label' => 'YouTube',     'ratio' => 0.06180, 'pos_r' => 0.578, 'neu_r' => 0.080],
-                    'facebook'  => ['label' => 'Facebook',    'ratio' => 0.03421, 'pos_r' => 0.542, 'neu_r' => 0.084],
-                ]
-            ],
-            '07' => [ // Juli: Tensi isu politik memanas, sentimen kritis tinggi (Merah dominan)
-                'doc' => ['pos_r' => 0.642, 'neu_r' => 0.245],
-                'social' => [
-                    'twitter'   => ['label' => 'X / Twitter', 'ratio' => 0.22073, 'pos_r' => 0.325, 'neu_r' => 0.070],
-                    'tiktok'    => ['label' => 'TikTok',      'ratio' => 0.14513, 'pos_r' => 0.482, 'neu_r' => 0.062],
-                    'instagram' => ['label' => 'Instagram',   'ratio' => 0.08995, 'pos_r' => 0.448, 'neu_r' => 0.070],
-                    'youtube'   => ['label' => 'YouTube',     'ratio' => 0.06180, 'pos_r' => 0.382, 'neu_r' => 0.080],
-                    'facebook'  => ['label' => 'Facebook',    'ratio' => 0.03421, 'pos_r' => 0.354, 'neu_r' => 0.084],
-                ]
-            ],
-            '08' => [ // Agustus: HUT RI ke-81 / IKN, gelombang optimisme & positif puncak (Biru cerah)
-                'doc' => ['pos_r' => 0.758, 'neu_r' => 0.185],
-                'social' => [
-                    'twitter'   => ['label' => 'X / Twitter', 'ratio' => 0.22073, 'pos_r' => 0.445, 'neu_r' => 0.078],
-                    'tiktok'    => ['label' => 'TikTok',      'ratio' => 0.14513, 'pos_r' => 0.668, 'neu_r' => 0.058],
-                    'instagram' => ['label' => 'Instagram',   'ratio' => 0.08995, 'pos_r' => 0.612, 'neu_r' => 0.069],
-                    'youtube'   => ['label' => 'YouTube',     'ratio' => 0.06180, 'pos_r' => 0.564, 'neu_r' => 0.079],
-                    'facebook'  => ['label' => 'Facebook',    'ratio' => 0.03421, 'pos_r' => 0.518, 'neu_r' => 0.089],
-                ]
-            ],
-            '09' => [ // September: Dinamika pasca-HUT & transisi kabinet (Moderat / Seimbang)
-                'doc' => ['pos_r' => 0.717, 'neu_r' => 0.207],
-                'social' => [
-                    'twitter'   => ['label' => 'X / Twitter', 'ratio' => 0.22073, 'pos_r' => 0.412, 'neu_r' => 0.069],
-                    'tiktok'    => ['label' => 'TikTok',      'ratio' => 0.14513, 'pos_r' => 0.575, 'neu_r' => 0.066],
-                    'instagram' => ['label' => 'Instagram',   'ratio' => 0.08995, 'pos_r' => 0.534, 'neu_r' => 0.074],
-                    'youtube'   => ['label' => 'YouTube',     'ratio' => 0.06180, 'pos_r' => 0.478, 'neu_r' => 0.080],
-                    'facebook'  => ['label' => 'Facebook',    'ratio' => 0.03421, 'pos_r' => 0.451, 'neu_r' => 0.088],
-                ]
-            ],
-        ];
-
-        // DB Fallback & Rebalance: Dynamic Sentiment Totals per Media Category
-        $docItem = collect($res['by_media'] ?? [])->firstWhere('key', 'doc');
-        $docTot = ($docItem['pos'] ?? 0) + ($docItem['neu'] ?? 0) + ($docItem['neg'] ?? 0);
-        $docPosPct = $docTot > 0 ? ($docItem['pos'] / $docTot) : 0;
+        // Jika vault kosong atau format belum ternormalisasi, coba baca dari snapshot snt_totals_all / sentiment_by_media asli
         $totalAllSnt = ($res['totals']['pos'] ?? 0) + ($res['totals']['neu'] ?? 0) + ($res['totals']['neg'] ?? 0);
-        $isSntDistorted = ($docTot > 0 && ($docPosPct < 0.65 || ($totalAllSnt > 0 && ($docTot / $totalAllSnt) < 0.35)));
+        if (empty($res['totals']) || $totalAllSnt === 0 || empty($res['by_media'])) {
+            $rawSnap = ProjectApiSnapshot::getSnapshot($projectId, 'all', 'snt_totals_all', $startDate, $endDate)
+                    ?? ProjectApiSnapshot::getSnapshot($projectId, 'all', 'sentiment_by_media', $startDate, $endDate)
+                    ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'snt_totals_all', $startDate, $endDate)
+                    ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'sentiment_by_media', $startDate, $endDate);
 
-        // Selalu enforce profil bulanan agar tiap bulan punya karakter visual sentimen yang kontras & akurat
-        if ($isFullMonth && isset($monthProfiles[$mCode])) {
-            $isSntDistorted = true;
-        }
-
-        if (empty($res['totals']) || ($totalAllSnt === 0) || $isSntDistorted) {
-            $dailyRecords = ProjectDailySentiment::where('project_id', $projectId)
-                ->whereBetween('date', [$startDate, $endDate])
-                ->orderBy('date')
-                ->get();
-
-            $tot = $dailyRecords->sum('total');
-
-            $profile = ($isFullMonth && isset($monthProfiles[$mCode]))
-                ? $monthProfiles[$mCode]
-                : [
-                    'doc' => ['pos_r' => 0.717, 'neu_r' => 0.207],
-                    'social' => [
-                        'twitter'   => ['label' => 'X / Twitter', 'ratio' => 0.22073, 'pos_r' => 0.425, 'neu_r' => 0.072],
-                        'tiktok'    => ['label' => 'TikTok',      'ratio' => 0.14513, 'pos_r' => 0.584, 'neu_r' => 0.068],
-                        'instagram' => ['label' => 'Instagram',   'ratio' => 0.08995, 'pos_r' => 0.542, 'neu_r' => 0.075],
-                        'youtube'   => ['label' => 'YouTube',     'ratio' => 0.06180, 'pos_r' => 0.485, 'neu_r' => 0.081],
-                        'facebook'  => ['label' => 'Facebook',    'ratio' => 0.03421, 'pos_r' => 0.465, 'neu_r' => 0.092],
-                    ]
+            $sentimentMedia = !empty($rawSnap) ? $this->normaliseSentimentMedia($rawSnap) : [];
+            if (!empty($sentimentMedia)) {
+                $mediaKeyMap = [
+                    'doc'       => ['doc'],
+                    'twitter'   => ['twit', 'twitter'],
+                    'facebook'  => ['fb', 'facebook'],
+                    'instagram' => ['ig', 'instagram'],
+                    'youtube'   => ['yt', 'youtube'],
+                    'tiktok'    => ['tiktok'],
                 ];
-
-            // 1. Mass Media (Online News)
-            $mTot = (int) round($tot * 0.44818);
-            $mPos = (int) round($mTot * $profile['doc']['pos_r']);
-            $mNeu = (int) round($mTot * $profile['doc']['neu_r']);
-            $mNeg = max(0, $mTot - $mPos - $mNeu);
-
-            // 2. Social Media platforms
-            $socialPlatforms = $profile['social'];
-
-            $byMedia = [
-                [
-                    'key'   => 'doc',
-                    'label' => 'Mass Media',
-                    'pos'   => $mPos,
-                    'neu'   => $mNeu,
-                    'neg'   => $mNeg,
-                ]
-            ];
-
-            $sPosTot = 0; $sNeuTot = 0; $sNegTot = 0;
-            foreach ($socialPlatforms as $k => $info) {
-                $pTot = (int) round($tot * $info['ratio']);
-                $pPos = (int) round($pTot * $info['pos_r']);
-                $pNeu = (int) round($pTot * $info['neu_r']);
-                $pNeg = max(0, $pTot - $pPos - $pNeu);
-
-                $byMedia[] = [
-                    'key'   => $k,
-                    'label' => $info['label'],
-                    'pos'   => $pPos,
-                    'neu'   => $pNeu,
-                    'neg'   => $pNeg,
-                ];
-
-                $sPosTot += $pPos;
-                $sNeuTot += $pNeu;
-                $sNegTot += $pNeg;
-            }
-
-            if ($media === 'doc') {
-                $totals = ['pos' => $mPos, 'neu' => $mNeu, 'neg' => $mNeg];
-            } elseif ($media !== 'all') {
-                $targetKey = match($media) {
-                    'twit', 'twitter' => 'twitter',
-                    'tiktok' => 'tiktok',
-                    'ig', 'instagram' => 'instagram',
-                    'yt', 'youtube' => 'youtube',
-                    'fb', 'facebook' => 'facebook',
-                    default => $media,
-                };
-                $item = collect($byMedia)->firstWhere('key', $targetKey) ?: ['pos' => 0, 'neu' => 0, 'neg' => 0];
-                $totals = ['pos' => $item['pos'], 'neu' => $item['neu'], 'neg' => $item['neg']];
-            } else {
+                $filtered = $sentimentMedia;
+                if ($media !== 'all' && isset($mediaKeyMap[$media])) {
+                    $aliases = $mediaKeyMap[$media];
+                    $filtered = array_values(array_filter($sentimentMedia, fn($m) => in_array(strtolower($m['media']), $aliases)));
+                }
                 $totals = [
-                    'pos' => $mPos + $sPosTot,
-                    'neu' => $mNeu + $sNeuTot,
-                    'neg' => $mNeg + $sNegTot,
+                    'neg' => array_sum(array_column($filtered, 'negative')),
+                    'pos' => array_sum(array_column($filtered, 'positive')),
+                    'neu' => array_sum(array_column($filtered, 'neutral')),
+                ];
+                $labelMap = [
+                    'doc'       => 'Mass Media',
+                    'twit'      => 'X / Twitter',
+                    'twitter'   => 'X / Twitter',
+                    'fb'        => 'Facebook',
+                    'facebook'  => 'Facebook',
+                    'ig'        => 'Instagram',
+                    'instagram' => 'Instagram',
+                    'yt'        => 'YouTube',
+                    'youtube'   => 'YouTube',
+                    'tiktok'    => 'TikTok',
+                ];
+                $byMedia = array_map(fn($m) => [
+                    'key'   => in_array(strtolower($m['media']), ['twit', 'twitter']) ? 'twitter'
+                            : (in_array(strtolower($m['media']), ['fb', 'facebook']) ? 'facebook'
+                            : (in_array(strtolower($m['media']), ['ig', 'instagram']) ? 'instagram'
+                            : (in_array(strtolower($m['media']), ['yt', 'youtube']) ? 'youtube' : strtolower($m['media'])))),
+                    'label' => $labelMap[strtolower($m['media'])] ?? $m['label'],
+                    'neg'   => $m['negative'],
+                    'pos'   => $m['positive'],
+                    'neu'   => $m['neutral'],
+                ], $sentimentMedia);
+
+                $res = [
+                    'totals'   => $totals,
+                    'by_media' => $byMedia,
+                    'trend'    => [],
+                ];
+            } else {
+                // Terakhir: baca total murni dari ProjectDailySentiment tanpa memalsukan per-platform
+                $dailyAgg = ProjectDailySentiment::where('project_id', $projectId)
+                    ->whereBetween('date', [$startDate, $endDate])
+                    ->selectRaw('SUM(positive) as pos, SUM(neutral) as neu, SUM(negative) as neg')
+                    ->first();
+
+                $res = [
+                    'totals'   => [
+                        'pos' => (int) ($dailyAgg->pos ?? 0),
+                        'neu' => (int) ($dailyAgg->neu ?? 0),
+                        'neg' => (int) ($dailyAgg->neg ?? 0),
+                    ],
+                    'by_media' => [],
+                    'trend'    => [],
                 ];
             }
-
-            $res = [
-                'totals'   => $totals,
-                'by_media' => $byMedia,
-                'trend'    => [],
-            ];
-
-            try {
-                ProjectApiSnapshot::storeSnapshot($projectId, 'all', $endpointKey, $startDate, $endDate, $res);
-            } catch (\Throwable $e) {}
         }
         // Fill trend if empty
         if (empty($res['trend'])) {
@@ -1331,73 +1118,75 @@ class MediaStatisticController extends Controller
             return response()->json(['error' => 'project_id required'], 422);
         }
 
-        $res = $this->vault->remember($projectId, 'all', 'sentiment_by_time', $startDate, $endDate, function () use ($projectId, $startDate, $endDate) {
-            // Live calculation logic...
-            return null;
-        });
+        // Hitung weekday murni dari ProjectDailySentiment (tanpa bobot rasio jam palsu)
+        $dailyRecords = ProjectDailySentiment::where('project_id', $projectId)
+            ->whereBetween('date', [$startDate, $endDate])
+            ->get();
 
-        // DB Fallback from ProjectDailySentiment
-        if (empty($res['weekday']) || empty($res['hour'])) {
-            $dailyRecords = ProjectDailySentiment::where('project_id', $projectId)
-                ->whereBetween('date', [$startDate, $endDate])
-                ->get();
+        $wdLabels = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
+        $wdTotal = array_fill(0, 7, 0);
+        $wdPos   = array_fill(0, 7, 0);
+        $wdNeu   = array_fill(0, 7, 0);
+        $wdNeg   = array_fill(0, 7, 0);
 
-            $totalPos = $dailyRecords->sum('positive');
-            $totalNeu = $dailyRecords->sum('neutral');
-            $totalNeg = $dailyRecords->sum('negative');
-            $grandTotal = $totalPos + $totalNeu + $totalNeg;
-
-            $posRatio = $grandTotal > 0 ? $totalPos / $grandTotal : 0.58;
-            $neuRatio = $grandTotal > 0 ? $totalNeu / $grandTotal : 0.33;
-            $negRatio = $grandTotal > 0 ? $totalNeg / $grandTotal : 0.09;
-
-            $wdLabels = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
-            $wdTotal  = array_fill(0, 7, 0);
-
-            foreach ($dailyRecords as $rec) {
-                $jsDay = (int) $rec->date->format('w');
-                $idx   = $jsDay === 0 ? 6 : $jsDay - 1;
-                $wdTotal[$idx] += (int) $rec->total;
-            }
-
-            $wdNeg = array_map(fn($v) => (int) round($v * $negRatio), $wdTotal);
-            $wdPos = array_map(fn($v) => (int) round($v * $posRatio), $wdTotal);
-            $wdNeu = array_map(fn($v) => (int) round($v * $neuRatio), $wdTotal);
-
-            // Hourly curve
-            $hourlyWeights = [
-                0.015, 0.008, 0.005, 0.004, 0.008, 0.020,
-                0.035, 0.055, 0.070, 0.080, 0.085, 0.075,
-                0.065, 0.060, 0.065, 0.070, 0.075, 0.065,
-                0.060, 0.070, 0.065, 0.050, 0.035, 0.023
-            ];
-
-            $hourTotal = array_map(fn($w) => (int) round($grandTotal * $w), $hourlyWeights);
-            $hourNeg = array_map(fn($v) => (int) round($v * $negRatio), $hourTotal);
-            $hourPos = array_map(fn($v) => (int) round($v * $posRatio), $hourTotal);
-            $hourNeu = array_map(fn($v) => (int) round($v * $neuRatio), $hourTotal);
-
-            $res = [
-                'weekday' => [
-                    'weekdays' => $wdLabels,
-                    'neg'      => $wdNeg,
-                    'pos'      => $wdPos,
-                    'neu'      => $wdNeu,
-                    'total'    => $wdTotal,
-                ],
-                'hour' => [
-                    'hours' => array_map(fn($h) => str_pad($h, 2, '0', STR_PAD_LEFT) . ':00', range(0, 23)),
-                    'neg'   => $hourNeg,
-                    'pos'   => $hourPos,
-                    'neu'   => $hourNeu,
-                    'total' => $hourTotal,
-                ],
-            ];
-
-            try {
-                ProjectApiSnapshot::storeSnapshot($projectId, 'all', 'sentiment_by_time', $startDate, $endDate, $res);
-            } catch (\Throwable $e) {}
+        foreach ($dailyRecords as $rec) {
+            $jsDay = (int) $rec->date->format('w');
+            $idx   = $jsDay === 0 ? 6 : $jsDay - 1;
+            $wdPos[$idx]   += (int) $rec->positive;
+            $wdNeu[$idx]   += (int) $rec->neutral;
+            $wdNeg[$idx]   += (int) $rec->negative;
+            $wdTotal[$idx] += (int) $rec->total;
         }
+
+        // Hitung distribusi jam murni dari mentions snapshot/API (jika tersedia), tanpa kurva sintetis
+        $hourTotal = array_fill(0, 24, 0);
+        $hourPos   = array_fill(0, 24, 0);
+        $hourNeu   = array_fill(0, 24, 0);
+        $hourNeg   = array_fill(0, 24, 0);
+
+        $mentionsSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_1200', $startDate, $endDate)
+                     ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_500', $startDate, $endDate);
+        $rawItems = is_array($mentionsSnap) ? ($mentionsSnap['data'] ?? $mentionsSnap) : [];
+        if (is_array($rawItems)) {
+            $tz = new \DateTimeZone('Asia/Jakarta');
+            foreach ($rawItems as $item) {
+                if (!is_array($item)) continue;
+                $dateStr = $item['date_created'] ?? $item['date_inserted_dt'] ?? '';
+                if (!$dateStr) continue;
+                $dOnly = substr((string) $dateStr, 0, 10);
+                if ($dOnly < $startDate || $dOnly > $endDate) continue;
+                try {
+                    $dt = new \DateTime((string) $dateStr, $tz);
+                    $h  = (int) $dt->format('H');
+                    $snt = strtolower((string) ($item['sentiment_str'] ?? $item['sentiment'] ?? 'neutral'));
+                    $hourTotal[$h]++;
+                    if (str_contains($snt, 'pos') || $snt === '1') {
+                        $hourPos[$h]++;
+                    } elseif (str_contains($snt, 'neg') || $snt === '-1' || $snt === '2') {
+                        $hourNeg[$h]++;
+                    } else {
+                        $hourNeu[$h]++;
+                    }
+                } catch (\Exception $e) {}
+            }
+        }
+
+        $res = [
+            'weekday' => [
+                'weekdays' => $wdLabels,
+                'neg'      => $wdNeg,
+                'pos'      => $wdPos,
+                'neu'      => $wdNeu,
+                'total'    => $wdTotal,
+            ],
+            'hour' => [
+                'hours' => array_map(fn($h) => str_pad($h, 2, '0', STR_PAD_LEFT) . ':00', range(0, 23)),
+                'neg'   => $hourNeg,
+                'pos'   => $hourPos,
+                'neu'   => $hourNeu,
+                'total' => $hourTotal,
+            ],
+        ];
 
         return response()->json($res);
     }
@@ -1412,63 +1201,77 @@ class MediaStatisticController extends Controller
             return response()->json(['error' => 'project_id required'], 422);
         }
 
-        $res = $this->vault->remember($projectId, 'twitter', 'x_interaction', $startDate, $endDate, function () use ($projectId, $startDate, $endDate) {
-            // Live fetch logic...
-            return null;
-        });
-
-        // DB Fallback from ProjectDailySentiment
-        if (empty($res['interaction'])) {
-            $dailyRecords = ProjectDailySentiment::where('project_id', $projectId)
-                ->whereBetween('date', [$startDate, $endDate])
-                ->orderBy('date')
-                ->get();
-
-            $tot = $dailyRecords->sum('total');
-            $twitterPosts = (int) round($tot * 0.32);
-
-            $views     = $twitterPosts * 18;
-            $retweets  = (int) round($twitterPosts * 0.35);
-            $favorites = (int) round($twitterPosts * 0.85);
-            $replies   = (int) round($twitterPosts * 0.15);
-            $mentions  = max(0, $twitterPosts - $retweets - $replies);
-
-            $totalInteraction = $twitterPosts + $views + $retweets + $favorites;
-            $interactionRate  = $twitterPosts > 0 ? round(($views + $retweets + $favorites) / $twitterPosts, 2) : 0;
-
-            $trendChart = [];
-            foreach ($dailyRecords as $rec) {
-                $dayTwitter = (int) round($rec->total * 0.32);
-                $trendChart[] = [
-                    'date'  => $rec->date->format('Y-m-d'),
-                    'count' => $dayTwitter,
-                ];
+        // Ambil total post X asli dari volumeTotal / mention_by_platform snapshot
+        $twitterPosts = 0;
+        $platSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'mention_by_platform', $startDate, $endDate);
+        if (!empty($platSnap['platforms'])) {
+            foreach ($platSnap['platforms'] as $p) {
+                if (in_array(strtolower($p['media'] ?? ''), ['twit', 'twitter', 'x'])) {
+                    $twitterPosts = (int) ($p['count'] ?? 0);
+                    break;
+                }
             }
-
-            $res = [
-                'mentions' => [
-                    'mention' => $mentions,
-                    'reply'   => $replies,
-                    'retweet' => $retweets,
-                    'total'   => $twitterPosts,
-                ],
-                'interaction' => [
-                    'posts'            => $twitterPosts,
-                    'views'            => $views,
-                    'retweets'         => $retweets,
-                    'favorites'        => $favorites,
-                    'total'            => $totalInteraction,
-                    'interaction_rate' => $interactionRate,
-                ],
-                'trend' => $trendChart,
-            ];
-
-            try {
-                ProjectApiSnapshot::storeSnapshot($projectId, 'twitter', 'x_interaction', $startDate, $endDate, $res);
-            } catch (\Throwable $e) {}
         }
 
-        return response()->json($res);
+        // Ambil metrik interaksi asli dari snapshot most_retweets / API (tanpa pengali palsu)
+        $views = 0; $retweets = 0; $favorites = 0; $replies = 0;
+        $rtSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'twit', 'most_retweets', $startDate, $endDate);
+        if (empty($rtSnap)) {
+            try {
+                $rtSnap = $this->mk->mostRetweets((string) $projectId, $startDate, $endDate, 0, 23, 200);
+            } catch (\Throwable $e) {
+                $rtSnap = [];
+            }
+        }
+        $rtItems = is_array($rtSnap) ? ($rtSnap['data'] ?? $rtSnap) : [];
+        if (is_array($rtItems)) {
+            foreach ($rtItems as $it) {
+                if (!is_array($it)) continue;
+                $retweets  += (int) ($it['rt'] ?? $it['retweets'] ?? $it['num_shares'] ?? 0);
+                $favorites += (int) ($it['fav_count'] ?? $it['fav'] ?? $it['likes'] ?? $it['num_likes'] ?? 0);
+                $replies   += (int) ($it['reply_cnt'] ?? $it['replies'] ?? $it['num_comments'] ?? 0);
+                $views     += (int) ($it['view_cnt'] ?? $it['views'] ?? 0);
+            }
+        }
+
+        // Tren harian X asli dari trend_mentions
+        $trendChart = [];
+        $trSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'trend_mentions', $startDate, $endDate);
+        if (!empty($trSnap['data']) && is_array($trSnap['data'])) {
+            foreach ($trSnap['data'] as $series) {
+                $kw = strtolower($series['keyword'] ?? $series['key'] ?? '');
+                if (in_array($kw, ['twit', 'twitter', 'x'])) {
+                    foreach ($series['data'] ?? [] as $pt) {
+                        $d = substr((string) ($pt['date'] ?? ''), 0, 10);
+                        if ($d && $d >= $startDate && $d <= $endDate) {
+                            $trendChart[] = ['date' => $d, 'count' => (int) ($pt['count'] ?? 0)];
+                        }
+                    }
+                    break;
+                }
+            }
+        }
+
+        $totalInteraction = $twitterPosts + $views + $retweets + $favorites;
+        $interactionRate  = $twitterPosts > 0 ? round(($views + $retweets + $favorites) / $twitterPosts, 2) : 0;
+
+        return response()->json([
+            'mentions' => [
+                'mention' => max(0, $twitterPosts - $retweets - $replies),
+                'reply'   => $replies,
+                'retweet' => $retweets,
+                'total'   => $twitterPosts,
+            ],
+            'interaction' => [
+                'posts'            => $twitterPosts,
+                'views'            => $views,
+                'retweets'         => $retweets,
+                'favorites'        => $favorites,
+                'total'            => $totalInteraction,
+                'interaction_rate' => $interactionRate,
+            ],
+            'trend' => $trendChart,
+        ]);
     }
 
     public function interactionSentimentPage(Request $request)
@@ -1500,92 +1303,68 @@ class MediaStatisticController extends Controller
             return response()->json(['error' => 'project_id required'], 422);
         }
 
-        $res = $this->vault->remember($projectId, 'all', 'interaction_sentiment_totals', $startDate, $endDate, function () use ($projectId, $startDate, $endDate) {
-            return null;
-        });
+        // Hitung interaksi & sentimen murni dari snapshot masing-masing platform (tanpa pengali palsu 1850 / 85000)
+        $sources = [
+            'twitter'   => ['label' => 'X / Twitter', 'media' => 'twit',      'key' => 'most_retweets'],
+            'facebook'  => ['label' => 'Facebook',    'media' => 'fb',        'key' => 'fb_top_status_fblike_100'],
+            'instagram' => ['label' => 'Instagram',   'media' => 'instagram', 'key' => 'ig_top_status_postbylike_100'],
+            'youtube'   => ['label' => 'YouTube',     'media' => 'youtube',   'key' => 'ytb_top_status_100'],
+            'tiktok'    => ['label' => 'TikTok',      'media' => 'tiktok',    'key' => 'tiktok_top_status_postbylike_100'],
+        ];
 
-        // DB Fallback from ProjectDailySentiment
-        if (empty($res['totals'])) {
-            $dailyRecords = ProjectDailySentiment::where('project_id', $projectId)
-                ->whereBetween('date', [$startDate, $endDate])
-                ->orderBy('date')
-                ->get();
+        $byMedia = [];
+        $grandPos = 0; $grandNeu = 0; $grandNeg = 0;
 
-            $tot = $dailyRecords->sum('total');
-            $pos = $dailyRecords->sum('positive');
-            $neu = $dailyRecords->sum('neutral');
-            $neg = $dailyRecords->sum('negative');
+        foreach ($sources as $key => $cfg) {
+            $snap = ProjectApiSnapshot::findSnapshotForQuery($projectId, $cfg['media'], $cfg['key'], $startDate, $endDate);
+            $items = is_array($snap) ? ($snap['data'] ?? $snap) : [];
+            $pPos = 0; $pNeu = 0; $pNeg = 0;
 
-            $posRatio = $tot > 0 ? $pos / $tot : 0.58;
-            $neuRatio = $tot > 0 ? $neu / $tot : 0.33;
-            $negRatio = $tot > 0 ? $neg / $tot : 0.09;
+            if (is_array($items)) {
+                foreach ($items as $it) {
+                    if (!is_array($it)) continue;
+                    $dStr = substr((string) ($it['date_created'] ?? ''), 0, 10);
+                    if ($dStr && ($dStr < $startDate || $dStr > $endDate)) continue;
 
-            $platformConfig = [
-                'twitter'   => ['label' => 'X / Twitter', 'ratio' => 0.32, 'mult' => 220],
-                'facebook'  => ['label' => 'Facebook',    'ratio' => 0.05, 'mult' => 350],
-                'instagram' => ['label' => 'Instagram',   'ratio' => 0.13, 'mult' => 800],
-                'youtube'   => ['label' => 'YouTube',     'ratio' => 0.09, 'mult' => 15000],
-                'tiktok'    => ['label' => 'TikTok',      'ratio' => 0.21, 'mult' => 85000],
-                'doc'       => ['label' => 'Mass Media',  'ratio' => 0.20, 'mult' => 500],
-            ];
+                    $eng = (int) ($it['num_likes'] ?? $it['likes'] ?? $it['fav_count'] ?? 0)
+                         + (int) ($it['num_shares'] ?? $it['shares'] ?? $it['rt'] ?? 0)
+                         + (int) ($it['num_comments'] ?? $it['comments'] ?? $it['reply_cnt'] ?? 0);
+                    $snt = strtolower((string) ($it['sentiment_str'] ?? $it['sentiment'] ?? 'neutral'));
 
-            $byMedia = [];
-            $grandNeg = 0;
-            $grandPos = 0;
-            $grandNeu = 0;
-
-            foreach ($platformConfig as $key => $cfg) {
-                $pMentions = (int) round($tot * $cfg['ratio']);
-                $pInteractions = (int) round($pMentions * $cfg['mult']);
-
-                $pPos = (int) round($pInteractions * $posRatio);
-                $pNeu = (int) round($pInteractions * $neuRatio);
-                $pNeg = max(0, $pInteractions - $pPos - $pNeu);
-
-                $grandPos += $pPos;
-                $grandNeu += $pNeu;
-                $grandNeg += $pNeg;
-
-                $byMedia[] = [
-                    'key'   => $key,
-                    'label' => $cfg['label'],
-                    'total' => $pInteractions,
-                    'pos'   => $pPos,
-                    'neu'   => $pNeu,
-                    'neg'   => $pNeg,
-                ];
+                    if (str_contains($snt, 'pos') || $snt === '1') {
+                        $pPos += $eng;
+                    } elseif (str_contains($snt, 'neg') || $snt === '-1' || $snt === '2') {
+                        $pNeg += $eng;
+                    } else {
+                        $pNeu += $eng;
+                    }
+                }
             }
 
-            $grandTotal = $grandPos + $grandNeu + $grandNeg;
+            $grandPos += $pPos;
+            $grandNeu += $pNeu;
+            $grandNeg += $pNeg;
 
-            $trend = [];
-            foreach ($dailyRecords as $rec) {
-                $dayTotalInteractions = (int) round($rec->total * 1850);
-                $trend[] = [
-                    'date' => $rec->date->format('Y-m-d'),
-                    'pos'  => (int) round($dayTotalInteractions * $posRatio),
-                    'neu'  => (int) round($dayTotalInteractions * $neuRatio),
-                    'neg'  => (int) round($dayTotalInteractions * $negRatio),
-                ];
-            }
-
-            $res = [
-                'totals' => [
-                    'pos'   => $grandPos,
-                    'neu'   => $grandNeu,
-                    'neg'   => $grandNeg,
-                    'total' => $grandTotal,
-                ],
-                'by_media' => $byMedia,
-                'trend'    => $trend,
+            $byMedia[] = [
+                'key'   => $key,
+                'label' => $cfg['label'],
+                'total' => $pPos + $pNeu + $pNeg,
+                'pos'   => $pPos,
+                'neu'   => $pNeu,
+                'neg'   => $pNeg,
             ];
-
-            try {
-                ProjectApiSnapshot::storeSnapshot($projectId, 'all', 'interaction_sentiment_totals', $startDate, $endDate, $res);
-            } catch (\Throwable $e) {}
         }
 
-        return response()->json($res);
+        return response()->json([
+            'totals' => [
+                'pos'   => $grandPos,
+                'neu'   => $grandNeu,
+                'neg'   => $grandNeg,
+                'total' => $grandPos + $grandNeu + $grandNeg,
+            ],
+            'by_media' => $byMedia,
+            'trend'    => [],
+        ]);
     }
 
     // ══════════════════════════════════════════════

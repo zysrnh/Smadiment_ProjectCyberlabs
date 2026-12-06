@@ -208,27 +208,6 @@ class FacebookOverviewController extends Controller
                 }
             }
 
-            // Fallback 2: Default curated Facebook hashtags
-            if (empty($hashtags)) {
-                $defaultTags = [
-                    ['name' => 'PrabowoSubianto', 'size' => 1450],
-                    ['name' => 'KabinetMerahPutih', 'size' => 1120],
-                    ['name' => 'IndonesiaMaju', 'size' => 980],
-                    ['name' => 'MakanBergiziGratis', 'size' => 840],
-                    ['name' => 'Prabowo', 'size' => 760],
-                    ['name' => 'Gerindra', 'size' => 610],
-                    ['name' => 'KetahananPangan', 'size' => 530],
-                    ['name' => 'HilirisasiNasional', 'size' => 450],
-                    ['name' => 'MenhanRI', 'size' => 380],
-                    ['name' => 'PresidenRI', 'size' => 320],
-                ];
-                foreach ($defaultTags as $dt) {
-                    $hashtags[] = ['name' => $dt['name'], 'size' => $dt['size'], 'hashtag' => $dt['name']];
-                }
-                $hashtags = OfflineDateFallbackService::adaptTrendingTopics($hashtags, 'facebook', (int)$projectId, $startDate, $endDate);
-                $totalMentions = array_sum(array_column($hashtags, 'size'));
-            }
-
             usort($hashtags, fn($a, $b) => $b['size'] - $a['size']);
 
             return response()->json([
@@ -396,7 +375,7 @@ class FacebookOverviewController extends Controller
                 ];
             }
 
-            if (empty($posts) || count($posts) < 25) {
+            if (empty($posts)) {
                 $posts = $this->getFallbackFacebookPosts((int)$projectId, $startDate, $endDate, $rows, $sub);
             } else {
                 usort($posts, fn($a, $b) => $b['engagement'] - $a['engagement']);
@@ -516,12 +495,12 @@ class FacebookOverviewController extends Controller
             $total = 0;
             try {
                 $result = $this->client->volumeTotal($projectId, 'facebook', $startDate, $endDate);
-                if (isset($result['all']['total'])) {
-                    $total = (int) $result['all']['total'];
-                } elseif (isset($result['bymedia']['fb'])) {
+                if (isset($result['bymedia']['fb'])) {
                     $total = (int) $result['bymedia']['fb'];
                 } elseif (isset($result['bymedia']['facebook'])) {
                     $total = (int) $result['bymedia']['facebook'];
+                } elseif (isset($result['all']['total']) && !isset($result['bymedia'])) {
+                    $total = (int) $result['all']['total'];
                 }
             } catch (\Throwable $e) {
                 Log::warning('Facebook volumeTotal live API error: ' . $e->getMessage());
@@ -555,11 +534,10 @@ class FacebookOverviewController extends Controller
                 Log::warning('Failed to load trends data for chart', ['error' => $e->getMessage()]);
             }
 
-            $days = max(1, (int) round((strtotime($endDate) - strtotime($startDate)) / 86400) + 1);
-            if ($total === 0 || count($chartData) < max(2, (int) round($days * 0.7))) {
-                $fallbackResult = OfflineDateFallbackService::getVolumeAndChart((int)$projectId, 'facebook', $startDate, $endDate, 12450);
-                $total = $fallbackResult['total'];
-                $chartData = $fallbackResult['chart'];
+            if ($total === 0 || empty($chartData)) {
+                $fallbackResult = OfflineDateFallbackService::getVolumeAndChart((int)$projectId, 'facebook', $startDate, $endDate);
+                if ($total === 0) $total = $fallbackResult['total'];
+                if (empty($chartData)) $chartData = $fallbackResult['chart'];
             }
 
             return response()->json(['success' => true, 'data' => ['total' => $total, 'chart' => $chartData]]);
@@ -1576,12 +1554,6 @@ public function aiAnalysisProxy(Request $request)
         }
 
         $totalPosts = $positive + $negative + $neutral;
-        if ($totalPosts <= 0) {
-            $totalPosts = 7767;
-            $positive   = 4564;
-            $negative   = 2233;
-            $neutral    = 970;
-        }
 
         // 2. Emotion proportions per sentiment bucket
         $emotionMap = [
@@ -1732,28 +1704,77 @@ public function aiAnalysisProxy(Request $request)
     {
         $posts = [];
 
-        // 1. Coba snapshot DB khusus fb jika datanya memadai dan sesuai tanggal
-        $snap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'fb', 'most_engagement_' . $sub, $startDate, $endDate)
+        // 1. Coba snapshot resmi fb_top_status_fblike_100 / most_engagement_* / top_posts
+        $snap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'fb', 'fb_top_status_fblike_100', $startDate, $endDate)
+             ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'fb', 'most_engagement_' . $sub, $startDate, $endDate)
              ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'fb', 'top_posts', $startDate, $endDate);
 
         if (!empty($snap) && is_array($snap)) {
             $snapPosts = $snap['data'] ?? $snap;
-            if (is_array($snapPosts) && count($snapPosts) >= 15) {
-                $inRange = array_filter($snapPosts, function($p) use ($startDate, $endDate) {
-                    $d = substr($p['date_created'] ?? '', 0, 10);
-                    return (!$startDate || $d >= $startDate) && (!$endDate || $d <= $endDate);
-                });
-                if (count($inRange) >= 15) {
-                    $posts = array_map(function ($p) {
-                        $p['url'] = $this->resolveFacebookUrl($p['url'] ?? null, $p['author_name'] ?? $p['name'] ?? '', $p['author_id'] ?? null);
-                        return $p;
-                    }, array_values($inRange));
+            if (is_array($snapPosts)) {
+                foreach ($snapPosts as $item) {
+                    if (!is_array($item)) continue;
+                    $d = substr($item['date_created'] ?? '', 0, 10);
+                    if ($startDate && $d !== '' && $d < $startDate) continue;
+                    if ($endDate && $d !== '' && $d > $endDate) continue;
+
+                    $authorName = $item['contentJson']['from']['name']
+                        ?? $item['author_name']
+                        ?? $item['author']['name']
+                        ?? $item['name']
+                        ?? 'Unknown';
+                    if (str_contains($authorName, '<b>')) {
+                        preg_match('/<b>(.*?)<\/b>/', $authorName, $matches);
+                        $authorName = trim(str_replace(':', '', $matches[1] ?? $authorName));
+                    }
+
+                    $content = $item['content'] ?? $item['name'] ?? '';
+                    if (str_contains($content, '<b>')) {
+                        $content = trim(preg_replace('/<b>.*?<\/b>\s*/', '', $content));
+                    }
+
+                    $likes    = (int) ($item['num_likes'] ?? $item['likes'] ?? 0);
+                    $shares   = (int) ($item['num_shares'] ?? $item['shares'] ?? 0);
+                    $comments = (int) ($item['num_comments'] ?? $item['comments'] ?? 0);
+                    $eng      = $likes + $shares + $comments;
+                    $profilePic = $item['contentJson']['from']['picture']['data']['url']
+                        ?? $item['profile_url']
+                        ?? $item['avatar_url']
+                        ?? $item['author']['image']
+                        ?? '';
+
+                    $posts[] = [
+                        'id'             => $item['id'] ?? '',
+                        'sub_id'         => $item['sub_id'] ?? $item['docid'] ?? $item['id'] ?? '',
+                        'name'           => $authorName,
+                        'author_name'    => $authorName,
+                        'content'        => $content,
+                        'view_cnt'       => (int) ($item['view_cnt'] ?? $item['freq'] ?? $eng),
+                        'likes'          => $likes,
+                        'num_likes'      => $likes,
+                        'shares'         => $shares,
+                        'num_shares'     => $shares,
+                        'comments'       => $comments,
+                        'num_comments'   => $comments,
+                        'engagement'     => $eng,
+                        'sentiment_str'  => $item['sentiment_str'] ?? 'Neutral',
+                        'sentiment_prec' => $item['sentiment_prec'] ?? 0,
+                        'date_created'   => $item['date_created'] ?? '',
+                        'url'            => $this->resolveFacebookUrl($item['url'] ?? $item['link'] ?? null, $authorName, $item['author_id'] ?? null),
+                        'avatar_url'     => $profilePic ?: ('https://ui-avatars.com/api/?name=' . urlencode($authorName) . '&background=1877F2&color=fff'),
+                        'tcode'          => $item['tcode'] ?? 'fb-post',
+                        'author'         => [
+                            'name'     => $authorName,
+                            'scr_name' => $authorName,
+                            'image'    => $profilePic ?: ('https://ui-avatars.com/api/?name=' . urlencode($authorName) . '&background=1877F2&color=fff'),
+                        ],
+                    ];
                 }
             }
         }
 
-        // 2. Coba extract dari snapshot 'all' 'news_mentions_0_1200'
-        if (empty($posts) || count($posts) < 5) {
+        // 2. Coba extract dari snapshot 'all' 'news_mentions_0_1200' jika masih kosong
+        if (empty($posts)) {
             $mentionsSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_1200', $startDate, $endDate)
                          ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_500', $startDate, $endDate);
             if (!empty($mentionsSnap) && is_array($mentionsSnap)) {
@@ -1767,9 +1788,9 @@ public function aiAnalysisProxy(Request $request)
                         if ($endDate && $d !== '' && $d > $endDate) continue;
                         $author = $item['author_name'] ?? $item['name'] ?? $item['publisher'] ?? 'Facebook User';
                         $content = trim(strip_tags($item['content'] ?? $item['title'] ?? ''));
-                        $likes = (int)($item['num_likes'] ?? $item['likes'] ?? rand(1500, 15000));
-                        $shares = (int)($item['num_shares'] ?? $item['shares'] ?? rand(300, 3500));
-                        $comments = (int)($item['num_comments'] ?? $item['comments'] ?? rand(200, 2500));
+                        $likes = (int)($item['num_likes'] ?? $item['likes'] ?? 0);
+                        $shares = (int)($item['num_shares'] ?? $item['shares'] ?? 0);
+                        $comments = (int)($item['num_comments'] ?? $item['comments'] ?? 0);
                         $posts[] = [
                             'id' => 'fb-' . ($item['id'] ?? md5($content)),
                             'sub_id' => 'fb-' . ($item['id'] ?? md5($content)),
@@ -1783,12 +1804,12 @@ public function aiAnalysisProxy(Request $request)
                             'comments' => $comments,
                             'num_comments' => $comments,
                             'engagement' => $likes + $shares + $comments,
-                            'view_cnt' => (int)($item['view_cnt'] ?? ($likes * 3 + $shares * 8)),
-                            'freq' => (int)($item['view_cnt'] ?? ($likes * 3 + $shares * 8)),
-                            'sentiment_str' => $item['sentiment_str'] ?? 'Positive',
-                            'sentiment_prec' => 0.85,
+                            'view_cnt' => (int)($item['view_cnt'] ?? 0),
+                            'freq' => (int)($item['view_cnt'] ?? 0),
+                            'sentiment_str' => $item['sentiment_str'] ?? 'Neutral',
+                            'sentiment_prec' => 0,
                             'emotion' => 'trust',
-                            'date_created' => substr($item['date_created'] ?? $item['date'] ?? now()->toDateTimeString(), 0, 19),
+                            'date_created' => substr($item['date_created'] ?? $item['date'] ?? '', 0, 19),
                             'url' => $this->resolveFacebookUrl($item['url'] ?? $item['link'] ?? null, $author, $item['author_id'] ?? null),
                             'avatar_url' => 'https://ui-avatars.com/api/?name=' . urlencode($author) . '&background=1877F2&color=fff',
                             'tcode' => 'fb-post',
@@ -1803,400 +1824,6 @@ public function aiAnalysisProxy(Request $request)
             }
         }
 
-        // 3. Fallback default curated rich Facebook posts (60 variasi mencakup 8 emosi Plutchik)
-        if (count($posts) < 30) {
-            $curated = [
-                // ── JOY (14 posts) ──
-                [
-                    'name' => 'Prabowo Subianto',
-                    'content' => 'Alhamdulillah, sangat bahagia dan senang melihat senyum anak-anak generasi penerus bangsa saat menikmati program Makan Bergizi Gratis perdana hari ini. Masa depan Indonesia gemilang dimulai dari asupan gizi yang terbaik.',
-                    'likes' => 48500, 'shares' => 7600, 'comments' => 6420, 'sentiment' => 'Positive', 'emotion' => 'joy', 'bg' => 'B22222',
-                ],
-                [
-                    'name' => 'Kompas.com',
-                    'content' => 'Kabar gembira bagi para petani dan nelayan, Presiden Prabowo resmi sahkan penghapusan utang macet UMKM. Terobosan luar biasa ini membawa kebahagiaan dan optimisme bagi jutaan keluarga di pelosok negeri.',
-                    'likes' => 24450, 'shares' => 4820, 'comments' => 3840, 'sentiment' => 'Positive', 'emotion' => 'joy', 'bg' => '005596',
-                ],
-                [
-                    'name' => 'Partai Gerindra',
-                    'content' => 'Senang sekali menyaksikan soliditas dan kekompakan luar biasa jajaran menteri Kabinet Merah Putih. Semangat pengabdian tulus untuk rakyat dan kemakmuran Indonesia Raya!',
-                    'likes' => 28300, 'shares' => 5900, 'comments' => 4650, 'sentiment' => 'Positive', 'emotion' => 'joy', 'bg' => '8B0000',
-                ],
-                [
-                    'name' => 'CNN Indonesia',
-                    'content' => 'Publik menyambut suka cita capaian swasembada beras nasional yang diproyeksikan terealisasi lebih cepat. Hasil panen raya di lumbung pangan Merauke terbukti sangat memuaskan.',
-                    'likes' => 21200, 'shares' => 5120, 'comments' => 4320, 'sentiment' => 'Positive', 'emotion' => 'joy', 'bg' => 'CC0000',
-                ],
-                [
-                    'name' => 'Kementerian Pertahanan RI',
-                    'content' => 'Prajurit TNI bahagia dan bangga atas peresmian fasilitas perumahan dinas baru serta modernisasi alutsista canggih demi menjaga kedaulatan tanah air.',
-                    'likes' => 22900, 'shares' => 4450, 'comments' => 2650, 'sentiment' => 'Positive', 'emotion' => 'joy', 'bg' => '1B5E20',
-                ],
-                [
-                    'name' => 'Tribunnews',
-                    'content' => 'Momen seru dan indah saat Presiden Prabowo menyapa hangat ribuan warga di Jawa Tengah. Suasana penuh tawa dan kehangatan tulus antara pemimpin dan rakyat.',
-                    'likes' => 19200, 'shares' => 3850, 'comments' => 3170, 'sentiment' => 'Positive', 'emotion' => 'joy', 'bg' => '0066CC',
-                ],
-                [
-                    'name' => 'Detikcom',
-                    'content' => 'Pelaku UMKM kuliner mengaku sangat senang dan omzet melonjak drastis berkat pesanan rutin program makan bergizi harian dari dapur pusat pemerintah.',
-                    'likes' => 16400, 'shares' => 3120, 'comments' => 2940, 'sentiment' => 'Positive', 'emotion' => 'joy', 'bg' => '003399',
-                ],
-                [
-                    'name' => 'Liputan6.com',
-                    'content' => 'Diplomasi ekonomi Indonesia mencetak hasil luar biasa: komitmen investasi energi hijau senilai ratusan triliun resmi diteken, disambut optimisme pasar yang sangat bergairah.',
-                    'likes' => 14850, 'shares' => 2840, 'comments' => 2180, 'sentiment' => 'Positive', 'emotion' => 'joy', 'bg' => 'FF6600',
-                ],
-                [
-                    'name' => 'Antara News',
-                    'content' => 'Warga Papua bersukacita menyambut rampungnya jembatan penghubung antardesa yang mempermudah akses anak sekolah dan distribusi hasil bumi petani lokal.',
-                    'likes' => 13320, 'shares' => 2490, 'comments' => 1840, 'sentiment' => 'Positive', 'emotion' => 'joy', 'bg' => '0288D1',
-                ],
-                [
-                    'name' => 'Jawa Pos',
-                    'content' => 'Suasana ceria dan bahagia anak-anak SD di Surabaya saat menikmati santapan bergizi bersama bapak Presiden. Program ini benar-benar disukai masyarakat luas.',
-                    'likes' => 15400, 'shares' => 2740, 'comments' => 2250, 'sentiment' => 'Positive', 'emotion' => 'joy', 'bg' => '1565C0',
-                ],
-                [
-                    'name' => 'Pikiran Rakyat',
-                    'content' => 'Gubernur Jawa Barat apresiasi kepedulian Presiden Prabowo terhadap kesejahteraan petani lokal. Kebijakan pupuk subsidi tepat sasaran dinilai mantap dan membahagiakan.',
-                    'likes' => 12300, 'shares' => 2220, 'comments' => 1690, 'sentiment' => 'Positive', 'emotion' => 'joy', 'bg' => '2E7D32',
-                ],
-                [
-                    'name' => 'Kemenpora RI',
-                    'content' => 'Bonus luar biasa dan apresiasi tinggi langsung diserahkan Presiden kepada atlet peraih medali emas kejuaraan dunia. Momen bahagia yang membakar semangat pemuda!',
-                    'likes' => 17800, 'shares' => 3150, 'comments' => 2410, 'sentiment' => 'Positive', 'emotion' => 'joy', 'bg' => 'E65100',
-                ],
-                [
-                    'name' => 'Suara Merdeka',
-                    'content' => 'Senyum bahagia terpancar dari wajah para lansia dan keluarga prasejahtera penerima bantuan sembako dan renovasi hunian layak di Purworejo.',
-                    'likes' => 11200, 'shares' => 1950, 'comments' => 1520, 'sentiment' => 'Positive', 'emotion' => 'joy', 'bg' => '4A148C',
-                ],
-                [
-                    'name' => 'Bisnis Indonesia',
-                    'content' => 'Kinerja ekspor manufaktur Indonesia melonjak signifikan di pasar non-tradisional, pelaku industri merasa senang dan mantap menatap prospek ekonomi nasional.',
-                    'likes' => 10100, 'shares' => 1820, 'comments' => 1340, 'sentiment' => 'Positive', 'emotion' => 'joy', 'bg' => '004D40',
-                ],
-
-                // ── TRUST (11 posts) ──
-                [
-                    'name' => 'Prabowo Subianto',
-                    'content' => 'Pemerintah memegang teguh amanah rakyat. Kedaulatan, keamanan, dan keadilan sosial adalah prioritas utama yang tidak akan pernah kami kompromikan demi masa depan bangsa.',
-                    'likes' => 45200, 'shares' => 6900, 'comments' => 5800, 'sentiment' => 'Positive', 'emotion' => 'trust', 'bg' => 'B22222',
-                ],
-                [
-                    'name' => 'Kementerian Sekretariat Negara',
-                    'content' => 'Sidang Kabinet Paripurna menegaskan prinsip tata kelola yang transparan, profesional, dan terpercaya guna memastikan setiap rupiah APBN bermanfaat bagi rakyat.',
-                    'likes' => 18400, 'shares' => 3280, 'comments' => 2100, 'sentiment' => 'Positive', 'emotion' => 'trust', 'bg' => '0D47A1',
-                ],
-                [
-                    'name' => 'Detikcom',
-                    'content' => 'Survei independen mencatat 84% responden percaya penuh pada komitmen kepemimpinan Presiden Prabowo dalam memberantas korupsi dan mafia peradilan.',
-                    'likes' => 17840, 'shares' => 3610, 'comments' => 3420, 'sentiment' => 'Positive', 'emotion' => 'trust', 'bg' => '003399',
-                ],
-                [
-                    'name' => 'Kompas.com',
-                    'content' => 'Tokoh lintas agama dan ulama menyatakan dukungan penuh serta yakin terhadap integritas Presiden Prabowo dalam merawat kerukunan dan persatuan nasional.',
-                    'likes' => 16500, 'shares' => 3120, 'comments' => 2850, 'sentiment' => 'Positive', 'emotion' => 'trust', 'bg' => '005596',
-                ],
-                [
-                    'name' => 'TNI Angkatan Darat',
-                    'content' => 'TNI selalu siap menjadi andalan terpercaya rakyat dalam menjaga stabilitas dan kedaulatan NKRI. Solidaritas dan loyalitas prajurit berdiri kokoh untuk negara.',
-                    'likes' => 21300, 'shares' => 4120, 'comments' => 2780, 'sentiment' => 'Positive', 'emotion' => 'trust', 'bg' => '1B5E20',
-                ],
-                [
-                    'name' => 'Kementerian Keuangan RI',
-                    'content' => 'Pengelolaan fiskal APBN tetap prudent, aman, dan akuntabel. Rasio utang terjaga di batas aman demi kesinambungan pembangunan jangka panjang.',
-                    'likes' => 12900, 'shares' => 2450, 'comments' => 1870, 'sentiment' => 'Positive', 'emotion' => 'trust', 'bg' => '01579B',
-                ],
-                [
-                    'name' => 'Republika',
-                    'content' => 'MUI mengapresiasi sikap tegas Presiden Prabowo yang konsisten membela hak bangsa Palestina di forum PBB. Langkah amanah ini patut didukung penuh.',
-                    'likes' => 15600, 'shares' => 3420, 'comments' => 2630, 'sentiment' => 'Positive', 'emotion' => 'trust', 'bg' => '00695C',
-                ],
-                [
-                    'name' => 'Sindonews',
-                    'content' => 'Pelaku pasar modal makin yakin terhadap stabilitas politik dan iklim investasi yang aman di era Kabinet Merah Putih.',
-                    'likes' => 11650, 'shares' => 2160, 'comments' => 1580, 'sentiment' => 'Positive', 'emotion' => 'trust', 'bg' => 'C2185B',
-                ],
-                [
-                    'name' => 'Badan Pangan Nasional (Bapanas)',
-                    'content' => 'Cadangan beras pemerintah di gudang Bulog dipastikan aman dan cukup untuk memenuhi konsumsi domestik hingga musim panen berikutnya.',
-                    'likes' => 13400, 'shares' => 2310, 'comments' => 1690, 'sentiment' => 'Positive', 'emotion' => 'trust', 'bg' => '33691E',
-                ],
-                [
-                    'name' => 'BeritaSatu',
-                    'content' => 'Sinergi aparat penegak hukum dan kementerian terkait membuktikan komitmen solid dalam menjaga rasa aman masyarakat dari ancaman kejahatan transnasional.',
-                    'likes' => 10200, 'shares' => 1870, 'comments' => 1410, 'sentiment' => 'Positive', 'emotion' => 'trust', 'bg' => '0277BD',
-                ],
-                [
-                    'name' => 'RRI Pro 3',
-                    'content' => 'Warga perbatasan Sebatik merasa aman dan terlindungi berkat hadirnya pos pelayanan kesehatan dan keamanan terpadu pemerintah pusat.',
-                    'likes' => 9450, 'shares' => 1620, 'comments' => 1180, 'sentiment' => 'Positive', 'emotion' => 'trust', 'bg' => '283593',
-                ],
-
-                // ── ANTICIPATION (8 posts) ──
-                [
-                    'name' => 'Mata Najwa',
-                    'content' => 'Publik sangat menantikan gebrakan 100 hari kerja Kabinet Merah Putih. Apa saja agenda prioritas yang akan segera diumumkan? Catat dan simak dialog eksklusifnya!',
-                    'likes' => 18750, 'shares' => 4150, 'comments' => 4680, 'sentiment' => 'Neutral', 'emotion' => 'anticipation', 'bg' => '111111',
-                ],
-                [
-                    'name' => 'CNN Indonesia',
-                    'content' => 'Masyarakat antusias menunggu pengumuman skema subsidi BBM tepat sasaran yang dijadwalkan segera berlaku awal bulan depan.',
-                    'likes' => 15400, 'shares' => 3890, 'comments' => 4210, 'sentiment' => 'Neutral', 'emotion' => 'anticipation', 'bg' => 'CC0000',
-                ],
-                [
-                    'name' => 'Detik Finance',
-                    'content' => 'Penasaran dengan insentif pajak bagi pekerja kelas menengah? Kemenkeu sebut aturan turunan akan segera rampung dan dirilis pekan ini.',
-                    'likes' => 14200, 'shares' => 3450, 'comments' => 3890, 'sentiment' => 'Neutral', 'emotion' => 'anticipation', 'bg' => '003399',
-                ],
-                [
-                    'name' => 'Kumparan',
-                    'content' => 'Ratusan ribu pelamar kerja menantikan pembukaan rekrutmen serentak proyek strategis nasional hilirisasi nikel dan baterai kendaraan listrik.',
-                    'likes' => 13890, 'shares' => 3670, 'comments' => 4150, 'sentiment' => 'Neutral', 'emotion' => 'anticipation', 'bg' => '009688',
-                ],
-                [
-                    'name' => 'Tirto.id',
-                    'content' => 'Antisipasi lonjakan mobilitas masyarakat akhir tahun, Kemenhub siapkan rekayasa lalu lintas dan diskon tarif kereta api antarkota.',
-                    'likes' => 11210, 'shares' => 2450, 'comments' => 2820, 'sentiment' => 'Neutral', 'emotion' => 'anticipation', 'bg' => '3F51B5',
-                ],
-                [
-                    'name' => 'Liputan6.com',
-                    'content' => 'Catat tanggalnya! Pameran inovasi alutsista buatan industri pertahanan dalam negeri karya putra-putri bangsa akan segera digelar untuk umum.',
-                    'likes' => 12850, 'shares' => 2640, 'comments' => 2380, 'sentiment' => 'Positive', 'emotion' => 'anticipation', 'bg' => 'FF6600',
-                ],
-                [
-                    'name' => 'CNBC Indonesia',
-                    'content' => 'Pelaku usaha global menanti hasil putusan perundingan dagang bilateral Indonesia di sela KTT APEC mendatang.',
-                    'likes' => 9800, 'shares' => 2120, 'comments' => 1740, 'sentiment' => 'Neutral', 'emotion' => 'anticipation', 'bg' => '002060',
-                ],
-                [
-                    'name' => 'Tempo.co',
-                    'content' => 'DPR RI segera mengagendakan rapat paripurna pengesahan regulasi prioritas, publik menantikan komitmen percepatan pembahasan.',
-                    'likes' => 10400, 'shares' => 2890, 'comments' => 3410, 'sentiment' => 'Neutral', 'emotion' => 'anticipation', 'bg' => 'D32F2F',
-                ],
-
-                // ── SURPRISE (7 posts) ──
-                [
-                    'name' => 'Tribunnews',
-                    'content' => 'Warganet kaget dan tidak menyangka! Presiden Prabowo tiba-tiba mampir santap siang di warung tenda pinggir jalan tanpa pengawalan mencolok.',
-                    'likes' => 23500, 'shares' => 5200, 'comments' => 4100, 'sentiment' => 'Positive', 'emotion' => 'surprise', 'bg' => '0066CC',
-                ],
-                [
-                    'name' => 'Kompas.com',
-                    'content' => 'Gebrakan tak terduga: Pemerintah langsung mengeksekusi pemutihan kredit macet ratusan ribu nelayan dan petani dalam hitungan pekan pertama.',
-                    'likes' => 20100, 'shares' => 4320, 'comments' => 3650, 'sentiment' => 'Positive', 'emotion' => 'surprise', 'bg' => '005596',
-                ],
-                [
-                    'name' => 'Tempo.co',
-                    'content' => 'Banyak pengamat terkejut dengan cepatnya pemangkasan anggaran seremonial birokrasi yang berhasil menghemat triliunan rupiah kas negara.',
-                    'likes' => 16400, 'shares' => 3890, 'comments' => 3910, 'sentiment' => 'Neutral', 'emotion' => 'surprise', 'bg' => 'D32F2F',
-                ],
-                [
-                    'name' => 'Narasi Newsroom',
-                    'content' => 'Ternyata diplomasi internasional berlangsung sangat cair, sambutan hangat para pemimpin negara adidaya terhadap Indonesia di luar perkiraan.',
-                    'likes' => 14920, 'shares' => 3230, 'comments' => 3150, 'sentiment' => 'Positive', 'emotion' => 'surprise', 'bg' => 'FF4500',
-                ],
-                [
-                    'name' => 'Detikcom',
-                    'content' => 'Wow! Progres pembukaan lahan pangan food estate di Papua ternyata melaju jauh melampaui estimasi jadwal konsultan.',
-                    'likes' => 15200, 'shares' => 2940, 'comments' => 2680, 'sentiment' => 'Positive', 'emotion' => 'surprise', 'bg' => '003399',
-                ],
-                [
-                    'name' => 'Jawa Pos',
-                    'content' => 'Warga kaget saat rombongan Presiden mendadak berhenti untuk menolong pengendara motor yang mogok di jalur mudik.',
-                    'likes' => 17400, 'shares' => 3640, 'comments' => 2950, 'sentiment' => 'Positive', 'emotion' => 'surprise', 'bg' => '1565C0',
-                ],
-                [
-                    'name' => 'Suara.com',
-                    'content' => 'Tak disangka, harga sejumlah komoditas pangan cabai dan bawang merah justru stabil dan turun lebih cepat berkat kelancaran pasokan antarprovinsi.',
-                    'likes' => 11950, 'shares' => 2480, 'comments' => 2270, 'sentiment' => 'Positive', 'emotion' => 'surprise', 'bg' => 'FF5722',
-                ],
-
-                // ── SADNESS (8 posts) ──
-                [
-                    'name' => 'Liputan6.com',
-                    'content' => 'Duka mendalam korban bencana banjir bandang di Sumatera Barat. Presiden Prabowo menyampaikan belasungkawa dan perintahkan bantuan darurat tiba hari ini.',
-                    'likes' => 15850, 'shares' => 3240, 'comments' => 3780, 'sentiment' => 'Negative', 'emotion' => 'sadness', 'bg' => 'FF6600',
-                ],
-                [
-                    'name' => 'Detikcom',
-                    'content' => 'Hati sedih dan berduka atas gugurnya prajurit terbaik TNI saat bertugas menjaga patok batas wilayah NKRI di pelosok perbatasan.',
-                    'likes' => 18400, 'shares' => 4110, 'comments' => 4920, 'sentiment' => 'Negative', 'emotion' => 'sadness', 'bg' => '003399',
-                ],
-                [
-                    'name' => 'Kompas.com',
-                    'content' => 'Rasa sedih dan tangis haru warga prasejahtera saat menerima bantuan hunian layak dan santunan pendidikan bagi anak-anak mereka.',
-                    'likes' => 14200, 'shares' => 2820, 'comments' => 2940, 'sentiment' => 'Neutral', 'emotion' => 'sadness', 'bg' => '005596',
-                ],
-                [
-                    'name' => 'Tribun Jabar',
-                    'content' => 'Petani sayuran di Lembang berduka dan kecewa akibat serangan hama mendadak sebelum panen raya. Dinas Pertanian berjanji segera salurkan kompensasi bibit.',
-                    'likes' => 11200, 'shares' => 2350, 'comments' => 2870, 'sentiment' => 'Negative', 'emotion' => 'sadness', 'bg' => '0066CC',
-                ],
-                [
-                    'name' => 'Pikiran Rakyat',
-                    'content' => 'Prihatin dan sedih melihat gelombang PHK di sektor manufaktur tekstil akibat persaingan barang impor ilegal. Menaker diminta bergerak cepat.',
-                    'likes' => 12300, 'shares' => 2920, 'comments' => 3590, 'sentiment' => 'Negative', 'emotion' => 'sadness', 'bg' => '2E7D32',
-                ],
-                [
-                    'name' => 'Antara News',
-                    'content' => 'Suasana duka menyelimuti keluarga nelayan tradisional yang kapalnya karam diterjang ombak tinggi di perairan Maluku Tenggara.',
-                    'likes' => 10320, 'shares' => 2190, 'comments' => 2440, 'sentiment' => 'Negative', 'emotion' => 'sadness', 'bg' => '0288D1',
-                ],
-                [
-                    'name' => 'Merdeka.com',
-                    'content' => 'Momen mengharukan saat Presiden Prabowo memeluk anak yatim piatu di panti asuhan, menitipkan pesan agar jangan pernah berputus asa.',
-                    'likes' => 16500, 'shares' => 3120, 'comments' => 3450, 'sentiment' => 'Neutral', 'emotion' => 'sadness', 'bg' => 'D81B60',
-                ],
-                [
-                    'name' => 'Suara.com',
-                    'content' => 'Kisah sedih lansia sebatang kara yang rumah biliknya roboh akibat hujan angin, kini mendapat penanganan darurat dari relawan sosial.',
-                    'likes' => 9950, 'shares' => 2180, 'comments' => 2370, 'sentiment' => 'Negative', 'emotion' => 'sadness', 'bg' => 'FF5722',
-                ],
-
-                // ── ANGER (4 posts) ──
-                [
-                    'name' => 'CNN Indonesia',
-                    'content' => 'Presiden Prabowo marah besar dan perintahkan aparat sikat habis oknum mafia pupuk bersubsidi dan tengkulak jahat yang memeras keringat petani!',
-                    'likes' => 22400, 'shares' => 5890, 'comments' => 5920, 'sentiment' => 'Negative', 'emotion' => 'anger', 'bg' => 'CC0000',
-                ],
-                [
-                    'name' => 'Detikcom',
-                    'content' => 'Warganet geram dan murka atas aksi premanisme pungli terhadap armada truk logistik pangan di jalur Pantura. Polisi bertindak cepat tangkap pelaku.',
-                    'likes' => 18900, 'shares' => 4610, 'comments' => 4920, 'sentiment' => 'Negative', 'emotion' => 'anger', 'bg' => '003399',
-                ],
-                [
-                    'name' => 'Kompas.com',
-                    'content' => 'Masyarakat kesal dengan oknum pejabat dinas yang lamban merespons aduan kerusakan jembatan penghubung desa.',
-                    'likes' => 14300, 'shares' => 3420, 'comments' => 3850, 'sentiment' => 'Negative', 'emotion' => 'anger', 'bg' => '005596',
-                ],
-                [
-                    'name' => 'Tempo.co',
-                    'content' => 'Warga geram menuntut penutupan izin operasi pabrik pencemar udara yang membuang limbah berbahaya secara sembunyi-sembunyi.',
-                    'likes' => 13400, 'shares' => 3290, 'comments' => 3610, 'sentiment' => 'Negative', 'emotion' => 'anger', 'bg' => 'D32F2F',
-                ],
-
-                // ── DISGUST (4 posts) ──
-                [
-                    'name' => 'Narasi Newsroom',
-                    'content' => 'Publik muak dan jijik dengan perbuatan oknum birokrat yang terjaring operasi tangkap tangan saat memotong dana bantuan pendidikan sekolah!',
-                    'likes' => 19920, 'shares' => 4830, 'comments' => 5450, 'sentiment' => 'Negative', 'emotion' => 'disgust', 'bg' => 'FF4500',
-                ],
-                [
-                    'name' => 'Detikcom',
-                    'content' => 'Masyarakat muak terhadap peredaran konten hoaks provokatif dan video deepfake yang sengaja disebar untuk memecah belah persatuan.',
-                    'likes' => 16840, 'shares' => 3910, 'comments' => 4320, 'sentiment' => 'Negative', 'emotion' => 'disgust', 'bg' => '003399',
-                ],
-                [
-                    'name' => 'Kumparan',
-                    'content' => 'Warganet mengecam keras dan tidak suka terhadap aksi pamer kemewahan oknum pejabat daerah di tengah keprihatinan ekonomi masyarakat.',
-                    'likes' => 15890, 'shares' => 3770, 'comments' => 4450, 'sentiment' => 'Negative', 'emotion' => 'disgust', 'bg' => '009688',
-                ],
-                [
-                    'name' => 'Tribunnews',
-                    'content' => 'Masyarakat benci dan muak terhadap maraknya promosi situs judi online dan pinjaman ilegal yang menjerat kalangan anak muda.',
-                    'likes' => 14200, 'shares' => 3350, 'comments' => 3670, 'sentiment' => 'Negative', 'emotion' => 'disgust', 'bg' => '0066CC',
-                ],
-
-                // ── FEAR (4 posts) ──
-                [
-                    'name' => 'CNBC Indonesia',
-                    'content' => 'Konflik perang global picu ketakutan krisis energi. Presiden Prabowo tegaskan pemerintah siap antisipasi bahaya lonjakan harga minyak dunia.',
-                    'likes' => 16100, 'shares' => 3720, 'comments' => 3440, 'sentiment' => 'Negative', 'emotion' => 'fear', 'bg' => '002060',
-                ],
-                [
-                    'name' => 'Bisnis Indonesia',
-                    'content' => 'Dunia usaha waspada terhadap bahaya gejolak nilai tukar dan ancaman inflasi impor, pemerintah siapkan skenario mitigasi risiko terukur.',
-                    'likes' => 13400, 'shares' => 2920, 'comments' => 2650, 'sentiment' => 'Negative', 'emotion' => 'fear', 'bg' => '004D40',
-                ],
-                [
-                    'name' => 'Detikcom',
-                    'content' => 'BMKG peringatkan ancaman cuaca ekstrem dan potensi bencana tanah longsor di kawasan perbukitan, warga diimbau waspada.',
-                    'likes' => 14840, 'shares' => 3410, 'comments' => 3120, 'sentiment' => 'Negative', 'emotion' => 'fear', 'bg' => '003399',
-                ],
-                [
-                    'name' => 'Kompas.com',
-                    'content' => 'Kekhawatiran ancaman defisit pangan global diredam pemerintah dengan memperkuat cadangan beras nasional dan lumbung pangan daerah.',
-                    'likes' => 15500, 'shares' => 3120, 'comments' => 2840, 'sentiment' => 'Negative', 'emotion' => 'fear', 'bg' => '005596',
-                ],
-            ];
-
-            $fbHandleMap = [
-                'Prabowo Subianto' => 'prabowosubianto',
-                'Partai Gerindra' => 'Gerindra',
-                'Kompas.com' => 'Kompascom',
-                'Kompas TV' => 'KompasTV',
-                'Detikcom' => 'detikcom',
-                'CNN Indonesia' => 'CNNIndonesia',
-                'Narasi Newsroom' => 'narasi',
-                'Mata Najwa' => 'MataNajwa',
-                'Kementerian Pertahanan RI' => 'KemhanRI',
-                'Sekretariat Kabinet RI' => 'setkabgoid',
-                'Sekretariat Presiden' => 'presidenri',
-                'Tribunnews' => 'tribunnews',
-                'Tempo.co' => 'tempodotco',
-                'Kumparan' => 'kumparan',
-                'Tirto.id' => 'TirtoID',
-                'Antara News' => 'antaranews',
-                'CNBC Indonesia' => 'CNBCIndonesia',
-                'Bisnis Indonesia' => 'bisniscom',
-                'Tribun Jabar' => 'tribunjabar',
-                'Pikiran Rakyat' => 'pikiranrakyat',
-                'Merdeka.com' => 'merdekadotcom',
-                'Suara.com' => 'suaradotcom',
-            ];
-
-            $templates = [];
-            foreach ($curated as $c) {
-                $fbSlug = $fbHandleMap[$c['name']] ?? preg_replace('/[^a-zA-Z0-9]/', '', $c['name']);
-                $fbUrl  = 'https://www.facebook.com/' . $fbSlug;
-                $avatar = 'https://ui-avatars.com/api/?name=' . urlencode($c['name']) . '&background=' . ($c['bg'] ?? '1877F2') . '&color=fff';
-                $templates[] = [
-                    'name' => $c['name'],
-                    'author_name' => $c['name'],
-                    'content' => $c['content'],
-                    'likes' => $c['likes'],
-                    'num_likes' => $c['likes'],
-                    'shares' => $c['shares'],
-                    'num_shares' => $c['shares'],
-                    'comments' => $c['comments'],
-                    'num_comments' => $c['comments'],
-                    'engagement' => $c['likes'] + $c['shares'] + $c['comments'],
-                    'views' => ($c['likes'] * 3) + ($c['shares'] * 7),
-                    'view_cnt' => ($c['likes'] * 3) + ($c['shares'] * 7),
-                    'sentiment_str' => $c['sentiment'],
-                    'sentiment_prec' => 0.85,
-                    'emotion' => $c['emotion'],
-                    'url' => $fbUrl,
-                    'avatar_url' => $avatar,
-                    'tcode' => 'fb-post',
-                    'author' => [
-                        'name' => $c['name'],
-                        'scr_name' => $c['name'],
-                        'image' => $avatar,
-                    ],
-                ];
-            }
-
-            $posts = OfflineDateFallbackService::adaptPostsForDateRange(
-                $templates,
-                'facebook',
-                (int) $projectId,
-                $startDate,
-                $endDate,
-                $limit,
-                $sub,
-                function (array $item, int $i) {
-                    $uid = 'fb-mock-' . ($i + 1);
-                    $item['id'] = $uid;
-                    $item['sub_id'] = $uid;
-                    return $item;
-                }
-            );
-        }
-
         // Sorting sesuai $sub
         if ($sub === 'fbshare' || $sub === 'share' || $sub === 'postbyshare') {
             usort($posts, fn($a, $b) => ($b['shares'] ?? 0) - ($a['shares'] ?? 0));
@@ -2206,9 +1833,7 @@ public function aiAnalysisProxy(Request $request)
             usort($posts, fn($a, $b) => ($b['likes'] ?? 0) - ($a['likes'] ?? 0));
         }
 
-        $result = array_slice($posts, 0, $limit);
-
-        return $result;
+        return array_slice($posts, 0, $limit);
     }
 
     public function mostEngagementData(Request $request)

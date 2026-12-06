@@ -54,23 +54,17 @@ class TrendingTopicController extends Controller
                 Log::warning('twitterTrendingTopics live API failed: ' . $e->getMessage());
             }
 
-            // Jika API kosong/gagal, ambil dari snapshot database
+            // Jika API kosong/gagal, ambil dari snapshot database sesuai rentang tanggal
             if (empty($result) || !is_array($result) || (isset($result[0]) && empty($result[0]))) {
-                $snapModel = ProjectApiSnapshot::where('endpoint_key', "trending_topics_{$location}")
-                    ->orWhere('endpoint_key', 'like', 'trending_topics%')
-                    ->latest()
-                    ->first();
+                $snapData = ProjectApiSnapshot::findSnapshotForQuery(16978, 'all', "trending_topics_{$location}", $startDate, $endDate)
+                         ?? ProjectApiSnapshot::findSnapshotForQuery(0, 'twitter', "trending_topics_{$location}", $startDate, $endDate);
 
-                if ($snapModel) {
-                    $snapData = json_decode($snapModel->payload, true);
-                    if (is_array($snapData) && !empty($snapData)) {
-                        // Cek apakah snapData sudah dalam format per-period atau flat array
-                        $firstVal = reset($snapData);
-                        if (is_array($firstVal) && isset($firstVal['data'])) {
-                            $result = $snapData;
-                        } else {
-                            $result = $this->formatFlatTopicsToPeriods($snapData, $startDate, $endDate);
-                        }
+                if (is_array($snapData) && !empty($snapData)) {
+                    $firstVal = reset($snapData);
+                    if (is_array($firstVal) && isset($firstVal['data'])) {
+                        $result = $snapData;
+                    } else {
+                        $result = $this->formatFlatTopicsToPeriods($snapData, $startDate, $endDate);
                     }
                 }
             }
@@ -112,14 +106,14 @@ class TrendingTopicController extends Controller
             if (is_string($item)) {
                 $name = $item;
                 $url  = 'https://twitter.com/search?q=' . urlencode($name);
-                $appearances = rand(1, 10);
-                $volume = $appearances * rand(1200, 4800);
+                $appearances = 1;
+                $volume = 0;
             } elseif (is_array($item)) {
                 $name = $item['name'] ?? $item['title'] ?? $item['topic'] ?? ('#Topic' . $idxCounter);
                 $url  = $item['reference'] ?? ($item['urls'][0] ?? ('https://twitter.com/search?q=' . urlencode($name)));
-                $appearances = (int) ($item['appearances'] ?? rand(1, 10));
+                $appearances = (int) ($item['appearances'] ?? 1);
                 $rawVol = $item['volume'] ?? ($item['count'] ?? 0);
-                $volume = ($rawVol > 0) ? (int)$rawVol : ($appearances * rand(1200, 4800));
+                $volume = (int) $rawVol;
             } else {
                 continue;
             }

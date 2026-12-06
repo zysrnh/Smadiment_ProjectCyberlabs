@@ -7,6 +7,7 @@ use App\Models\ProjectDailySentiment;
 use App\Models\ProjectApiSnapshot;
 use App\Services\MediaKernelsClient;
 use App\Services\ApiDataVaultService;
+use App\Services\MK\OfflineDateFallbackService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
@@ -354,28 +355,39 @@ class CompareProjectController extends Controller
      */
     private function buildFallbackCompareData(array $projectIds, string $startDate, string $endDate): array
     {
-        // 1. Get base Prabowo stats (PID 16978) from MySQL
+        // 1. Get base Prabowo stats (PID 16978) from DB
         $stats = ProjectDailySentiment::where('project_id', 16978)
             ->whereBetween('date', [$startDate, $endDate])
             ->selectRaw('SUM(positive) as pos, SUM(neutral) as neu, SUM(negative) as neg, SUM(total) as tot')
             ->first();
 
-        $baseTot = (int) ($stats->tot ?? 155347);
-        $basePos = (int) ($stats->pos ?? 91283);
-        $baseNeu = (int) ($stats->neu ?? 19407);
-        $baseNeg = (int) ($stats->neg ?? 44657);
+        $baseTot = (int) ($stats->tot ?? 0);
+        $basePos = (int) ($stats->pos ?? 0);
+        $baseNeu = (int) ($stats->neu ?? 0);
+        $baseNeg = (int) ($stats->neg ?? 0);
 
-        // Project scaling profiles (hanya PID 16978 yang memiliki data riil di DB lokal)
-        $mediaRatios = [
-            'doc'       => 0.20,
-            'twit'      => 0.32,
-            'tiktok'    => 0.21,
-            'ig'        => 0.13,
-            'instagram' => 0.13,
-            'yt'        => 0.09,
-            'youtube'   => 0.09,
-            'fb'        => 0.05,
+        $realPlatforms = OfflineDateFallbackService::getPlatformVolumes(16978, $startDate, $endDate);
+        if ($baseTot === 0 && !empty($realPlatforms)) {
+            $baseTot = (int) ($realPlatforms['doc'] ?? 0)
+                     + (int) ($realPlatforms['twit'] ?? 0)
+                     + (int) ($realPlatforms['fb'] ?? 0)
+                     + (int) ($realPlatforms['ig'] ?? 0)
+                     + (int) ($realPlatforms['yt'] ?? 0)
+                     + (int) ($realPlatforms['tiktok'] ?? 0);
+        }
+
+        $byMediaReal = [
+            'doc'       => (int) ($realPlatforms['doc'] ?? 0),
+            'twit'      => (int) ($realPlatforms['twit'] ?? 0),
+            'tiktok'    => (int) ($realPlatforms['tiktok'] ?? 0),
+            'ig'        => (int) ($realPlatforms['ig'] ?? 0),
+            'instagram' => (int) ($realPlatforms['ig'] ?? 0),
+            'yt'        => (int) ($realPlatforms['yt'] ?? 0),
+            'youtube'   => (int) ($realPlatforms['yt'] ?? 0),
+            'fb'        => (int) ($realPlatforms['fb'] ?? 0),
         ];
+
+        $byMediaZero = array_fill_keys(array_keys($byMediaReal), 0);
 
         $volumeTotal = [];
         $sentimentTotal = [];
@@ -385,13 +397,7 @@ class CompareProjectController extends Controller
             $sPid = (string) $pid;
             $intPid = (int) $pid;
 
-            // Jika bukan project 16978 (Prabowo) dan tidak ada di DB, isi 0 secara riil
-            if ($intPid !== 16978) {
-                $byMediaZero = [];
-                foreach ($mediaRatios as $mk => $ratio) {
-                    $byMediaZero[$mk] = 0;
-                }
-
+            if ($intPid !== 16978 || $baseTot === 0) {
                 $volumeTotal[$sPid] = [
                     'volume_total' => [
                         'all'     => ['total' => 0],
@@ -416,37 +422,33 @@ class CompareProjectController extends Controller
                 continue;
             }
 
-            $totVol = $baseTot;
-            $byMediaVol = [];
-            foreach ($mediaRatios as $mk => $ratio) {
-                $byMediaVol[$mk] = (int) round($totVol * $ratio);
-            }
-
             $volumeTotal[$sPid] = [
                 'volume_total' => [
-                    'all'     => ['total' => $totVol],
-                    'bymedia' => $byMediaVol,
+                    'all'     => ['total' => $baseTot],
+                    'bymedia' => $byMediaReal,
                 ],
             ];
-
-            $pos = $basePos;
-            $neu = $baseNeu;
-            $neg = $baseNeg;
 
             $sentimentTotal[$sPid] = [
                 'sentiment_total' => [
-                    'pos' => $pos,
-                    'net' => $neu,
-                    'neg' => $neg,
+                    'pos' => $basePos,
+                    'net' => $baseNeu,
+                    'neg' => $baseNeg,
                 ],
             ];
 
-            // Authors (~8% of total volume)
-            $totAuthors = (int) round($totVol * 0.082);
-            $byMediaAuthors = [];
-            foreach ($mediaRatios as $mk => $ratio) {
-                $byMediaAuthors[$mk] = (int) round($totAuthors * $ratio);
-            }
+            $authorsSnap = ProjectApiSnapshot::findSnapshotForQuery($intPid, 'all', 'total_authors', $startDate, $endDate);
+            $totAuthors  = (int) ($authorsSnap['all'] ?? 0);
+            $byMediaAuthors = [
+                'doc'       => (int) ($authorsSnap['bymedia']['doc'] ?? 0),
+                'twit'      => (int) ($authorsSnap['bymedia']['twit'] ?? 0),
+                'tiktok'    => (int) ($authorsSnap['bymedia']['tiktok'] ?? 0),
+                'ig'        => (int) ($authorsSnap['bymedia']['ig'] ?? $authorsSnap['bymedia']['instagram'] ?? 0),
+                'instagram' => (int) ($authorsSnap['bymedia']['instagram'] ?? $authorsSnap['bymedia']['ig'] ?? 0),
+                'yt'        => (int) ($authorsSnap['bymedia']['yt'] ?? $authorsSnap['bymedia']['youtube'] ?? 0),
+                'youtube'   => (int) ($authorsSnap['bymedia']['youtube'] ?? $authorsSnap['bymedia']['yt'] ?? 0),
+                'fb'        => (int) ($authorsSnap['bymedia']['fb'] ?? 0),
+            ];
 
             $authorsTotal[$sPid] = [
                 'authors_total' => [

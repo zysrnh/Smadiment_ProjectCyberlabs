@@ -1927,6 +1927,17 @@
                     entries.forEach(function(e){ if(e.isIntersecting){ var card=e.target,sec=card.dataset.lazy; if(!self.loaded.has(sec)){self.loaded.add(sec);self.load(sec);obs.unobserve(card);} } });
                 },{rootMargin:'200px',threshold:.05});
                 document.querySelectorAll('[data-lazy]').forEach(function(c){obs.observe(c);});
+                // Ensure below-the-fold sections (Mention Trend, Buzzer Map) also finish loading even before scroll
+                setTimeout(function(){
+                    document.querySelectorAll('[data-lazy]').forEach(function(c){
+                        var sec=c.dataset.lazy;
+                        if(sec && !self.loaded.has(sec)){
+                            self.loaded.add(sec);
+                            self.load(sec);
+                            try{ obs.unobserve(c); }catch(e){}
+                        }
+                    });
+                }, 600);
             } else {
                 // Safari fallback: load all
                 document.querySelectorAll('[data-lazy]').forEach(function(c){ self.load(c.dataset.lazy); });
@@ -2297,11 +2308,14 @@
         loadMap: function(){
             var self = this;
             fetch('/mk/api/geo-users?project_id='+DOCfg.pid+'&start_date='+DOCfg.sd+'&end_date='+DOCfg.ed).then(function(r){return r.json();}).then(function(d){
-                $('mapSkel').style.display='none';
+                if($('mapSkel')) $('mapSkel').style.display='none';
                 var rows=d.data||[], primary=getPrimary();
                 var mapResult=self.renderMap('buzzMap',rows,primary);
                 self.buildLocationPanel('buzzMapList',rows,mapResult);
-            }).catch(function(e){ console.error('[loadMap]',e); });
+            }).catch(function(e){
+                console.error('[loadMap]',e);
+                if($('mapSkel')) $('mapSkel').style.display='none';
+            });
         },
         renderMap: function(elId,rows,primary){
             var map=L.map(elId,{center:[-2.5,118],zoom:5,minZoom:4,maxBounds:[[-15,90],[15,145]],maxBoundsViscosity:1.0,scrollWheelZoom:false});

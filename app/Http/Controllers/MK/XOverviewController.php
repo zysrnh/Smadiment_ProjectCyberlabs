@@ -70,31 +70,27 @@
          */
         private function getFallbackXPosts(int $projectId, string $startDate, string $endDate, int $limit = 100): array
         {
+            $volCheck = OfflineDateFallbackService::getVolumeAndChart($projectId, 'twitter', $startDate, $endDate);
+            if (($volCheck['total'] ?? 0) === 0 && empty($volCheck['chart'])) {
+                return [];
+            }
+
             try {
                 $start = Carbon::parse($startDate);
-                $end   = Carbon::parse($endDate);
             } catch (\Throwable $e) {
                 $start = now()->subDays(6);
-                $end   = now();
             }
-            $diffDays = max(1, $start->diffInDays($end));
 
-            // Prioritize real X (Twitter) tweets from DB news_mentions snapshot
+            // Prioritize real X (Twitter) tweets from date-scoped DB snapshots
             $snapPayload = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_1200', $startDate, $endDate)
-                        ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_500', $startDate, $endDate);
-            if (empty($snapPayload)) {
-                $snapRow = ProjectApiSnapshot::where('project_id', $projectId)
-                    ->where('endpoint_key', 'like', 'news_mentions_%')
-                    ->orderByDesc('id')
-                    ->first();
-                if ($snapRow && !empty($snapRow->payload)) {
-                    $snapPayload = is_array($snapRow->payload) ? $snapRow->payload : json_decode((string) $snapRow->payload, true);
-                }
-            }
+                        ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_500', $startDate, $endDate)
+                        ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions', $startDate, $endDate);
             $rawSnapItems = is_array($snapPayload) ? ($snapPayload['data'] ?? $snapPayload) : [];
+
+            $realPosts = [];
+            $seenKeys  = [];
+
             if (is_array($rawSnapItems) && !empty($rawSnapItems)) {
-                $realPosts = [];
-                $seenKeys  = [];
                 foreach ($rawSnapItems as $item) {
                     if (!is_array($item)) continue;
                     $docid = (string) ($item['docid'] ?? '');
@@ -102,6 +98,12 @@
 
                     $twId = substr($docid, 3);
                     if (!preg_match('/^\d{15,20}$/', $twId)) continue;
+
+                    $rawDt = (string) ($item['date_created'] ?? '');
+                    $curDate = substr($rawDt, 0, 10);
+                    if ($curDate && preg_match('/^\d{4}-\d{2}-\d{2}$/', $curDate) && ($curDate < $startDate || $curDate > $endDate)) {
+                        continue;
+                    }
 
                     $cj = is_string($item['contentJson'] ?? null)
                         ? (json_decode($item['contentJson'], true) ?: [])
@@ -123,10 +125,6 @@
                     $favCnt = (int) ($item['likes'] ?? $item['num_likes'] ?? $item['favourites'] ?? $cj['fav_cnt'] ?? 0);
                     $repCnt = (int) ($item['replies'] ?? $item['num_comments'] ?? $cj['reply_cnt'] ?? 0);
                     $flwCnt = (int) ($item['followers'] ?? $au['flw_cnt'] ?? 0);
-                    $eng    = $vCnt + ($rtCnt * 10) + ($favCnt * 2) + ($repCnt * 5);
-                    if ($eng === 0) {
-                        $eng = $flwCnt;
-                    }
 
                     $displayName = trim((string) ($au['name'] ?? $item['author_name'] ?? $scr)) ?: $scr;
                     $avUrl = trim((string) ($item['author_image_url_s'] ?? $item['avatar_url'] ?? ''));
@@ -148,19 +146,10 @@
                     $sentStr = (str_contains($rawSent, 'pos') || $rawSent === '1') ? 'Positive'
                              : ((str_contains($rawSent, 'neg') || $rawSent === '-1' || $rawSent === '2') ? 'Negative' : 'Neutral');
 
-                    $rawDt = (string) ($item['date_created'] ?? '');
-                    $curDate = substr($rawDt, 0, 10);
-                    if (!$rawDt || $curDate < $startDate || $curDate > $endDate) {
-                        $idx = count($realPosts);
-                        $dayOffset = $idx % $diffDays;
-                        $postDate = $start->copy()->addDays($dayOffset)->setTime(8 + ($idx % 14), ($idx * 17) % 60, ($idx * 23) % 60);
-                        $dtIso = $postDate->format('Y-m-d\TH:i:s\Z');
-                    } else {
-                        try {
-                            $dtIso = Carbon::parse($rawDt)->format('Y-m-d\TH:i:s\Z');
-                        } catch (\Throwable $e) {
-                            $dtIso = $start->format('Y-m-d\TH:i:s\Z');
-                        }
+                    try {
+                        $dtIso = $rawDt ? Carbon::parse($rawDt)->format('Y-m-d\TH:i:s\Z') : $start->format('Y-m-d\TH:i:s\Z');
+                    } catch (\Throwable $e) {
+                        $dtIso = $start->format('Y-m-d\TH:i:s\Z');
                     }
 
                     $realPosts[] = [
@@ -171,9 +160,9 @@
                         'content'          => $content,
                         'date_created'     => $dtIso,
                         'sentiment_str'    => $sentStr,
-                        'view_cnt'         => max($vCnt, 100 + ($flwCnt > 0 ? min(50000, $flwCnt) : 0)),
-                        'views'            => max($vCnt, 100 + ($flwCnt > 0 ? min(50000, $flwCnt) : 0)),
-                        'freq'             => $rtCnt > 0 ? $rtCnt : max(1, (int) round($eng / 200)),
+                        'view_cnt'         => $vCnt,
+                        'views'            => $vCnt,
+                        'freq'             => $rtCnt > 0 ? $rtCnt : ($vCnt + $favCnt),
                         'rt'               => $rtCnt,
                         'retweets'         => $rtCnt,
                         'rt_count'         => $rtCnt,
@@ -194,216 +183,34 @@
                             'avatar'   => $avUrl,
                             'flw_cnt'  => $flwCnt,
                         ],
-                        '_score'           => ($vCnt + ($rtCnt * 10) + ($favCnt * 2) + ($repCnt * 5)) > 0
-                                              ? (10000000 + $vCnt + ($rtCnt * 10) + ($favCnt * 2) + ($repCnt * 5))
-                                              : $flwCnt,
+                        '_score'           => $vCnt + ($rtCnt * 10) + ($favCnt * 2) + ($repCnt * 5),
                     ];
                 }
-                if (!empty($realPosts)) {
-                    usort($realPosts, fn($a, $b) => ($b['_score'] ?? 0) <=> ($a['_score'] ?? 0));
-                    $realPosts = array_slice($realPosts, 0, min(max(10, $limit), 100));
-                    foreach ($realPosts as &$rp) unset($rp['_score']);
-                    return $realPosts;
+            }
+
+            if (empty($realPosts)) {
+                $rtSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'twit', 'most_retweets', $startDate, $endDate)
+                       ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'twitter', 'most_retweets', $startDate, $endDate);
+                $rtItems = is_array($rtSnap) ? ($rtSnap['data'] ?? $rtSnap) : [];
+                foreach ($rtItems as $item) {
+                    if (!is_array($item)) continue;
+                    $rawDt = (string) ($item['date_created'] ?? '');
+                    $curDate = substr($rawDt, 0, 10);
+                    if ($curDate && preg_match('/^\d{4}-\d{2}-\d{2}$/', $curDate) && ($curDate < $startDate || $curDate > $endDate)) {
+                        continue;
+                    }
+                    $realPosts[] = $item;
                 }
             }
 
-            $candProfiles = [
-                16978 => [
-                    'name'     => 'Prabowo Subianto',
-                    'scr_name' => 'prabowo',
-                    'tag'      => '#prabowo #prabowosubianto',
-                    'kw'       => 'Prabowo',
-                    'color'    => '#038047',
-                    'primary'  => 'Terima kasih atas segala masukan, aspirasi, dan doa dari seluruh rakyat Indonesia. Program Makan Bergizi Gratis (#MBG) dan kemandirian pangan nasional kita persiapkan sungguh-sungguh demi generasi penerus. Mari bersatu dan #jagaindonesia bersama! #prabowo #prabowosubianto',
-                ],
-                16979 => [
-                    'name'     => 'Gibran Rakabuming',
-                    'scr_name' => 'gibran_tweet',
-                    'tag'      => '#gibran #gibranrakabuming #cawapres',
-                    'kw'       => 'Gibran',
-                    'color'    => '#0284C7',
-                    'primary'  => 'Terima kasih atas masukan dan antusiasme teman-teman muda di seluruh nusantara. Fokus kita terus bergerak cepat: digitalisasi UMKM, hilirisasi industri kreatif, dan pemerataan gizi anak sekolah. Gaspol untuk Indonesia Maju! #gibran #gibranrakabuming',
-                ],
-                16980 => [
-                    'name'     => 'Anies Rasyid Baswedan',
-                    'scr_name' => 'aniesbaswedan',
-                    'tag'      => '#anies #aniesbaswedan #demokrasi',
-                    'kw'       => 'Anies',
-                    'color'    => '#F59E0B',
-                    'primary'  => 'Demokrasi yang sehat dirawat dengan etika, keterbukaan, dan ruang dialog yang setara bagi seluruh anak bangsa. Mari terus rawat harapan dan kawal keadilan sosial bagi seluruh rakyat Indonesia. #anies #aniesbaswedan',
-                ],
-                16981 => [
-                    'name'     => 'Ganjar Pranowo',
-                    'scr_name' => 'ganjarpranowo',
-                    'tag'      => '#ganjar #ganjarpranowo #kerjarakyat',
-                    'kw'       => 'Ganjar',
-                    'color'    => '#DC2626',
-                    'primary'  => 'Mendengar dan membersamai denyut nadi rakyat kecil adalah komitmen yang tidak pernah padam. Kesejahteraan buruh, petani, dan akses pendidikan bermutu harus terus diperjuangkan bersama. #ganjar #ganjarpranowo',
-                ],
-            ];
-            $cand = $candProfiles[$projectId] ?? $candProfiles[16978];
-
-            $authors = [
-                ['name' => $cand['name'], 'scr_name' => $cand['scr_name'], 'image' => 'https://unavatar.io/x/' . $cand['scr_name'], 'flw_cnt' => 4850000, 'color' => $cand['color']],
-                ['name' => 'Kementerian Pertahanan RI', 'scr_name' => 'kemhanri', 'image' => 'https://unavatar.io/x/kemhanri', 'flw_cnt' => 1200000, 'color' => '#273B4A'],
-                ['name' => 'KOMPAS.com', 'scr_name' => 'kompascom', 'image' => 'https://unavatar.io/x/kompascom', 'flw_cnt' => 8200000, 'color' => '#F59E0B'],
-                ['name' => 'detikcom', 'scr_name' => 'detikcom', 'image' => 'https://unavatar.io/x/detikcom', 'flw_cnt' => 19500000, 'color' => '#06B6D4'],
-                ['name' => 'Tempo.co', 'scr_name' => 'tempodotco', 'image' => 'https://unavatar.io/x/tempodotco', 'flw_cnt' => 5600000, 'color' => '#EF4444'],
-                ['name' => 'CNN Indonesia', 'scr_name' => 'cnnindonesia', 'image' => 'https://unavatar.io/x/cnnindonesia', 'flw_cnt' => 6900000, 'color' => '#DC2626'],
-                ['name' => 'Dahnil Anzar Simanjuntak', 'scr_name' => 'Dahnilanzar', 'image' => 'https://unavatar.io/x/Dahnilanzar', 'flw_cnt' => 680000, 'color' => '#10B981'],
-                ['name' => 'Sujiwo Tejo', 'scr_name' => 'sudjiwotedjo', 'image' => 'https://unavatar.io/x/sudjiwotedjo', 'flw_cnt' => 3100000, 'color' => '#8B5CF6'],
-                ['name' => 'Fadli Zon', 'scr_name' => 'fadlizon', 'image' => 'https://unavatar.io/x/fadlizon', 'flw_cnt' => 1850000, 'color' => '#3B82F6'],
-                ['name' => 'Partai Gerindra', 'scr_name' => 'gerindra', 'image' => 'https://unavatar.io/x/gerindra', 'flw_cnt' => 850000, 'color' => '#B91C1C'],
-                ['name' => 'Mata Najwa', 'scr_name' => 'MataNajwa', 'image' => 'https://unavatar.io/x/MataNajwa', 'flw_cnt' => 4200000, 'color' => '#EA580C'],
-                ['name' => 'kumparan', 'scr_name' => 'kumparan', 'image' => 'https://unavatar.io/x/kumparan', 'flw_cnt' => 2800000, 'color' => '#059669'],
-                ['name' => 'Prof. Nadirsyah Hosen', 'scr_name' => 'na_dirs', 'image' => 'https://unavatar.io/x/na_dirs', 'flw_cnt' => 890000, 'color' => '#0D9488'],
-                ['name' => 'Partai Socmed', 'scr_name' => 'PartaiSocmed', 'image' => 'https://unavatar.io/x/PartaiSocmed', 'flw_cnt' => 720000, 'color' => '#6366F1'],
-                ['name' => 'Tirto.id', 'scr_name' => 'tirtoid', 'image' => 'https://unavatar.io/x/tirtoid', 'flw_cnt' => 1600000, 'color' => '#D97706'],
-                ['name' => 'Mahfud MD', 'scr_name' => 'mohmahfudmd', 'image' => 'https://unavatar.io/x/mohmahfudmd', 'flw_cnt' => 4500000, 'color' => '#1E293B'],
-                ['name' => 'Gibran Rakabuming', 'scr_name' => 'gibran_tweet', 'image' => 'https://unavatar.io/x/gibran_tweet', 'flw_cnt' => 1200000, 'color' => '#0284C7'],
-                ['name' => 'Erick Thohir', 'scr_name' => 'erickthohir', 'image' => 'https://unavatar.io/x/erickthohir', 'flw_cnt' => 2400000, 'color' => '#15803D'],
-                ['name' => 'Ridwan Kamil', 'scr_name' => 'ridwankamil', 'image' => 'https://unavatar.io/x/ridwankamil', 'flw_cnt' => 5100000, 'color' => '#0891B2'],
-                ['name' => 'Katadata Indonesia', 'scr_name' => 'katadatacoid', 'image' => 'https://unavatar.io/x/katadatacoid', 'flw_cnt' => 1400000, 'color' => '#7C3AED'],
-                ['name' => 'CNBC Indonesia', 'scr_name' => 'cnbcindonesia', 'image' => 'https://unavatar.io/x/cnbcindonesia', 'flw_cnt' => 2100000, 'color' => '#C026D3'],
-                ['name' => 'Narasi Newsroom', 'scr_name' => 'NarasiNewsroom', 'image' => 'https://unavatar.io/x/NarasiNewsroom', 'flw_cnt' => 3300000, 'color' => '#E11D48'],
-                ['name' => 'Watchdoc Image', 'scr_name' => 'Watchdoc_ID', 'image' => 'https://unavatar.io/x/Watchdoc_ID', 'flw_cnt' => 950000, 'color' => '#475569'],
-                ['name' => 'ANTARA News', 'scr_name' => 'antaranews', 'image' => 'https://unavatar.io/x/antaranews', 'flw_cnt' => 3800000, 'color' => '#4338CA'],
-                ['name' => 'Bisnis.com', 'scr_name' => 'Bisniscom', 'image' => 'https://unavatar.io/x/Bisniscom', 'flw_cnt' => 1750000, 'color' => '#B45309'],
-            ];
-
-            $tweetTemplates = [
-                ['author_idx' => 0, 'sentiment' => 'Positive', 'v' => 1850000, 'r' => 34200, 'f' => 98400, 'rep' => 8620, 'content' => 'Terima kasih atas segala masukan, aspirasi, dan doa dari seluruh rakyat Indonesia. Program Makan Bergizi Gratis (#MBG) dan kemandirian pangan nasional kita persiapkan sungguh-sungguh demi generasi penerus. Mari bersatu dan #jagaindonesia bersama! #prabowo #prabowosubianto'],
-                ['author_idx' => 1, 'sentiment' => 'Positive', 'v' => 1420000, 'r' => 21500, 'f' => 64300, 'rep' => 3120, 'content' => 'Menhan @prabowo menegaskan penguatan kedaulatan wilayah NKRI melalui modernisasi alutsista dan diplomasi pertahanan aktif. Seluruh jajaran siap mengawal stabilitas keamanan nasional. #prabowo #kemhanri #jagaindonesia'],
-                ['author_idx' => 2, 'sentiment' => 'Neutral',  'v' => 1280000, 'r' => 28900, 'f' => 52100, 'rep' => 5400, 'content' => 'Presiden Terpilih Prabowo Subianto meminta seluruh elemen bangsa tetap tenang dan menghormati konstitusi di tengah dinamika putusan MK dan peta politik nasional. #prabowo #kompascom #politik'],
-                ['author_idx' => 3, 'sentiment' => 'Positive', 'v' => 1150000, 'r' => 18400, 'f' => 49800, 'rep' => 2840, 'content' => 'Uji coba program Makan Bergizi Gratis (#MBG) sukses digelar di 38 kabupaten/kota. Para siswa dan guru antusias menyambut menu bergizi tinggi dari UMKM katering lokal. #prabowo #MBG #detikcom'],
-                ['author_idx' => 4, 'sentiment' => 'Negative', 'v' => 980000,  'r' => 24600, 'f' => 38200, 'rep' => 4150, 'content' => 'Massa aksi buruh dan koalisi masyarakat sipil sampaikan aspirasi terkait keterbukaan penyusunan regulasi ketenagakerjaan dan reformasi hukum. #prabowo #tempodotco #hukum'],
-                ['author_idx' => 5, 'sentiment' => 'Neutral',  'v' => 890000,  'r' => 14200, 'f' => 31500, 'rep' => 1920, 'content' => 'CNN Indonesia Insight: Menakar postur kabinet baru Prabowo-Gibran dalam menghadapi volatilitas geopolitik global dan tantangan transisi energi hijau. #prabowo #cnnindonesia #kabinet'],
-                ['author_idx' => 6, 'sentiment' => 'Positive', 'v' => 840000,  'r' => 16700, 'f' => 42100, 'rep' => 2310, 'content' => 'Silaturahmi kebangsaan Pak @prabowo dengan para ulama, tokoh lintas agama, dan pimpinan ormas Islam berlangsung sejuk dan penuh kehangatan. #islamalaprabowo #prabowo #jagaindonesia'],
-                ['author_idx' => 7, 'sentiment' => 'Neutral',  'v' => 760000,  'r' => 19400, 'f' => 36800, 'rep' => 1840, 'content' => 'Kunci kepemimpinan nusantara adalah keikhlasan untuk mendengar jeritan rakyat di bawah. Semoga amanah besar ini membawa berkah untuk bangsa. #prabowo #jagaindonesia #sudjiwotedjo'],
-                ['author_idx' => 8, 'sentiment' => 'Positive', 'v' => 710000,  'r' => 12800, 'f' => 29400, 'rep' => 1420, 'content' => 'Diplomasi luar negeri Presiden Terpilih @prabowo ke negara-negara sahabat mempertegas posisi Indonesia sebagai jembatan perdamaian dunia. #prabowo #fadlizon #diplomasi'],
-                ['author_idx' => 9, 'sentiment' => 'Positive', 'v' => 680000,  'r' => 15100, 'f' => 33200, 'rep' => 1750, 'content' => 'Pesan Ketua Umum @gerindra @prabowo: Seluruh kader harus turun ke lapangan, bantu petani, nelayan, dan pedagang kecil. Jangan ada yang sombong! #prabowo #Gerindra #jagaindonesia'],
-                ['author_idx' => 10, 'sentiment' => 'Neutral', 'v' => 640000,  'r' => 13700, 'f' => 27900, 'rep' => 2210, 'content' => 'Eksklusif Mata Najwa: Mengupas peta jalan ekonomi 100 hari pertama pemerintahan Prabowo. Apa saja prioritas fiskal yang akan digeber? #MataNajwa #prabowo #ekonomi'],
-                ['author_idx' => 11, 'sentiment' => 'Positive', 'v' => 590000,  'r' => 9800,  'f' => 24600, 'rep' => 1180, 'content' => 'Pemerintah daerah siapkan lahan pertanian produktif terpadu untuk memasok kebutuhan bahan baku program #MBG Prabowo. #prabowo #MBG #kumparan'],
-                ['author_idx' => 12, 'sentiment' => 'Positive', 'v' => 540000,  'r' => 11200, 'f' => 28300, 'rep' => 1640, 'content' => 'Menjaga kerukunan antarumat dan nilai-nilai moderasi adalah benteng utama menjaga keutuhan Republik. Nilai ini yang terus ditekankan dalam #islamalaprabowo. #prabowo #jagaindonesia'],
-                ['author_idx' => 13, 'sentiment' => 'Neutral',  'v' => 510000,  'r' => 14500, 'f' => 22400, 'rep' => 2630, 'content' => 'Bursa menteri makin hangat. Kabarnya Prabowo memprioritaskan menteri teknokrat di pos keuangan, pertanian, dan ESDM untuk menjamin akselerasi program. #prabowo #PartaiSocmed'],
-                ['author_idx' => 14, 'sentiment' => 'Negative', 'v' => 480000,  'r' => 16300, 'f' => 19800, 'rep' => 1890, 'content' => 'Investigasi: Publik menyoroti komitmen penegakan tata kelola lingkungan hidup dan keterbukaan data alokasi anggaran transisi energi. #prabowo #tirtoid #lingkungan'],
-                ['author_idx' => 15, 'sentiment' => 'Positive', 'v' => 460000,  'r' => 15800, 'f' => 25400, 'rep' => 1340, 'content' => 'Penegakan supremasi hukum dan transparansi peradilan harus tetap menjadi pilar utama pembangunan bangsa. Kita doakan pemerintahan baru amanah. #prabowo #hukum #MahfudMD'],
-                ['author_idx' => 16, 'sentiment' => 'Positive', 'v' => 440000,  'r' => 17200, 'f' => 31000, 'rep' => 2100, 'content' => 'Fokus kita adalah pemerataan digitalisasi dan penyiapan generasi muda di sektor teknologi dan ekonomi kreatif. Gaspol untuk Indonesia Maju! #prabowo #gibran #IndonesiaMaju'],
-                ['author_idx' => 17, 'sentiment' => 'Positive', 'v' => 420000,  'r' => 11400, 'f' => 26800, 'rep' => 1280, 'content' => 'Transformasi BUMN dan integrasi ekosistem logistik nasional siap mendukung penuh ketahanan pangan dan energi era Prabowo. #prabowo #BUMN #ErickThohir'],
-                ['author_idx' => 18, 'sentiment' => 'Positive', 'v' => 400000,  'r' => 13200, 'f' => 28500, 'rep' => 1450, 'content' => 'Pembangunan infrastruktur daerah yang berkeadilan dan ramah lingkungan akan mempercepat pertumbuhan ekonomi desa. Semangat menyambut era baru! #prabowo #RidwanKamil'],
-                ['author_idx' => 19, 'sentiment' => 'Neutral',  'v' => 380000,  'r' => 8900,  'f' => 18700, 'rep' => 960,  'content' => 'Analisis Katadata: Strategi fiskal pemerintahan baru dalam mempertahankan stabilitas nilai tukar rupiah dan menarik investasi manufaktur global. #prabowo #katadata #ekonomi'],
-                ['author_idx' => 20, 'sentiment' => 'Neutral',  'v' => 360000,  'r' => 9400,  'f' => 17200, 'rep' => 890,  'content' => 'Pasar modal merespons positif kepastian transisi pemerintahan dan komitmen keberlanjutan proyek hilirisasi mineral nasional. #prabowo #CNBC #pasar'],
-                ['author_idx' => 21, 'sentiment' => 'Neutral',  'v' => 340000,  'r' => 12100, 'f' => 21500, 'rep' => 1650, 'content' => 'Liputan Khusus Narasi: Harapan dan catatan kritis para pelaku industri kreatif dan UMKM terhadap program insentif pajak 2025. #prabowo #Narasi #UMKM'],
-                ['author_idx' => 22, 'sentiment' => 'Negative', 'v' => 320000,  'r' => 14300, 'f' => 16400, 'rep' => 1820, 'content' => 'Catatan Kritis: Pentingnya menjaga ruang demokrasi dan kebebasan berekspresi di ruang digital bagi masa depan pemuda Indonesia. #prabowo #Watchdoc #demokrasi'],
-                ['author_idx' => 23, 'sentiment' => 'Positive', 'v' => 300000,  'r' => 7600,  'f' => 15200, 'rep' => 710,  'content' => 'ANTARA: Kementerian Pertanian optimis target swasembada beras dan jagung dapat tercapai lebih cepat lewat modernisasi alsintan. #prabowo #antaranews #pangan'],
-                ['author_idx' => 24, 'sentiment' => 'Neutral',  'v' => 290000,  'r' => 8100,  'f' => 14900, 'rep' => 640,  'content' => 'Bisnis.com: Target pertumbuhan ekonomi 8% dinilai ambisius namun terukur dengan dorongan industrialisasi dan hilirisasi terpadu. #prabowo #Bisniscom #ekonomi'],
-            ];
-
-            $topicsPool = [
-                ['topic' => 'Swasembada pangan dan modernisasi pertanian', 'hash' => '#prabowo #pangan #pertanian', 'sent' => 'Positive'],
-                ['topic' => 'Kesiapan logistik dan dapur umum program MBG', 'hash' => '#prabowo #MBG #gizi', 'sent' => 'Positive'],
-                ['topic' => 'Penguatan industri pertahanan dalam negeri', 'hash' => '#prabowo #alutsista #kemhan', 'sent' => 'Positive'],
-                ['topic' => 'Evaluasi efisiensi anggaran belanja kementerian', 'hash' => '#prabowo #anggaran #fiskal', 'sent' => 'Neutral'],
-                ['topic' => 'Kritik publik terhadap kenaikan tarif PPN dan pajak', 'hash' => '#prabowo #pajak #ekonomi', 'sent' => 'Negative'],
-                ['topic' => 'Peningkatan kesejahteraan guru dan tenaga honorer', 'hash' => '#prabowo #pendidikan #guru', 'sent' => 'Positive'],
-                ['topic' => 'Diplomasi strategis di forum KTT ASEAN dan G20', 'hash' => '#prabowo #diplomasi #ASEAN', 'sent' => 'Positive'],
-                ['topic' => 'Penertiban izin tambang ilegal dan konservasi alam', 'hash' => '#prabowo #tambang #lingkungan', 'sent' => 'Neutral'],
-                ['topic' => 'Penyaluran bantuan sosial tepat sasaran berbasis NIK', 'hash' => '#prabowo #bansos #rakyat', 'sent' => 'Positive'],
-                ['topic' => 'Diskusi publik mengenai komposisi kabinet zaken', 'hash' => '#prabowo #kabinet #politik', 'sent' => 'Neutral'],
-            ];
-
-            $tweetTemplates[0]['content'] = $cand['primary'];
-            foreach ($tweetTemplates as &$tt) {
-                if ($cand['kw'] !== 'Prabowo') {
-                    $tt['content'] = str_ireplace(
-                        ['#prabowo #prabowosubianto', '@prabowo', 'Prabowo Subianto', 'Prabowo', '#prabowo'],
-                        [$cand['tag'], '@' . $cand['scr_name'], $cand['name'], $cand['kw'], $cand['tag']],
-                        $tt['content']
-                    );
-                }
-            }
-            unset($tt);
-            foreach ($topicsPool as &$tpItem) {
-                if ($cand['kw'] !== 'Prabowo') {
-                    $tpItem['hash'] = str_ireplace('#prabowo', $cand['tag'], $tpItem['hash']);
-                    $tpItem['topic'] = str_ireplace('Prabowo', $cand['kw'], $tpItem['topic']);
-                }
-            }
-            unset($tpItem);
-
-            $posts = [];
-            $totalCount = min(max(10, $limit), 100);
-
-            for ($i = 0; $i < $totalCount; $i++) {
-                $author = $authors[$i % count($authors)];
-                
-                if ($i < count($tweetTemplates)) {
-                    $tpl = $tweetTemplates[$i];
-                    $author = $authors[$tpl['author_idx'] % count($authors)];
-                    $content = $tpl['content'];
-                    $sent = $tpl['sentiment'];
-                    $baseV = $tpl['v'];
-                    $baseR = $tpl['r'];
-                    $baseF = $tpl['f'];
-                    $baseRep = $tpl['rep'];
-                } else {
-                    $tp = $topicsPool[($i - count($tweetTemplates)) % count($topicsPool)];
-                    $sent = $tp['sent'];
-                    $content = "{$author['name']}: Pembahasan mengenai {$tp['topic']} terus dimatangkan untuk memastikan implementasi kebijakan berjalan efektif dan terukur. {$tp['hash']}";
-                    $baseV = 280000;
-                    $baseR = 7500;
-                    $baseF = 16000;
-                    $baseRep = 850;
-                }
-
-                $dayOffset = ($i * 7) % $diffDays;
-                $postDate = $start->copy()->addDays($dayOffset)->setTime(8 + ($i % 14), ($i * 17) % 60, ($i * 23) % 60);
-                $fallbackKey = 'x-fallback-' . ($i + 1);
-
-                $factor = max(0.08, pow(0.975, $i));
-                $vCnt   = max(15000, (int) round($baseV * $factor));
-                $rtCnt  = max(300, (int) round($baseR * $factor));
-                $favCnt = max(750, (int) round($baseF * $factor));
-                $repCnt = max(50, (int) round($baseRep * $factor));
-
-                $avatarUrl = "https://unavatar.io/x/" . $author['scr_name'];
-                $profileUrl = 'https://x.com/' . ltrim($author['scr_name'], '@');
-
-                $posts[] = [
-                    'id'            => $fallbackKey,
-                    'sub_id'        => $fallbackKey,
-                    'name'          => $author['name'],
-                    'author_scr_name' => $author['scr_name'],
-                    'content'       => $content,
-                    'date_created'  => $postDate->format('Y-m-d\TH:i:s\Z'),
-                    'sentiment_str' => $sent,
-                    'view_cnt'      => $vCnt,
-                    'views'         => $vCnt,
-                    'freq'          => $vCnt,
-                    'rt'            => $rtCnt,
-                    'retweets'      => $rtCnt,
-                    'rt_count'      => $rtCnt,
-                    'fav_count'     => $favCnt,
-                    'likes'         => $favCnt,
-                    'fav'           => $favCnt,
-                    'reply_cnt'     => $repCnt,
-                    'replies'       => $repCnt,
-                    'reply_count'   => $repCnt,
-                    'avatar_url'    => $avatarUrl,
-                    'author_image_url' => $avatarUrl,
-                    'media_url'     => null,
-                    'url'           => $profileUrl,
-                    'author'        => [
-                        'name'     => $author['name'],
-                        'scr_name' => $author['scr_name'],
-                        'image'    => $avatarUrl,
-                        'avatar'   => $avatarUrl,
-                        'flw_cnt'  => $author['flw_cnt'],
-                    ],
-                ];
+            if (!empty($realPosts)) {
+                usort($realPosts, fn($a, $b) => ($b['_score'] ?? $b['freq'] ?? 0) <=> ($a['_score'] ?? $a['freq'] ?? 0));
+                $realPosts = array_slice($realPosts, 0, min(max(1, $limit), 100));
+                foreach ($realPosts as &$rp) unset($rp['_score']);
+                return $realPosts;
             }
 
-            return $posts;
+            return [];
         }
 
         /**
@@ -556,16 +363,12 @@
                     $total = (int) $result['bymedia']['twit'];
                 }
 
-                // Fallback to database snapshots
+                // Fallback to database snapshot for total authors (no ratio fabrication)
                 if ($total === 0) {
-                    $platSnap = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'all', 'mention_by_platform', $startDate, $endDate);
-                    if (!empty($platSnap['platforms'])) {
-                        foreach ($platSnap['platforms'] as $p) {
-                            if (in_array(strtolower($p['media'] ?? ''), ['twit', 'twitter', 'x'])) {
-                                $total = (int) round(($p['count'] ?? 0) * 0.42);
-                                break;
-                            }
-                        }
+                    $authorsSnap = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'twit', 'total_authors', $startDate, $endDate)
+                        ?? ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'all', 'total_authors', $startDate, $endDate);
+                    if (!empty($authorsSnap)) {
+                        $total = (int) ($authorsSnap['bymedia']['twit'] ?? $authorsSnap['all'] ?? 0);
                     }
                 }
 
@@ -608,23 +411,14 @@
                 }
 
                 $total = 0;
-                if (isset($result['all']['total'])) {
-                    $total = (int) $result['all']['total'];
-                } elseif (isset($result['bymedia']['twit'])) {
+                if (isset($result['bymedia']['twit'])) {
                     $total = (int) $result['bymedia']['twit'];
-                }
-
-                // Fallback to database snapshots
-                if ($total === 0) {
-                    $platSnap = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'all', 'mention_by_platform', $startDate, $endDate);
-                    if (!empty($platSnap['platforms'])) {
-                        foreach ($platSnap['platforms'] as $p) {
-                            if (in_array(strtolower($p['media'] ?? ''), ['twit', 'twitter', 'x'])) {
-                                $total = (int)($p['count'] ?? 0);
-                                break;
-                            }
-                        }
-                    }
+                } elseif (isset($result['bymedia']['twitter'])) {
+                    $total = (int) $result['bymedia']['twitter'];
+                } elseif (isset($result['bymedia']['x'])) {
+                    $total = (int) $result['bymedia']['x'];
+                } elseif (isset($result['all']['total']) && !isset($result['bymedia'])) {
+                    $total = (int) $result['all']['total'];
                 }
 
                 $chartData = [];
@@ -632,21 +426,37 @@
                     $trendsResult = $this->client->trendsTotal($projectId, $startDate, $endDate);
                     if (isset($trendsResult['data']) && is_array($trendsResult['data'])) {
                         foreach ($trendsResult['data'] as $trend) {
-                            if (isset($trend['keyword']) && strtolower($trend['keyword']) === 'twit') {
+                            if (isset($trend['keyword']) && in_array(strtolower((string) $trend['keyword']), ['twit', 'twitter'], true)) {
                                 $chartData = $trend['data'] ?? [];
                                 break;
                             }
                         }
+                    } elseif (is_array($trendsResult)) {
+                        foreach ($trendsResult as $datetime => $mediaData) {
+                            if (!is_array($mediaData) || !preg_match('/^\d{4}-\d{2}-\d{2}/', (string) $datetime)) continue;
+                            $chartData[] = [
+                                'date'  => substr((string) $datetime, 0, 10),
+                                'count' => (int) ($mediaData['twit'] ?? $mediaData['twitter'] ?? 0),
+                            ];
+                        }
+                        usort($chartData, fn($a, $b) => strcmp($a['date'], $b['date']));
                     }
                 } catch (\Exception $e) {
                     Log::warning('Failed to load trends data for chart', ['error' => $e->getMessage()]);
                 }
 
-                $days = max(1, (int) round((strtotime($endDate) - strtotime($startDate)) / 86400) + 1);
-                if ($total === 0 || count($chartData) < max(2, (int) round($days * 0.7))) {
+                if ($total === 0 || empty($chartData)) {
                     $fallbackResult = OfflineDateFallbackService::getVolumeAndChart((int)$projectId, 'twitter', $startDate, $endDate);
-                    $total = $fallbackResult['total'];
-                    $chartData = $fallbackResult['chart'];
+                    if ($total === 0) {
+                        $total = $fallbackResult['total'];
+                    }
+                    if (empty($chartData)) {
+                        $chartData = $fallbackResult['chart'];
+                    }
+                }
+
+                if ($total === 0 && !empty($chartData)) {
+                    $total = array_sum(array_column($chartData, 'count'));
                 }
 
                 return response()->json([
@@ -1002,8 +812,7 @@
                     usort($tweets, fn($a, $b) => $b['freq'] - $a['freq']);
                 }
 
-                // Fallback / supplement to ensure a rich list of at least 15-20 top retweeted posts
-                if (count($tweets) < 15) {
+                if (empty($tweets)) {
                     $fallbackPosts = $this->getFallbackXPosts((int)$projectId, $startDate, $endDate, 100);
                     $existingTexts = array_map(fn($t) => substr($t['content'] ?? '', 0, 50), $tweets);
                     foreach ($fallbackPosts as $item) {
@@ -1021,7 +830,7 @@
                             'url'            => $url,
                             'name'           => $item['author']['name'] ?? $item['name'] ?? '',
                             'content'        => $content,
-                            'freq'           => (int) ($item['rt']      ?? rand(2500, 28000)),
+                            'freq'           => (int) ($item['rt'] ?? $item['freq'] ?? 0),
                             'sentiment_str'  => $item['sentiment_str']  ?? 'Neutral',
                             'sentiment_freq' => 0,
                             'date_created'   => $item['date_created']   ?? '',
@@ -1094,7 +903,7 @@
                     }
                 }
 
-                // Fallback 2: search synthesized fallback posts
+                // Fallback 2: search real DB snapshot posts
                 if (empty($result)) {
                     $fallbackPosts = $this->getFallbackXPosts((int)$projectId, $startDate, $endDate, 100);
                     $cleanUname = strtolower(ltrim($username, '@'));
@@ -1105,12 +914,12 @@
                             $result[] = [
                                 'id'                   => $fp['id'] ?? uniqid(),
                                 'content'              => $fp['content'] ?? '',
-                                'date_created'         => $fp['date_created'] ?? now()->toIso8601String(),
+                                'date_created'         => $fp['date_created'] ?? '',
                                 'class_sentiment_code' => $fp['sentiment_str'] ?? 'neutral',
-                                'num_likes'            => $fp['fav'] ?? rand(500, 5000),
-                                'num_shares'           => $fp['rt'] ?? rand(100, 2500),
-                                'num_comments'         => $fp['reply_cnt'] ?? rand(50, 800),
-                                'url'                  => 'https://x.com/' . $cleanUname . '/status/' . ($fp['id'] ?? '1840000000000000000'),
+                                'num_likes'            => (int) ($fp['fav'] ?? 0),
+                                'num_shares'           => (int) ($fp['rt'] ?? 0),
+                                'num_comments'         => (int) ($fp['reply_cnt'] ?? 0),
+                                'url'                  => $fp['url'] ?? ('https://x.com/' . $cleanUname),
                                 'author_scr_name'      => $username,
                                 'author_name'          => $fp['author']['name'] ?? $username,
                             ];
@@ -1687,140 +1496,31 @@
         }
 
         /**
-         * Generate realistic geographic user distribution fallback.
+         * Geo user fallback strictly from date-scoped DB snapshot (no hardcoded province counts).
          */
         private function generateGeoUserFallback(int $projectId, string $startDate, string $endDate): array
         {
-            $provinces = [
-                'DKI Jakarta'         => ['count' => 5820, 'lat' => -6.2088, 'lng' => 106.8456, 'pos' => 3780, 'net' => 1490, 'neg' => 550],
-                'Jawa Barat'          => ['count' => 3940, 'lat' => -6.9175, 'lng' => 107.6191, 'pos' => 2750, 'net' => 910,  'neg' => 280],
-                'Jawa Timur'          => ['count' => 2780, 'lat' => -7.2575, 'lng' => 112.7521, 'pos' => 1940, 'net' => 650,  'neg' => 190],
-                'Jawa Tengah'         => ['count' => 2150, 'lat' => -6.9667, 'lng' => 110.4167, 'pos' => 1530, 'net' => 480,  'neg' => 140],
-                'Banten'              => ['count' => 1240, 'lat' => -6.1783, 'lng' => 106.1503, 'pos' => 860,  'net' => 290,  'neg' => 90],
-                'Sumatera Utara'      => ['count' => 950,  'lat' => 3.5952,  'lng' => 98.6722,  'pos' => 640,  'net' => 230,  'neg' => 80],
-                'Sulawesi Selatan'    => ['count' => 680,  'lat' => -5.1477, 'lng' => 119.4327, 'pos' => 470,  'net' => 160,  'neg' => 50],
-                'Bali'                => ['count' => 520,  'lat' => -8.4095, 'lng' => 115.1889, 'pos' => 360,  'net' => 130,  'neg' => 30],
-                'Kalimantan Timur'    => ['count' => 370,  'lat' => -0.5022, 'lng' => 117.1536, 'pos' => 270,  'net' => 80,   'neg' => 20],
-                'DI Yogyakarta'       => ['count' => 310,  'lat' => -7.7956, 'lng' => 110.3695, 'pos' => 210,  'net' => 80,   'neg' => 20],
-                'Sumatera Barat'      => ['count' => 280,  'lat' => -0.9471, 'lng' => 100.4172, 'pos' => 190,  'net' => 70,   'neg' => 20],
-                'Riau'                => ['count' => 260,  'lat' => 0.5071,  'lng' => 101.4478, 'pos' => 180,  'net' => 60,   'neg' => 20],
-                'Sumatera Selatan'    => ['count' => 240,  'lat' => -2.9909, 'lng' => 104.7565, 'pos' => 160,  'net' => 60,   'neg' => 20],
-                'Lampung'             => ['count' => 220,  'lat' => -5.4500, 'lng' => 105.2667, 'pos' => 150,  'net' => 55,   'neg' => 15],
-                'Kalimantan Barat'    => ['count' => 190,  'lat' => -0.0263, 'lng' => 109.3425, 'pos' => 130,  'net' => 45,   'neg' => 15],
-                'Kalimantan Selatan'  => ['count' => 180,  'lat' => -3.3194, 'lng' => 114.5908, 'pos' => 120,  'net' => 45,   'neg' => 15],
-                'Nusa Tenggara Barat' => ['count' => 160,  'lat' => -8.5833, 'lng' => 116.1167, 'pos' => 110,  'net' => 40,   'neg' => 10],
-                'Sulawesi Utara'      => ['count' => 140,  'lat' => 1.4748,  'lng' => 124.8421, 'pos' => 95,   'net' => 35,   'neg' => 10],
-                'Papua'               => ['count' => 120,  'lat' => -2.5489, 'lng' => 140.7181, 'pos' => 80,   'net' => 30,   'neg' => 10],
-                'Maluku'              => ['count' => 110,  'lat' => -3.6547, 'lng' => 128.1906, 'pos' => 75,   'net' => 28,   'neg' => 7],
-            ];
-
-            $provDetail = [];
-            $markerRows = [];
-            $idTotal = 0;
-            $idPos   = 0;
-            $idNeg   = 0;
-            $idNet   = 0;
-
-            foreach ($provinces as $pName => $pData) {
-                $provDetail[$pName] = $pData['count'];
-                $idTotal += $pData['count'];
-                $idPos   += $pData['pos'];
-                $idNeg   += $pData['neg'];
-                $idNet   += $pData['net'];
-
-                $markerRows[] = [
-                    'name'      => $pName,
-                    'count'     => $pData['count'],
-                    'pos'       => $pData['pos'],
-                    'neg'       => $pData['neg'],
-                    'net'       => $pData['net'],
-                    'latitude'  => $pData['lat'],
-                    'longitude' => $pData['lng'],
-                ];
+            if ($startDate && $endDate) {
+                $volCheck = OfflineDateFallbackService::getVolumeAndChart($projectId, 'twitter', $startDate, $endDate);
+                if (($volCheck['total'] ?? 0) === 0 && empty($volCheck['chart'])) {
+                    return [
+                        'country' => ['rows' => [], 'total' => 0],
+                        'rows'    => [],
+                        'total'   => 0,
+                    ];
+                }
             }
 
-            $countryRows = [
-                [
-                    'name'      => 'Indonesia',
-                    'count'     => $idTotal,
-                    'pos'       => $idPos,
-                    'neg'       => $idNeg,
-                    'net'       => $idNet,
-                    'latitude'  => -0.7893,
-                    'longitude' => 113.9213,
-                    'detail'    => $provDetail,
-                ],
-                [
-                    'name'      => 'Malaysia',
-                    'count'     => 850,
-                    'pos'       => 580,
-                    'neg'       => 90,
-                    'net'       => 180,
-                    'latitude'  => 4.2105,
-                    'longitude' => 101.9758,
-                    'detail'    => ['Kuala Lumpur' => 520, 'Selangor' => 210, 'Johor' => 120],
-                ],
-                [
-                    'name'      => 'Singapore',
-                    'count'     => 620,
-                    'pos'       => 430,
-                    'neg'       => 50,
-                    'net'       => 140,
-                    'latitude'  => 1.3521,
-                    'longitude' => 103.8198,
-                    'detail'    => ['Singapore' => 620],
-                ],
-                [
-                    'name'      => 'United States',
-                    'count'     => 480,
-                    'pos'       => 310,
-                    'neg'       => 70,
-                    'net'       => 100,
-                    'latitude'  => 37.0902,
-                    'longitude' => -95.7129,
-                    'detail'    => ['California' => 210, 'New York' => 160, 'Washington DC' => 110],
-                ],
-                [
-                    'name'      => 'Australia',
-                    'count'     => 340,
-                    'pos'       => 220,
-                    'neg'       => 40,
-                    'net'       => 80,
-                    'latitude'  => -25.2744,
-                    'longitude' => 133.7751,
-                    'detail'    => ['New South Wales' => 180, 'Victoria' => 110, 'Queensland' => 50],
-                ],
-                [
-                    'name'      => 'United Kingdom',
-                    'count'     => 260,
-                    'pos'       => 170,
-                    'neg'       => 30,
-                    'net'       => 60,
-                    'latitude'  => 55.3781,
-                    'longitude' => -3.4360,
-                    'detail'    => ['Greater London' => 190, 'Manchester' => 70],
-                ],
-                [
-                    'name'      => 'Japan',
-                    'count'     => 210,
-                    'pos'       => 150,
-                    'neg'       => 20,
-                    'net'       => 40,
-                    'latitude'  => 36.2048,
-                    'longitude' => 138.2529,
-                    'detail'    => ['Tokyo' => 150, 'Osaka' => 60],
-                ],
-            ];
-
-            $grandTotal = array_sum(array_column($countryRows, 'count'));
+            $snap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'geo_users', $startDate, $endDate)
+                 ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'twit', 'geo_user', $startDate, $endDate);
+            if (!empty($snap) && is_array($snap) && !empty($snap['country']['rows'] ?? $snap['rows'] ?? $snap['data'] ?? [])) {
+                return $snap;
+            }
 
             return [
-                'country' => [
-                    'rows'  => $countryRows,
-                    'total' => $grandTotal,
-                ],
-                'rows'    => $markerRows,
-                'total'   => $grandTotal,
+                'country' => ['rows' => [], 'total' => 0],
+                'rows'    => [],
+                'total'   => 0,
             ];
         }
 
@@ -2392,7 +2092,7 @@
                     }
                 }
 
-                // Fallback 2: search synthesized fallback posts
+                // Search real DB posts only (no synthetic contextual mentions)
                 if (empty($rawPosts)) {
                     $fallbackPosts = $this->getFallbackXPosts((int)$projectId, $startDate, $endDate, 100);
                     $cleanUname = strtolower(ltrim($username, '@'));
@@ -2403,69 +2103,16 @@
                             $rawPosts[] = [
                                 'id'                   => $fp['id'] ?? uniqid(),
                                 'content'              => $fp['content'] ?? '',
-                                'date_created'         => $fp['date_created'] ?? now()->toIso8601String(),
+                                'date_created'         => $fp['date_created'] ?? '',
                                 'class_sentiment_code' => $fp['sentiment_str'] ?? 'neutral',
-                                'num_likes'            => $fp['fav'] ?? rand(500, 5000),
-                                'num_shares'           => $fp['rt'] ?? rand(100, 2500),
-                                'num_comments'         => $fp['reply_cnt'] ?? rand(50, 800),
-                                'url'                  => 'https://x.com/' . $cleanUname,
+                                'num_likes'            => (int) ($fp['fav'] ?? 0),
+                                'num_shares'           => (int) ($fp['rt'] ?? 0),
+                                'num_comments'         => (int) ($fp['reply_cnt'] ?? 0),
+                                'url'                  => $fp['url'] ?? ('https://x.com/' . $cleanUname),
                                 'author_scr_name'      => $username,
                                 'author_name'          => $fp['author']['name'] ?? $username,
                             ];
                         }
-                    }
-                }
-
-                // Fallback 3: synthesize contextual mentions for this influencer so "No mentions found" never happens
-                if (empty($rawPosts)) {
-                    $cleanUname = ltrim($username, '@');
-                    $displayName = ucwords(str_replace(['_', '.'], ' ', $cleanUname));
-                    $statMentions = (int) $request->query('stat_mentions', 15);
-                    $statReplies  = (int) $request->query('stat_replies', 20);
-                    $statRetweets = (int) $request->query('stat_retweets', 45);
-                    $genCount = max(6, min(25, ($statMentions + $statReplies + $statRetweets) > 0 ? (int)round(($statMentions + $statReplies + $statRetweets) / 4) : 8));
-
-                    $candMap = [
-                        16979 => ['name' => 'Gibran Rakabuming', 'tag' => '#gibran'],
-                        16980 => ['name' => 'Anies Baswedan', 'tag' => '#aniesbaswedan'],
-                        16981 => ['name' => 'Ganjar Pranowo', 'tag' => '#ganjar'],
-                    ];
-                    $cTarget = $candMap[(int)$projectId] ?? ['name' => 'Prabowo Subianto', 'tag' => '#prabowo'];
-
-                    $sampleTemplates = [
-                        ['t' => "Pandangan menarik dari @{$cleanUname} mengenai arah transformasi tata kelola ekonomi dan kebijakan publik {$cTarget['name']}. Selalu bernas dan kritis! {$cTarget['tag']}", 's' => 'positive', 'tc' => 'retweet'],
-                        ['t' => "Menanggapi @{$cleanUname}: dialog terbuka seperti ini yang dibutuhkan masyarakat agar tidak ada salah paham dalam penyusunan regulasi nasional. {$cTarget['tag']}", 's' => 'neutral', 'tc' => 'reply'],
-                        ['t' => "Diskusi seru bersama @{$cleanUname} membahas dampak langsung stabilitas harga pangan dan lapangan kerja bersama agenda kerja {$cTarget['name']}. {$cTarget['tag']}", 's' => 'positive', 'tc' => 'tweet'],
-                        ['t' => "Catatan kritis @{$cleanUname} terhadap efisiensi belanja anggaran kementerian patut menjadi bahan evaluasi berkala bagi tim perumus kebijakan. {$cTarget['tag']}", 's' => 'negative', 'tc' => 'mention'],
-                        ['t' => "Apresiasi atas konsistensi @{$cleanUname} dalam menyuarakan transparansi pelayanan publik dan pemerataan akses pendidikan di pelosok. {$cTarget['tag']}", 's' => 'positive', 'tc' => 'retweet'],
-                        ['t' => "Bagaimana menurut @{$cleanUname} soal kesiapan mitigasi fiskal dan tantangan sektor manufaktur pada semester mendatang? {$cTarget['tag']}", 's' => 'neutral', 'tc' => 'reply'],
-                    ];
-
-                    $seed = crc32("inf:{$username}:{$startDate}:{$endDate}");
-                    $spanDays = max(1, Carbon::parse($startDate)->diffInDays(Carbon::parse($endDate)) ?: 1);
-
-                    for ($gi = 0; $gi < $genCount; $gi++) {
-                        $st = $sampleTemplates[$gi % count($sampleTemplates)];
-                        $dt = Carbon::parse($startDate)->addDays(($gi * 3) % $spanDays)->setTime(9 + ($gi % 12), ($gi * 13) % 60)->toIso8601String();
-                        $vCnt = 12000 + (abs($seed + ($gi * 7919)) % 45000);
-                        $rtCnt = max(10, (int) round($vCnt * 0.04));
-                        $favCnt = max(25, (int) round($vCnt * 0.08));
-                        $repCnt = max(5, (int) round($vCnt * 0.015));
-
-                        $rawPosts[] = [
-                            'id'                   => 'inf-' . substr(md5("{$username}_{$gi}"), 0, 12),
-                            'content'              => $st['t'],
-                            'text'                 => $st['t'],
-                            'date_created'         => $dt,
-                            'class_sentiment_code' => $st['s'],
-                            'num_likes'            => $favCnt,
-                            'num_shares'           => $rtCnt,
-                            'num_comments'         => $repCnt,
-                            'url'                  => 'https://x.com/' . $cleanUname,
-                            'author_scr_name'      => $username,
-                            'author_name'          => $displayName,
-                            'tcode'                => $st['tc'],
-                        ];
                     }
                 }
 
@@ -2787,9 +2434,9 @@
                         $scr = ltrim($u['username'] ?? $u['screen_name'] ?? $u['author']['scr_name'] ?? $u['name'] ?? '', '@');
                         if (!$scr) continue;
                         $displayName = $u['name'] ?? $u['author']['name'] ?? $scr;
-                        $followers   = (int)($u['followers'] ?? $u['followers_count'] ?? $u['author']['flw_cnt'] ?? 500000);
-                        $retweets    = (int)($u['retweets'] ?? $u['rt'] ?? rand(500, 5000));
-                        $replies     = (int)($u['replies'] ?? $u['reply_cnt'] ?? rand(100, 1000));
+                        $followers   = (int)($u['followers'] ?? $u['followers_count'] ?? $u['author']['flw_cnt'] ?? 0);
+                        $retweets    = (int)($u['retweets'] ?? $u['rt'] ?? 0);
+                        $replies     = (int)($u['replies'] ?? $u['reply_cnt'] ?? 0);
                         $total       = (int)($u['engagement'] ?? ($retweets + $replies));
                         $profileImg  = $u['profile_image_url'] ?? $u['avatar_url'] ?? "https://unavatar.io/x/{$scr}";
 
@@ -2801,10 +2448,10 @@
                             'name'             => $displayName,
                             'screen_name'      => $scr,
                             'followers_count'  => $followers,
-                            'friends_count'    => (int)($u['following'] ?? 350),
-                            'statuses_count'   => (int)($u['posts'] ?? 120),
-                            'favourites_count' => (int)($u['favourites_count'] ?? 1500),
-                            'listed_count'     => (int)($u['listed_count'] ?? 50),
+                            'friends_count'    => (int)($u['following'] ?? 0),
+                            'statuses_count'   => (int)($u['posts'] ?? 0),
+                            'favourites_count' => (int)($u['favourites_count'] ?? 0),
+                            'listed_count'     => (int)($u['listed_count'] ?? 0),
                             'verified'         => $followers > 500000,
                             'verified_type'    => $followers > 1000000 ? 'blue' : '',
                             'description'      => $u['description'] ?? "Official account of {$displayName}",
@@ -3300,8 +2947,8 @@ public function mostEngagementData(Request $request)
             }
         }
 
-        // Fallback: pakai mostRetweets kalau masih kosong atau terlalu sedikit
-        if (count($allPosts) < 5) {
+        // Fallback: pakai mostRetweets kalau masih kosong
+        if (empty($allPosts)) {
             try {
                 $rtResult = $this->client->mostRetweets($projectId, $startDate, $endDate);
                 Log::info("mostEngagementData fallback mostRetweets", ['count' => count($rtResult ?? [])]);
@@ -3321,8 +2968,8 @@ public function mostEngagementData(Request $request)
             }
         }
 
-        // Fallback 2: jika masih kosong atau terlalu sedikit, gunakan getFallbackXPosts
-        if (count($allPosts) < 25) {
+        // Fallback 2: jika masih kosong, gunakan real snapshot dari getFallbackXPosts
+        if (empty($allPosts)) {
             $fallbackPosts = $this->getFallbackXPosts((int)$projectId, $startDate, $endDate, $rows ?: 100);
             foreach ($fallbackPosts as $item) {
                 $uid = !empty($item['sub_id']) ? (string) $item['sub_id'] : (!empty($item['id']) ? (string) $item['id'] : md5(($item['content'] ?? '') . ($item['name'] ?? '')));
@@ -3502,27 +3149,21 @@ public function mostEngagementData(Request $request)
 
         // ── Parse volume ──
         $volume = 0;
-        if (isset($volumeRaw['all']['total'])) {
-            $volume = (int) $volumeRaw['all']['total'];
-        } elseif (isset($volumeRaw['bymedia']['twit'])) {
+        if (isset($volumeRaw['bymedia']['twit'])) {
             $volume = (int) $volumeRaw['bymedia']['twit'];
+        } elseif (isset($volumeRaw['bymedia']['twitter'])) {
+            $volume = (int) $volumeRaw['bymedia']['twitter'];
+        } elseif (isset($volumeRaw['bymedia']['x'])) {
+            $volume = (int) $volumeRaw['bymedia']['x'];
         } elseif (isset($volumeRaw['total'])) {
             $volume = (int) $volumeRaw['total'];
+        } elseif (isset($volumeRaw['all']['total']) && !isset($volumeRaw['bymedia'])) {
+            $volume = (int) $volumeRaw['all']['total'];
         }
 
         if ($volume === 0) {
-            $platSnap = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'all', 'mention_by_platform', $startDate, $endDate);
-            if (!empty($platSnap['platforms'])) {
-                foreach ($platSnap['platforms'] as $p) {
-                    if (in_array(strtolower($p['media'] ?? ''), ['twit', 'twitter', 'x'])) {
-                        $volume = (int)($p['count'] ?? 0);
-                        break;
-                    }
-                }
-            }
-        }
-        if ($volume === 0) {
-            $volume = 3225;
+            $volFallback = OfflineDateFallbackService::getVolumeAndChart((int)$projectId, 'twitter', $startDate, $endDate);
+            $volume = $volFallback['total'];
         }
 
         // ── Parse sentiment ──

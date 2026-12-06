@@ -128,36 +128,54 @@ class TiktokOverviewController extends Controller
             }
 
             $total = 0;
-            if (isset($result['all']['total'])) {
-                $total = (int) $result['all']['total'];
-            } elseif (isset($result['bymedia']['tiktok'])) {
+            if (isset($result['bymedia']['tiktok'])) {
                 $total = (int) $result['bymedia']['tiktok'];
             } elseif (isset($result['bymedia']['tt'])) {
                 $total = (int) $result['bymedia']['tt'];
+            } elseif (isset($result['all']['total']) && !isset($result['bymedia'])) {
+                $total = (int) $result['all']['total'];
             }
 
             $chartData = [];
             try {
                 $trendsResult = $this->client->trendsTotal($projectId, $startDate, $endDate);
-                if (is_array($trendsResult)) {
+                if (isset($trendsResult['data']) && is_array($trendsResult['data'])) {
+                    foreach ($trendsResult['data'] as $series) {
+                        $kw = strtolower((string) ($series['keyword'] ?? $series['key'] ?? ''));
+                        if (!in_array($kw, ['tiktok', 'tt'], true)) continue;
+                        foreach ($series['data'] ?? [] as $pt) {
+                            $dStr = $pt['date'] ?? '';
+                            if ($dStr) {
+                                $chartData[] = ['date' => substr($dStr, 0, 10), 'count' => (int) ($pt['count'] ?? 0)];
+                            }
+                        }
+                        break;
+                    }
+                } elseif (is_array($trendsResult)) {
                     foreach ($trendsResult as $datetime => $mediaData) {
-                        if (!is_array($mediaData) || !preg_match('/^\d{4}-\d{2}-\d{2}/', $datetime)) continue;
-                        $dateKey = substr($datetime, 0, 10);
+                        if (!is_array($mediaData) || !preg_match('/^\d{4}-\d{2}-\d{2}/', (string) $datetime)) continue;
+                        $dateKey = substr((string) $datetime, 0, 10);
                         $count   = (int) ($mediaData['tiktok'] ?? $mediaData['tt'] ?? 0);
                         $chartData[] = ['date' => $dateKey, 'count' => $count];
                     }
-                    usort($chartData, fn($a, $b) => strcmp($a['date'], $b['date']));
                 }
+                usort($chartData, fn($a, $b) => strcmp($a['date'], $b['date']));
             } catch (\Throwable $e) {
                 Log::warning('TikTok: Failed to load trends data', ['error' => $e->getMessage()]);
             }
 
-            // Fallback: hitung secara dinamis dari ProjectDailySentiment & snapshot rentang tanggal
-            $days = max(1, (int) round((strtotime($endDate) - strtotime($startDate)) / 86400) + 1);
-            if ($total === 0 || count($chartData) < max(2, (int) round($days * 0.7))) {
+            if ($total === 0 || empty($chartData)) {
                 $offlineData = OfflineDateFallbackService::getVolumeAndChart((int)$projectId, 'tiktok', $startDate, $endDate);
-                $total = $offlineData['total'];
-                $chartData = $offlineData['chart'];
+                if ($total === 0) {
+                    $total = $offlineData['total'];
+                }
+                if (empty($chartData)) {
+                    $chartData = $offlineData['chart'];
+                }
+            }
+
+            if ($total === 0 && !empty($chartData)) {
+                $total = array_sum(array_column($chartData, 'count'));
             }
 
             return response()->json(['success' => true, 'data' => ['total' => $total, 'chart' => $chartData]]);
@@ -577,28 +595,19 @@ class TiktokOverviewController extends Controller
                 }
             }
 
-            // Fallback 4: generate dari fallback posts TikTok yang disesuaikan tanggalnya
+            // Fallback 4: ekstrak dari real snapshot posts TikTok jika tersedia
             if (empty($hashtags)) {
-                $hashtags = OfflineDateFallbackService::adaptTrendingTopics(
-                    $this->getFallbackTiktokHashtags((int)$projectId),
-                    'tiktok',
-                    (int)$projectId,
-                    $startDate,
-                    $endDate
-                );
+                $hashtags = $this->getFallbackTiktokHashtags((int)$projectId, $startDate, $endDate);
                 $totalMentions = array_sum(array_column($hashtags, 'size'));
             }
 
-            // Skalakan volume & tetapkan sentimen realistis pada setiap hashtag
-            $scaleFactor = 10;
-            $hashtags = array_map(function($ht) use ($scaleFactor) {
-                $rawSize = (int)($ht['size'] ?? 10);
-                $scaledSize = $rawSize < 1000 ? $rawSize * $scaleFactor : $rawSize;
+            $hashtags = array_map(function($ht) {
+                $rawSize = (int)($ht['size'] ?? 0);
                 $sent = $ht['sentiment'] ?? $this->classifyHashtagSentiment($ht['name'] ?? $ht['hashtag'] ?? '');
                 return [
                     'name'      => $ht['name'] ?? '',
                     'hashtag'   => $ht['hashtag'] ?? $ht['name'] ?? '',
-                    'size'      => $scaledSize,
+                    'size'      => $rawSize,
                     'sentiment' => $sent,
                     'sent'      => $sent,
                 ];
@@ -1042,10 +1051,10 @@ class TiktokOverviewController extends Controller
             ];
         }
 
-        // 4. Trend array (daily wave patterns)
+        // 4. Trend array murni dari data harian asli (tanpa gelombang sintetis)
         $sTime = strtotime($startDate);
         $eTime = strtotime($endDate);
-        if ($eTime <= $sTime) $eTime = $sTime + 86400 * 7;
+        if ($eTime < $sTime) $eTime = $sTime;
         $daysCount = max(1, (int)(($eTime - $sTime) / 86400) + 1);
 
         $dailyVolumeMap = [];
@@ -1061,32 +1070,23 @@ class TiktokOverviewController extends Controller
         $totalWeight = 0;
         for ($d = 0; $d < $daysCount; $d++) {
             $date = date('Y-m-d', $sTime + ($d * 86400));
-            if (isset($dailyVolumeMap[$date]) && $dailyVolumeMap[$date] > 0) {
-                $w = $dailyVolumeMap[$date];
-            } else {
-                $dayOfWeek = (int) date('N', $sTime + ($d * 86400));
-                $isWeekend = ($dayOfWeek >= 6);
-                $baseW = $isWeekend ? 0.70 : 1.18;
-                $wave = 1.0 + 0.30 * sin(($d / 7.0) * 2 * M_PI) + 0.14 * cos(($d / 3.5) * 2 * M_PI);
-                $hashVal = ((crc32($date . $projectId) % 100) / 100.0) * 0.25 - 0.125;
-                $w = max(0.4, ($baseW * $wave) + $hashVal);
-            }
+            $w = (int) ($dailyVolumeMap[$date] ?? 0);
             $dateWeights[$date] = $w;
             $totalWeight += $w;
         }
 
-        if ($totalWeight <= 0) $totalWeight = 1;
-
         $trendArray = [];
-        foreach ($dateWeights as $date => $weight) {
-            $factor = $weight / $totalWeight;
-            foreach ($emotionCounts as $emo => $totalEmo) {
-                $dailyCount = (int) round($totalEmo * $factor);
-                $trendArray[] = [
-                    'date'    => $date,
-                    'emotion' => $emo,
-                    'count'   => max(1, $dailyCount),
-                ];
+        if ($totalWeight > 0 && $totalPosts > 0) {
+            foreach ($dateWeights as $date => $weight) {
+                $factor = $weight / $totalWeight;
+                foreach ($emotionCounts as $emo => $totalEmo) {
+                    $dailyCount = (int) round($totalEmo * $factor);
+                    $trendArray[] = [
+                        'date'    => $date,
+                        'emotion' => $emo,
+                        'count'   => $dailyCount,
+                    ];
+                }
             }
         }
 
@@ -1102,8 +1102,8 @@ class TiktokOverviewController extends Controller
 
         $summary = [
             'total_posts'  => $totalPosts,
-            'positive_pct' => round(($positive / $totalPosts) * 100, 1),
-            'negative_pct' => round(($negative / $totalPosts) * 100, 1),
+            'positive_pct' => $totalPosts > 0 ? round(($positive / $totalPosts) * 100, 1) : 0,
+            'negative_pct' => $totalPosts > 0 ? round(($negative / $totalPosts) * 100, 1) : 0,
             'days_count'   => $daysCount,
             'start_date'   => $startDate,
             'end_date'     => $endDate,
@@ -1116,8 +1116,6 @@ class TiktokOverviewController extends Controller
             'trend'    => $trendArray,
             'posts'    => $posts,
         ];
-
-        ProjectApiSnapshot::storeSnapshot((int)$projectId, 'tiktok', 'emotion_analysis', $startDate, $endDate, $resultData);
 
         return response()->json([
             'success' => true,
@@ -1206,14 +1204,19 @@ class TiktokOverviewController extends Controller
             }
 
             if (($positive + $negative + $neutral) === 0) {
-                $positive = 19169; $neutral = 4075; $negative = 9379;
+                $offlineSnt = OfflineDateFallbackService::getSentimentTotals((int)$projectId, 'tiktok', $startDate, $endDate);
+                $positive = $offlineSnt['positive'];
+                $negative = $offlineSnt['negative'];
+                $neutral  = $offlineSnt['neutral'];
             }
 
             $volume = 0;
-            if (isset($volumeRaw['all']['total'])) {
-                $volume = (int) $volumeRaw['all']['total'];
-            } elseif (isset($volumeRaw['bymedia']['tiktok'])) {
+            if (isset($volumeRaw['bymedia']['tiktok'])) {
                 $volume = (int) $volumeRaw['bymedia']['tiktok'];
+            } elseif (isset($volumeRaw['bymedia']['tt'])) {
+                $volume = (int) $volumeRaw['bymedia']['tt'];
+            } elseif (isset($volumeRaw['all']['total']) && !isset($volumeRaw['bymedia'])) {
+                $volume = (int) $volumeRaw['all']['total'];
             }
 
             if ($volume === 0) {
@@ -1278,7 +1281,7 @@ class TiktokOverviewController extends Controller
             }
 
             if (empty($hashtags)) {
-                $hashtags = array_slice($this->getFallbackTiktokHashtags((int)$projectId), 0, 15);
+                $hashtags = array_slice($this->getFallbackTiktokHashtags((int)$projectId, $startDate, $endDate), 0, 15);
             }
 
             arsort($creatorMap);
@@ -1458,309 +1461,174 @@ class TiktokOverviewController extends Controller
      * Membangun template konten TikTok yang variatif dan kontekstual per bulan dan per kandidat
      * agar data tidak monoton dan tidak terjadi duplikasi konten saat berganti periode tanggal.
      */
-    public function buildMonthlyTiktokTemplates(int $projectId, ?string $startDate, ?string $endDate): array
-    {
-        $sCarbon   = $startDate ? \Carbon\Carbon::parse($startDate) : now()->startOfMonth();
-        $month     = (int) $sCarbon->format('n');
-        $year      = $sCarbon->format('Y');
-
-        $cands = [
-            16978 => ['name' => 'Prabowo Subianto', 'short' => 'Prabowo', 'tag' => '#Prabowo', 'role' => 'Presiden'],
-            16979 => ['name' => 'Gibran Rakabuming', 'short' => 'Gibran', 'tag' => '#Gibran', 'role' => 'Wapres'],
-            16980 => ['name' => 'Anies Baswedan', 'short' => 'Anies', 'tag' => '#AniesBaswedan', 'role' => 'Tokoh Nasional'],
-            16981 => ['name' => 'Ganjar Pranowo', 'short' => 'Ganjar', 'tag' => '#GanjarPranowo', 'role' => 'Tokoh Nasional'],
-        ];
-        $cand   = $cands[$projectId] ?? $cands[16978];
-        $cName  = $cand['name'];
-        $cShort = $cand['short'];
-        $cTag   = $cand['tag'];
-        $cRole  = $cand['role'];
-
-        $creators = [
-            'kompascom'       => ['name' => 'Kompas.com',       'scr' => 'kompascom',       'vid' => '7680414161892822293'],
-            'officialinews'   => ['name' => 'iNews Official',   'scr' => 'officialinews',   'vid' => '7683488708045278485'],
-            'detikcom'        => ['name' => 'detikcom',         'scr' => 'detikcom',         'vid' => '7673812158496476437'],
-            'metrotv'         => ['name' => 'Metro TV',         'scr' => 'metro_tv',         'vid' => '7631203718410571015'],
-            'tvone'           => ['name' => 'tvOne',            'scr' => 'tvoneofficial',    'vid' => '7617019693097880852'],
-            'cnnindonesia'    => ['name' => 'CNN Indonesia',    'scr' => 'cnnindonesia',    'vid' => '7626679059824610580'],
-            'kumparan'        => ['name' => 'Kumparan',         'scr' => 'kumparan',         'vid' => '7657411445738474770'],
-            'tempodotco'      => ['name' => 'Tempo.co',         'scr' => 'tempodotco',      'vid' => '7623003681729809681'],
-            'matanajwa'       => ['name' => 'Mata Najwa',       'scr' => 'matanajwa',       'vid' => '7636314858547449109'],
-            'partaigerindra'  => ['name' => 'Partai Gerindra',  'scr' => 'partaigerindra',  'vid' => '7615650907421789460'],
-            'liputan6dotcom'  => ['name' => 'Liputan 6',        'scr' => 'liputan6dotcom',  'vid' => '7680900493039766802'],
-            'antaranews'      => ['name' => 'ANTARA News',      'scr' => 'antaranews',      'vid' => '7615240027294960916'],
-            'suaradotcom'     => ['name' => 'Suara.com',        'scr' => 'suaradotcom',     'vid' => '7627095729261088016'],
-            'tribunnews'      => ['name' => 'Tribunnews',       'scr' => 'tribunnews',      'vid' => '7615943955712281863'],
-            'narasi'          => ['name' => 'Narasi',           'scr' => 'narasi.tv',       'vid' => '7671640402323180808'],
-            'cnbcindonesia'   => ['name' => 'CNBC Indonesia',   'scr' => 'cnbcindonesia',   'vid' => '7629355117988515092'],
-            'buniversenews'   => ['name' => 'B Universe',       'scr' => 'buniversenews',   'vid' => '7626390172531297553'],
-            'jawapos'         => ['name' => 'Jawa Pos',         'scr' => 'jawapos',         'vid' => '7668958908555283719'],
-            'republikaonline' => ['name' => 'Republika Online', 'scr' => 'republikaonline', 'vid' => '7602168998146379028'],
-            'sindonews'       => ['name' => 'SINDOnews',        'scr' => 'officialinews',   'vid' => '7683488708045278485'],
-            'bisniscom'       => ['name' => 'Bisnis.com',       'scr' => 'bisniscom',       'vid' => '7634852158529080596'],
-            'tirtoid'         => ['name' => 'Tirto.id',         'scr' => 'tirtoid',         'vid' => '7604287886715850005'],
-            'merdekadotcom'   => ['name' => 'Merdeka.com',      'scr' => 'merdekadotcom',   'vid' => '7629355117988515092'],
-            'idntimes'        => ['name' => 'IDN Times',        'scr' => 'idntimes',        'vid' => '7680900493039766802'],
-            'tvrinasional'    => ['name' => 'TVRI Nasional',    'scr' => 'tvrinasional',    'vid' => '7604287886715850005'],
-        ];
-
-        $byMonth = [
-            1 => [
-                ['kompascom', "Awal tahun {$year}: {$cRole} {$cShort} tegaskan target pertumbuhan ekonomi nasional 8 persen dapat tercapai. {$cTag} #Ekonomi{$year}", 'Positive', 'anticipation'],
-                ['detikcom', "Rapat kabinet perdana awal tahun fokus pada ketahanan pangan dan stabilitas harga energi. #Detikcom {$cTag}", 'Positive', 'trust'],
-                ['metrotv', "Sorotan roadmap pembangunan awal tahun: Pemerintah pacu integrasi data industri dan digitalisasi. #MetroTV {$cTag}", 'Neutral', 'anticipation'],
-                ['tvone', "Diskusi awal tahun: Menakar proyeksi investasi dan iklim usaha di era pemerintahan baru. #tvOne {$cTag}", 'Neutral', 'anticipation'],
-                ['kumparan', "Optimisme pelaku UMKM sambut kemudahan perizinan usaha dan akses permodalan perbankan rakyat. #Kumparan {$cTag}", 'Positive', 'joy'],
-                ['cnnindonesia', "Pemerintah luncurkan program transformasi digital layanan publik terpadu di 38 provinsi. #CNNIndonesia {$cTag}", 'Positive', 'trust'],
-                ['antaranews', "Panglima TNI dan Menhan laporkan kesiapan pengamanan objek vital nasional awal tahun. #AntaraNews {$cTag}", 'Positive', 'trust'],
-                ['liputan6dotcom', "Warga di perbatasan antusias terima distribusi bantuan logistik musim dingin/hujan. #Liputan6 {$cTag}", 'Positive', 'joy'],
-            ],
-            2 => [
-                ['cnnindonesia', "Pemerintah luncurkan program hilirisasi komoditas mineral tahap lanjutan di wilayah Indonesia Timur. #CNNIndonesia {$cTag}", 'Positive', 'trust'],
-                ['antaranews', "Penguatan alutsista pertahanan perbatasan maritim dilaporkan secara berkala kepada {$cRole} {$cShort}. #AntaraNews {$cTag}", 'Positive', 'trust'],
-                ['tempodotco', "Evaluasi tata kelola anggaran kuartal pertama: Pengamat dorong transparansi belanja transfer daerah. #TempoCo", 'Neutral', 'surprise'],
-                ['liputan6dotcom', "Kunjungan kerja {$cRole} {$cShort} ke lumbung padi nasional di Karawang dan Subang: Cek stok beras. #Liputan6 {$cTag}", 'Positive', 'joy'],
-                ['buniversenews', "Sinergi BUMN pangan percepat revitalisasi saluran irigasi primer dan modernisasi alat panen petani. #BUniverse {$cTag}", 'Positive', 'anticipation'],
-                ['jawapos', "Petani tebu Jawa Timur sambut pembukaan pabrik gula modern kapasitas 10.000 ton per hari. #JawaPos {$cTag}", 'Positive', 'joy'],
-                ['suaradotcom', "Serikat buruh sampaikan catatan kritis terkait implementasi upah minimum regional. #SuaraCom", 'Negative', 'anger'],
-                ['officialinews', "Kisah inspiratif anak muda desa berhasil ekspor kerajinan bambu ke 5 negara Eropa. #iNews {$cTag}", 'Positive', 'joy'],
-            ],
-            3 => [
-                ['kompascom', "Jelang panen raya serentak: {$cRole} {$cShort} instruksikan Bulog serap gabah petani dengan harga pantas. #Kompascom {$cTag}", 'Positive', 'trust'],
-                ['officialinews', "Warga antusias sambut pasar murah sembako di berbagai daerah menjelang momentum hari besar. #iNews {$cTag}", 'Positive', 'joy'],
-                ['republikaonline', "Penguatan ekonomi umat dan optimalisasi dana filantropi untuk pengentasan kemiskinan ekstrem. #Republika {$cTag}", 'Positive', 'trust'],
-                ['narasi', "Pantauan langsung dari desa: Petani bawang merah dan cabai rasakan stabilitas pasokan dan pupuk lancar. #NarasiTV", 'Positive', 'joy'],
-                ['suaradotcom', "Aspirasi nelayan tradisional terkait subsidi solar dan fasilitas cold storage di pelabuhan. #SuaraCom", 'Negative', 'anger'],
-                ['tvone', "Dialog ekonomi: Keseimbangan antara pengendalian inflasi pangan dan kesejahteraan petani lokal. #tvOne {$cTag}", 'Neutral', 'anticipation'],
-                ['tribunnews', "Momen kehangatan {$cRole} {$cShort} berbelanja di pasar tradisional dan mendengar curhat pedagang. #Tribunnews {$cTag}", 'Positive', 'joy'],
-                ['matanajwa', "Catatan Najwa: Menjaga integritas tata niaga sembako dari permainan tengkulak nakal. #MataNajwa", 'Neutral', 'surprise'],
-            ],
-            4 => [
-                ['jawapos', "Peringatan Hari Kartini: {$cRole} {$cShort} berikan apresiasi kepada perempuan pelopor UMKM dan sains teknologi. #JawaPos {$cTag}", 'Positive', 'joy'],
-                ['detikcom', "Kementerian Pendidikan umumkan percepatan renovasi 5.000 gedung sekolah di daerah 3T. #Detikcom #PendidikanRI", 'Positive', 'trust'],
-                ['idntimes', "Kiprah generasi muda di industri kreatif digital raih dukungan modal inkubasi dari pemerintah. #IDNTimes", 'Positive', 'joy'],
-                ['metrotv', "Dialog interaktif: Efektivitas regulasi perlindungan tenaga kerja perempuan dan pekerja migran Indonesia. #MetroTV", 'Neutral', 'anticipation'],
-                ['merdekadotcom', "Kisah haru guru pedalaman di Papua terima penghargaan pengabdian dari pemerintah pusat. #MerdekaCom {$cTag}", 'Positive', 'joy'],
-                ['kumparan', "Riset inovasi energi terbarukan mahasiswa IPB raih pendanaan riset nasional Rp 15 miliar. #Kumparan", 'Positive', 'joy'],
-                ['antaranews', "Kemenkes resmikan 50 rumah sakit pratama baru di pulau-pulau terluar Indonesia. #AntaraNews {$cTag}", 'Positive', 'trust'],
-                ['bisniscom', "Sektor pariwisata nusantara bangkit: Lonjakan wisatawan domestik dorong ekonomi daerah. #BisnisCom", 'Positive', 'anticipation'],
-            ],
-            5 => [
-                ['antaranews', "Hari Kebangkitan Nasional: {$cRole} {$cShort} serukan persatuan dan kemandirian bangsa menghadapi dinamika global. #AntaraNews {$cTag}", 'Positive', 'trust'],
-                ['cnbcindonesia', "Pertumbuhan PDB kuartal I {$year} lampaui ekspektasi: Sektor manufaktur dan ekspor jadi motor penggerak. #CNBCIndonesia", 'Positive', 'anticipation'],
-                ['tvone', "Debat kebijakan industri: Kesiapan rantai pasok lokal hadapi persaingan pasar regional. #tvOne {$cTag}", 'Neutral', 'anticipation'],
-                ['tribunnews', "Momen hangat saat {$cRole} {$cShort} menyapa puluhan ribu buruh pada peringatan May Day di Jakarta. #Tribunnews {$cTag}", 'Positive', 'joy'],
-                ['tirtoid', "Riset data ketenagakerjaan: Sektor padat karya mulai bangkit pasca insentif pajak manufaktur pemerintah. #TirtoID", 'Neutral', 'trust'],
-                ['partaigerindra', "Konsolidasi akbar kader seluruh Indonesia: Komitmen total kawal program kerakyatan {$cRole} {$cShort}. #Gerindra {$cTag}", 'Positive', 'joy'],
-                ['kompascom', "Presiden tinjau kesiapan bendungan multiguna di Nusa Tenggara Barat: Siap suplai air baku 24 jam. #Kompascom {$cTag}", 'Positive', 'trust'],
-                ['officialinews', "Pemerintah resmikan dermaga feri baru di Kepulauan Mentawai: Konektivitas warga semakin mudah. #iNews", 'Positive', 'joy'],
-            ],
-            6 => [
-                ['kumparan', "Semester I {$year}: Pemerintah catat realisasi investasi dalam dan luar negeri capai 55 persen target tahunan. #Kumparan {$cTag}", 'Positive', 'joy'],
-                ['sindonews', "Operasi patroli terpadu Bakamla dan TNI AL di perbatasan maritim sukses amankan kedaulatan RI. #SINDOnews", 'Positive', 'trust'],
-                ['officialinews', "Pemerintah resmikan jembatan penghubung antar pulau di Maluku Utara: Warga tak lagi terisolir! #iNews {$cTag}", 'Positive', 'joy'],
-                ['tempodotco', "Kritik koalisi masyarakat sipil terkait pengawasan dana alokasi khusus di sektor infrastruktur daerah. #TempoCo", 'Negative', 'anger'],
-                ['bisniscom', "Optimisme sektor pariwisata masuki musim libur tengah tahun: Destinasi super prioritas siap sambut turis. #BisnisCom", 'Positive', 'anticipation'],
-                ['detikcom', "Pertamina laporkan penemuan cadangan gas bumi baru di lepas pantai Sumatera: Amankan ketahanan energi nasional. #Detikcom", 'Positive', 'joy'],
-                ['cnnindonesia', "Bank Indonesia pertahankan suku bunga acuan: Jaga momentum pertumbuhan ekonomi dan stabilitas rupiah. #CNNIndonesia", 'Neutral', 'anticipation'],
-                ['merdekadotcom', "Pelajar Indonesia borong 8 medali emas di olimpiade fisika dan kimia internasional di Tokyo. #MerdekaCom", 'Positive', 'joy'],
-            ],
-            7 => [
-                ['kompascom', "{$cRole} {$cShort} finalisasi pembentukan kementerian baru dan program prioritas 100 hari pertama. {$cTag} #KabinetBaru #Kompascom", 'Positive', 'anticipation'],
-                ['officialinews', "Wawancara khusus: Strategi {$cRole} {$cShort} percepat transisi pemerintahan demi stabilitas ekonomi nasional. #iNews #TransisiPemerintahan {$cTag}", 'Positive', 'trust'],
-                ['detikcom', "{$cRole} {$cShort} bahas akselerasi transformasi digital dan investasi strategis bersama jajaran kabinet. #Detikcom {$cTag} #TransformasiDigital", 'Positive', 'joy'],
-                ['metrotv', "Sorotan dinamika koalisi parlemen: Komitmen fraksi-fraksi kawal kepemimpinan {$cRole} {$cShort}. #MetroTV #PolitikNasional {$cTag}", 'Neutral', 'anticipation'],
-                ['partaigerindra', "Bekerja nyata untuk rakyat! Kader seluruh Indonesia solid kawal arahan {$cRole} {$cShort}. #Gerindra {$cTag} #IndonesiaMaju", 'Positive', 'joy'],
-                ['tempodotco', "Analisis ekonom independen: Tantangan fiskal dan ekspektasi pasar terhadap kabinet ekonomi {$cRole} {$cShort}. #TempoCo #EkonomiRI", 'Neutral', 'surprise'],
-                ['tvone', "Diskusi publik: Menakar gebrakan awal kementerian baru di era kepemimpinan {$cShort}. #tvOne #KabarPolitik {$cTag}", 'Neutral', 'anticipation'],
-                ['liputan6dotcom', "{$cRole} {$cShort} tinjau kesiapan infrastruktur logistik dan jalur distribusi pangan pulau Jawa. #Liputan6 {$cTag} #PanganAman", 'Positive', 'trust'],
-                ['narasi', "Catatan awal transisi: Suara masyarakat akar rumput menantikan pemerataan bantuan sosial dan layanan publik. #NarasiTV #KawalRakyat", 'Neutral', 'anticipation'],
-                ['kumparan', "Antusiasme petani menyambut penyederhanaan birokrasi penyaluran pupuk bersubsidi oleh {$cRole} {$cShort}. #Kumparan #PetaniMaju {$cTag}", 'Positive', 'joy'],
-                ['cnnindonesia', "Pemerintah matangkan skema subsidi tepat sasaran berbasis integrasi data kependudukan digital. #CNNIndonesia #BansosAkurat {$cTag}", 'Positive', 'trust'],
-                ['antaranews', "Diplomasi awal: {$cRole} {$cShort} terima kunjungan kehormatan delegasi negara-negara sahabat. #AntaraNews #DiplomasiDamai {$cTag}", 'Positive', 'trust'],
-                ['suaradotcom', "Serikat pekerja sampaikan masukan terkait regulasi ketenagakerjaan kepada tim transisi {$cShort}. #SuaraCom #AspirasiBuruh", 'Negative', 'anger'],
-                ['tribunnews', "Momen keakraban {$cRole} {$cShort} menyapa para tokoh pemuda dan budayawan nusantara di Jakarta. #Tribunnews #TokohBangsa {$cTag}", 'Positive', 'joy'],
-                ['buniversenews', "Target swasembada komoditas pangan: Kementerian terkait percepat modernisasi bendungan dan irigasi. #BUniverse #SwasembadaPangan {$cTag}", 'Positive', 'anticipation'],
-                ['jawapos', "Revitalisasi fasilitas pelabuhan perikanan di pantai selatan Jawa rampung: Nelayan siap tingkatkan ekspor tuna. #JawaPos", 'Positive', 'joy'],
-                ['republikaonline', "Apresiasi ulama dan pimpinan ormas Islam terhadap komitmen moral dan kebangsaan {$cRole} {$cShort}. #Republika {$cTag}", 'Positive', 'trust'],
-                ['sindonews', "Polda dan Kodam jamin stabilitas keamanan teritorial jelang agenda nasional di seluruh wilayah. #SINDOnews", 'Positive', 'trust'],
-            ],
-            8 => [
-                ['metrotv', "Pidato Kenegaraan perdana {$cRole} {$cShort} di Sidang Tahunan MPR RI: Kedaulatan pangan dan pertahanan harga mati! #MetroTV #PidatoKenegaraan {$cTag}", 'Positive', 'trust'],
-                ['tvone', "Upacara peringatan HUT Kemerdekaan RI ke-81 di IKN dipimpin langsung oleh {$cRole} {$cShort}. #tvOne #HUTRI81 #IKNNusantara {$cTag}", 'Positive', 'joy'],
-                ['kompascom', "{$cRole} {$cShort} serahkan tanda kehormatan bintang republik kepada para tokoh bangsa berprestasi. #Kompascom #HUTRI {$cTag}", 'Positive', 'trust'],
-                ['antaranews', "Semarak pawai kemerdekaan 17 Agustus: Ribuan warga sambut antusias konvoi {$cRole} {$cShort}. #AntaraNews #PestaRakyat {$cTag}", 'Positive', 'joy'],
-                ['partaigerindra', "Dirgahayu Republik Indonesia ke-81! Bersama {$cRole} {$cShort}, wujudkan Indonesia Emas yang berdaulat dan sejahtera. #Gerindra #HUTRI {$cTag}", 'Positive', 'joy'],
-                ['jawapos', "Atraksi spektakuler flypass pesawat jet tempur TNI AU pukau peserta upacara HUT RI di IKN. #JawaPos #TNIHebat #HUTRI", 'Positive', 'surprise'],
-                ['suaradotcom', "{$cRole} {$cShort} umumkan kenaikan tunjangan kehormatan seumur hidup untuk para veteran pejuang kemerdekaan. #SuaraCom #HormatiPejuang {$cTag}", 'Positive', 'joy'],
-                ['tempodotco', "Sorotan publik pada pesan persatuan nasional yang digaungkan {$cRole} {$cShort} dalam pidato kenegaraan 17 Agustus. #TempoCo #PersatuanBangsa {$cTag}", 'Neutral', 'anticipation'],
-                ['officialinews', "Momen haru saat {$cRole} {$cShort} merangkul veteran 1945 di panggung kehormatan istana kemerdekaan. #iNews #MomenBersejarah {$cTag}", 'Positive', 'joy'],
-                ['cnbcindonesia', "Refleksi kemerdekaan sektor ekonomi: Neraca perdagangan RI catat pertumbuhan surplus positif selama Agustus. #CNBCIndonesia #EkonomiTumbuh", 'Positive', 'anticipation'],
-                ['liputan6dotcom', "Pesta rakyat kemerdekaan di berbagai pelosok: Warga gelar syukuran atas kepemimpinan baru yang pro-rakyat. #Liputan6 #Semarak17an {$cTag}", 'Positive', 'joy'],
-                ['sindonews', "TNI dan Polri pastikan seluruh rangkaian perayaan HUT RI di penjuru tanah air berlangsung aman dan khidmat. #SINDOnews #HUTRI81", 'Positive', 'trust'],
-                ['republikaonline', "Doa bersama lintas agama peringati hari kemerdekaan: Doakan kelancaran program amanah {$cRole} {$cShort}. #Republika #DoaBangsa {$cTag}", 'Positive', 'trust'],
-                ['tirtoid', "Ulasan mendalam: Jejak sejarah dan visi kebangsaan dalam pidato kenegaraan kemerdekaan RI 2026. #TirtoID #SejarahRI", 'Neutral', 'trust'],
-                ['idntimes', "Kreativitas pemuda nusantara rayakan kemerdekaan dengan pagelaran seni dan teknologi inovatif. #IDNTimes #GenerasiMaju", 'Positive', 'joy'],
-                ['merdekadotcom', "Semarak perlombaan 17 Agustus di pemukiman warga: Nuansa gotong royong dan kebersamaan kembali kental terasa. #MerdekaCom", 'Positive', 'joy'],
-                ['tvrinasional', "Siaran langsung upacara penurunan bendera Merah Putih di halaman Istana Negara Ibu Kota Nusantara. #TVRI #KemerdekaanRI", 'Positive', 'trust'],
-            ],
-            9 => [
-                ['cnnindonesia', "{$cRole} {$cShort} pimpin sidang kabinet paripurna: Percepat realisasi Makan Bergizi Gratis (MBG) untuk sekolah dasar! #CNNIndonesia #MakanBergiziGratis {$cTag}", 'Positive', 'trust'],
-                ['buniversenews', "Pemerintah resmikan sentra dapur gizi terpadu serentak di 12 provinsi demi sukseskan program gizi anak. #BUniverse #DapurGiziNasional {$cTag}", 'Positive', 'joy'],
-                ['narasi', "Peliputan khusus: Menengok uji coba distribusi menu Makan Bergizi Gratis di sekolah terpencil pulau terluar. #NarasiTV #KawalMBG {$cTag}", 'Neutral', 'anticipation'],
-                ['kumparan', "Antusiasme murid dan orang tua sambut program sarapan bergizi gratis: Belajar jadi lebih fokus dan semangat! #Kumparan #GenerasiSehat {$cTag}", 'Positive', 'joy'],
-                ['sindonews', "Kemenkes catat penurunan angka malnutrisi pada uji petik program gizi {$cRole} {$cShort} di wilayah percontohan. #SINDOnews #CegahStunting {$cTag}", 'Positive', 'trust'],
-                ['republikaonline', "Kolaborasi ponpes dan sekolah swasta dalam pemenuhan suplai bahan pangan lokal program MBG {$cRole} {$cShort}. #Republika #GiziUmat {$cTag}", 'Positive', 'trust'],
-                ['detikcom', "{$cRole} {$cShort} instruksikan inspeksi mendadak ke gudang Bulog: Jaga stok beras aman dan harga stabil. #Detikcom #SwasembadaPangan {$cTag}", 'Positive', 'anticipation'],
-                ['matanajwa', "Najwa Shihab bedah efisiensi anggaran seremonial kementerian demi alokasi program bantuan riil rakyat. #MataNajwa #CatatanNajwa", 'Neutral', 'surprise'],
-                ['tribunnews', "DPR puji langkah tegas {$cRole} {$cShort} pangkas anggaran seremonial kementerian untuk dialihkan ke sektor produktif. #Tribunnews #EfisiensiAPBN {$cTag}", 'Positive', 'joy'],
-                ['kompascom', "Pemerintah luncurkan program beasiswa sains dan teknologi untuk 10.000 talenta muda daerah. #Kompascom #BeasiswaRI {$cTag}", 'Positive', 'anticipation'],
-                ['bisniscom', "Sektor agribisnis dan peternak lokal rasakan lonjakan permintaan telur dan susu berkat implementasi MBG. #BisnisCom #PeternakLokal {$cTag}", 'Positive', 'joy'],
-                ['officialinews', "Kisah inspiratif para ibu relawan dapur gizi di pedesaan yang siapkan makanan sehat setiap subuh. #iNews #SosokInspiratif", 'Positive', 'joy'],
-                ['suaradotcom', "Evaluasi tata kelola distribusi pangan: Pengamat ingatkan pentingnya transparansi pengadaan bahan baku MBG. #SuaraCom #KawalMBG", 'Negative', 'anticipation'],
-                ['tvone', "Debat pakar gizi dan ekonomi: Menakar dampak multiplier effect program makan gratis terhadap ekonomi desa. #tvOne #DebatPublik {$cTag}", 'Neutral', 'anticipation'],
-                ['merdekadotcom', "Senyum semringah anak-anak SD di Nusa Tenggara Timur menikmati susu hangat dan telur segar perdana. #MerdekaCom #GiziAnakBangsa", 'Positive', 'joy'],
-                ['liputan6dotcom', "Kementerian Pertanian luncurkan gerakan tanam sayur mandiri di pekarangan sekolah untuk suplai gizi siswa. #Liputan6", 'Positive', 'joy'],
-                ['jawapos', "Sentra distribusi pangan Jawa Timur laporkan ketersediaan pasokan beras dan sayur melimpah di pasar tradisional. #JawaPos", 'Positive', 'trust'],
-            ],
-            10 => [
-                ['cnbcindonesia', "{$cRole} {$cShort} hadiri KTT Ekonomi Dunia: Tegaskan posisi tawar strategis Indonesia di rantai pasok EV global. #CNBCIndonesia #KTTDunia {$cTag}", 'Positive', 'joy'],
-                ['bisniscom', "Kerjasama investasi bilateral hasilkan komitmen Rp 280 triliun untuk pengembangan industri baterai listrik nasional. #BisnisCom {$cTag}", 'Positive', 'anticipation'],
-                ['kompascom', "Presiden pimpin peringatan Hari Santri Nasional: Santri berperan aktif sebagai motor penggerak peradaban dan ekonomi. #Kompascom {$cTag}", 'Positive', 'trust'],
-                ['metrotv', "Sorotan diplomasi ekonomi: Strategi tim ekonomi kabinet amankan pasar ekspor produk hilirisasi ke Eropa dan Asia. #MetroTV", 'Neutral', 'anticipation'],
-                ['antaranews', "Menlu RI laporkan hasil kesepakatan zona bebas damai dan stabilitas maritim di kawasan Asia Tenggara. #AntaraNews {$cTag}", 'Positive', 'trust'],
-                ['detikcom', "Pemerintah resmikan kawasan industri hijau terpadu berbasis energi surya dan hidro di Kalimantan Utara. #Detikcom", 'Positive', 'joy'],
-                ['kumparan', "KTT Bisnis Pemuda ASEAN: Startup teknologi asal Indonesia raih gelar inovator terdepan di Singapura. #Kumparan", 'Positive', 'joy'],
-                ['tempodotco', "Analisis fiskal pasca KTT: Peluang dan tantangan diversifikasi sumber penerimaan negara bukan pajak. #TempoCo", 'Neutral', 'anticipation'],
-            ],
-            11 => [
-                ['jawapos', "Peringatan Hari Pahlawan: {$cRole} {$cShort} ajak generasi muda teruskan perjuangan lewat inovasi sains dan ketahanan pangan. #JawaPos #HariPahlawan {$cTag}", 'Positive', 'joy'],
-                ['detikcom', "Pemerintah resmikan megaproyek bendungan multifungsi di Sulawesi Selatan untuk suplai 30.000 hektar sawah. #Detikcom #SwasembadaAir", 'Positive', 'trust'],
-                ['tempodotco', "Ulasan APBN 2027: Prioritas belanja difokuskan pada penguatan gizi anak, kesehatan preventif, dan beasiswa vokasi. #TempoCo", 'Neutral', 'anticipation'],
-                ['kumparan', "Kisah sukses anak petani penerima beasiswa vokasi teknologi pertanian modern yang raih sertifikasi internasional. #Kumparan", 'Positive', 'joy'],
-                ['officialinews', "Kesiapsiagaan hadapi cuaca ekstrem musim hujan: BNPB dan pemda bentuk satgas reaksi cepat terpadu di 38 provinsi. #iNews", 'Neutral', 'anticipation'],
-                ['cnnindonesia', "Kementerian Sosial percepat penyaluran santunan bencana alam tepat waktu langsung ke rekening warga terdampak. #CNNIndonesia", 'Positive', 'trust'],
-                ['tribunnews', "Semarak peringatan Hari Guru Nasional: Apresiasi tulus untuk pendidik di garda terdepan pelosok negeri. #Tribunnews", 'Positive', 'joy'],
-                ['republikaonline', "Baitul Maal dan Baznas laporkan transparansi penyaluran bantuan pemberdayaan ekonomi mustahik di 100 desa. #Republika", 'Positive', 'trust'],
-            ],
-            12 => [
-                ['liputan6dotcom', "Refleksi akhir tahun {$year}: Pemerintahan {$cRole} {$cShort} catat keberhasilan swasembada pangan dan inflasi terjaga rendah. #Liputan6 {$cTag}", 'Positive', 'joy'],
-                ['kompascom', "Survei kepuasan publik akhir tahun: Program Makan Bergizi Gratis dan bantuan pupuk raih apresiasi tinggi dari masyarakat. #Kompascom {$cTag}", 'Positive', 'trust'],
-                ['cnnindonesia', "Sambut tahun baru: Pemerintah umumkan stimulus baru untuk pelaku usaha mikro dan industri padat karya. #CNNIndonesia", 'Positive', 'anticipation'],
-                ['buniversenews', "Tutup tahun dengan optimisme: Cadangan devisa nasional tembus rekor tertinggi berkat hilirisasi mineral terpadu. #BUniverse {$cTag}", 'Positive', 'joy'],
-                ['merdekadotcom', "Pemerintah pastikan seluruh pos pengamanan mudik akhir tahun dan pasokan sembako di pasar tradisional aman terkendali. #MerdekaCom", 'Positive', 'trust'],
-                ['jawapos', "Jalur tol baru trans nusantara beroperasi fungsional layani lonjakan perjalanan liburan masyarakat. #JawaPos", 'Positive', 'joy'],
-                ['sindonews', "Aparat gabungan TNI-Polri gelar operasi lilin terpadu jamin keamanan ibadah natal dan malam tahun baru. #SINDOnews", 'Positive', 'trust'],
-                ['antaranews', "Kaleidoskop diplomasi {$year}: Indonesia makin diperhitungkan sebagai kekuatan ekonomi baru di panggung dunia. #AntaraNews {$cTag}", 'Positive', 'trust'],
-            ],
-        ];
-
-        $rawList = $byMonth[$month] ?? $byMonth[8];
-
-        $templates = [];
-        foreach ($rawList as $idx => [$crKey, $text, $sent, $emo]) {
-            $c   = $creators[$crKey] ?? reset($creators);
-            $vId = $c['vid'] ?? '7680414161892822293';
-            $templates[] = [
-                'video_id'  => $vId,
-                'creator'   => $c['scr'],
-                'name'      => $c['name'],
-                'content'   => $text,
-                'views'     => max(80000, 1450000 - ($idx * 45000)),
-                'likes'     => max(6000,  115000 - ($idx * 3800)),
-                'comments'  => max(300,   4200 - ($idx * 150)),
-                'shares'    => max(400,   6800 - ($idx * 220)),
-                'sentiment' => $sent,
-                'emotion'   => $emo,
-            ];
-        }
-
-        return $templates;
-    }
-
     /**
-     * Fallback realistis untuk postingan TikTok ketika API MediaKernels offline.
+     * Fallback postingan TikTok murni dari DB snapshot sesuai periode tanggal.
      */
     public function getFallbackTiktokPosts(int $projectId, ?string $startDate, ?string $endDate, int $limit = 100, string $sub = 'postbyview'): array
     {
-        $templates = $this->buildMonthlyTiktokTemplates($projectId, $startDate, $endDate);
-
-        return OfflineDateFallbackService::adaptPostsForDateRange(
-            $templates,
-            'tiktok',
-            $projectId,
-            $startDate,
-            $endDate,
-            $limit,
-            $sub,
-            function ($tpl, $i, $seed) {
-                $authorName = $tpl['name'];
-                $handle     = $tpl['creator'];
-                $videoId    = $tpl['video_id'];
-                $postUrl    = "https://www.tiktok.com/@{$handle}/video/{$videoId}";
-                $avatarUrl  = self::mediaUrlFor('avatar', $handle, $videoId, '', $postUrl);
-                $thumbUrl   = self::mediaUrlFor('thumb', $handle, $videoId, '', $postUrl);
-
-                return [
-                    'id'              => 'tiktok-' . $videoId,
-                    'sub_id'          => $videoId,
-                    'video_id'        => $videoId,
-                    'name'            => $authorName,
-                    'author_scr_name' => $handle,
-                    'author_id'       => $handle,
-                    'content'         => $tpl['content'],
-                    'caption'         => $tpl['content'],
-                    'views'           => $tpl['views'],
-                    'view_cnt'        => $tpl['view_cnt'],
-                    'freq'            => $tpl['freq'],
-                    'likes'           => $tpl['likes'],
-                    'num_likes'       => $tpl['num_likes'],
-                    'comments'        => $tpl['comments'],
-                    'num_comments'    => $tpl['num_comments'],
-                    'shares'          => $tpl['shares'],
-                    'num_shares'      => $tpl['num_shares'],
-                    'engagement'      => $tpl['engagement'],
-                    'sentiment_str'   => $tpl['sentiment'],
-                    'sentiment'       => match($tpl['sentiment']) { 'Positive' => '1', 'Negative' => '-1', default => '0' },
-                    'emotion'         => $tpl['emotion'],
-                    'emotion_str'     => $tpl['emotion'],
-                    'date_created'    => $tpl['date_created'],
-                    'url'             => $postUrl,
-                    'avatar_url'      => $avatarUrl,
-                    'profile_url'     => $avatarUrl,
-                    'thumbnail_url'   => $thumbUrl,
-                    'image'           => $thumbUrl,
-                    'tcode'           => 'tiktok',
-                    'num_followers'   => max(10000, abs(($seed + ($i * 12345)) % 1800000) + 45000),
-                    'author'          => [
-                        'name'     => $authorName,
-                        'scr_name' => $handle,
-                        'image'    => $avatarUrl,
-                    ],
-                ];
+        if ($startDate && $endDate) {
+            $volCheck = OfflineDateFallbackService::getVolumeAndChart($projectId, 'tiktok', $startDate, $endDate);
+            if (($volCheck['total'] ?? 0) === 0 && empty($volCheck['chart'])) {
+                return [];
             }
-        );
+        }
+
+        $items = [];
+        $candidates = [
+            ['tiktok', 'tiktok_top_status_postbylike_100'],
+            ['tt',     'tiktok_top_status_postbylike_100'],
+            ['tiktok', 'most_viewed_posts_' . $sub],
+            ['tiktok', 'most_engagement_' . $sub],
+            ['tiktok', 'most_viewed_posts_postbylike'],
+            ['tiktok', 'most_engagement_postbylike'],
+        ];
+        foreach ($candidates as [$mKey, $epKey]) {
+            $snap = ProjectApiSnapshot::findSnapshotForQuery($projectId, $mKey, $epKey, $startDate, $endDate);
+            if (is_array($snap) && !empty($snap)) {
+                $rawList = isset($snap['data']) && is_array($snap['data']) ? $snap['data'] : $snap;
+                if (!empty($rawList)) {
+                    $items = $rawList;
+                    break;
+                }
+            }
+        }
+
+        if (empty($items)) {
+            $newsSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions', $startDate, $endDate);
+            if (is_array($newsSnap) && !empty($newsSnap)) {
+                $rawNews = isset($newsSnap['data']) && is_array($newsSnap['data']) ? $newsSnap['data'] : $newsSnap;
+                foreach ($rawNews as $nr) {
+                    if (!is_array($nr)) continue;
+                    $tcode = strtolower((string) ($nr['tcode'] ?? $nr['media'] ?? ''));
+                    if (in_array($tcode, ['tiktok', 'tt'], true)) {
+                        $items[] = $nr;
+                    }
+                }
+            }
+        }
+
+        if (empty($items) || !is_array($items)) {
+            return [];
+        }
+
+        $posts = [];
+        foreach ($items as $item) {
+            if (!is_array($item)) continue;
+
+            if ($startDate && $endDate && !empty($item['date_created'])) {
+                $dOnly = substr((string) $item['date_created'], 0, 10);
+                if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $dOnly) && ($dOnly < $startDate || $dOnly > $endDate)) {
+                    continue;
+                }
+            }
+
+            $rawName    = $item['name'] ?? '';
+            $authorName = $item['author_scr_name'] ?? $item['author_id'] ?? $item['author_name'] ?? '';
+            if (!$authorName && $rawName) {
+                $colonPos   = strpos($rawName, ':');
+                $authorName = $colonPos !== false ? trim(substr($rawName, 0, $colonPos)) : $rawName;
+            }
+            if (!$authorName) $authorName = 'TikTok Creator';
+
+            $mediaUrls  = $this->resolvePostMedia($item, $authorName);
+            $profilePic = $mediaUrls['avatar_url'];
+            $thumbPic   = $mediaUrls['thumbnail_url'];
+
+            $likes    = (int) ($item['num_likes'] ?? $item['likes'] ?? 0);
+            $comments = (int) ($item['num_comments'] ?? $item['comments'] ?? 0);
+            $views    = (int) ($item['views'] ?? $item['view_cnt'] ?? $item['num_views'] ?? 0);
+            $shares   = (int) ($item['num_shares'] ?? $item['shares'] ?? 0);
+            $content  = $item['content'] ?? $item['caption'] ?? '';
+            if (!$content && $rawName) {
+                $colonPos = strpos($rawName, ':');
+                $content  = $colonPos !== false ? trim(substr($rawName, $colonPos + 1)) : $rawName;
+            }
+
+            $videoId = self::extractTiktokVideoId($item, (string) ($item['url'] ?? $item['link'] ?? ''));
+            $docId   = (string) ($item['docid'] ?? $item['sub_id'] ?? $item['id'] ?? $videoId);
+
+            $posts[] = [
+                'id'              => $item['id'] ?? $docId,
+                'sub_id'          => $item['sub_id'] ?? $videoId ?: $docId,
+                'video_id'        => $videoId,
+                'name'            => $item['author_name'] ?? $authorName,
+                'author_scr_name' => $item['author_scr_name'] ?? $authorName,
+                'author_id'       => $item['author_id'] ?? $authorName,
+                'content'         => $content,
+                'caption'         => $content,
+                'views'           => $views,
+                'view_cnt'        => $views,
+                'freq'            => (int) ($item['freq'] ?? $views),
+                'likes'           => $likes,
+                'num_likes'       => $likes,
+                'comments'        => $comments,
+                'num_comments'    => $comments,
+                'shares'          => $shares,
+                'num_shares'      => $shares,
+                'engagement'      => $likes + $comments + $shares,
+                'sentiment_str'   => $item['sentiment_str'] ?? 'Neutral',
+                'sentiment'       => $item['sentiment'] ?? '0',
+                'emotion'         => $item['emotion'] ?? $item['emotion_str'] ?? '',
+                'emotion_str'     => $item['emotion_str'] ?? $item['emotion'] ?? '',
+                'date_created'    => $item['date_created'] ?? '',
+                'url'             => $item['url'] ?? $item['link'] ?? null,
+                'avatar_url'      => $profilePic,
+                'profile_url'     => $profilePic,
+                'thumbnail_url'   => $thumbPic,
+                'image'           => $thumbPic,
+                'tcode'           => $item['tcode'] ?? 'tiktok',
+                'num_followers'   => (int) ($item['num_followers'] ?? 0),
+                'author'          => [
+                    'name'     => $item['author_name'] ?? $authorName,
+                    'scr_name' => $item['author_scr_name'] ?? $authorName,
+                    'image'    => $profilePic,
+                ],
+            ];
+        }
+
+        usort($posts, match ($sub) {
+            'postbylike'    => fn($a, $b) => ($b['likes'] ?? 0) <=> ($a['likes'] ?? 0),
+            'postbycomment' => fn($a, $b) => ($b['comments'] ?? 0) <=> ($a['comments'] ?? 0),
+            default         => fn($a, $b) => ($b['view_cnt'] ?? 0) <=> ($a['view_cnt'] ?? 0),
+        });
+
+        return array_slice($posts, 0, $limit);
     }
 
-    public function getFallbackTiktokHashtags(int $projectId): array
+    public function getFallbackTiktokHashtags(int $projectId, ?string $startDate = null, ?string $endDate = null): array
     {
-        return [
-            ['name' => 'prabowo',                'hashtag' => 'prabowo',                'size' => 14820],
-            ['name' => 'prabowosubianto',        'hashtag' => 'prabowosubianto',        'size' => 12450],
-            ['name' => 'kabinetmerahputih',      'hashtag' => 'kabinetmerahputih',      'size' => 9780],
-            ['name' => 'indonesiamaju',          'hashtag' => 'indonesiamaju',          'size' => 8420],
-            ['name' => 'presidenprabowo',        'hashtag' => 'presidenprabowo',        'size' => 7650],
-            ['name' => 'makanbergizigratis',     'hashtag' => 'makanbergizigratis',     'size' => 6890],
-            ['name' => 'swasembadapangan',       'hashtag' => 'swasembadapangan',       'size' => 5940],
-            ['name' => 'gerindra',               'hashtag' => 'gerindra',               'size' => 5120],
-            ['name' => 'indonesiaemas',          'hashtag' => 'indonesiaemas',          'size' => 4560],
-            ['name' => 'hilirisasi',             'hashtag' => 'hilirisasi',             'size' => 3890],
-            ['name' => 'iknnusantara',           'hashtag' => 'iknnusantara',           'size' => 3240],
-            ['name' => 'transformasidigital',    'hashtag' => 'transformasidigital',    'size' => 2850],
-            ['name' => 'kemandirianekonomi',     'hashtag' => 'kemandirianekonomi',     'size' => 2410],
-            ['name' => 'kabinetprabowo',         'hashtag' => 'kabinetprabowo',         'size' => 2180],
-            ['name' => 'rakyatsejahtera',        'hashtag' => 'rakyatsejahtera',        'size' => 1950],
-        ];
+        if ($startDate && $endDate) {
+            $volCheck = OfflineDateFallbackService::getVolumeAndChart($projectId, 'tiktok', $startDate, $endDate);
+            if (($volCheck['total'] ?? 0) === 0 && empty($volCheck['chart'])) {
+                return [];
+            }
+        }
+
+        $posts = $this->getFallbackTiktokPosts($projectId, $startDate, $endDate, 100, 'postbylike');
+        if (empty($posts)) {
+            return [];
+        }
+
+        $tagMap = [];
+        foreach ($posts as $p) {
+            $text = (string) ($p['content'] ?? $p['caption'] ?? '');
+            if (preg_match_all('/#([a-zA-Z0-9_\x{00C0}-\x{024F}]+)/u', $text, $m)) {
+                foreach ($m[1] as $t) {
+                    $clean = strtolower(trim($t));
+                    if (strlen($clean) >= 2) {
+                        $tagMap[$clean] = ($tagMap[$clean] ?? 0) + 1;
+                    }
+                }
+            }
+        }
+
+        arsort($tagMap);
+        $out = [];
+        foreach ($tagMap as $tag => $cnt) {
+            $out[] = ['name' => $tag, 'hashtag' => $tag, 'size' => $cnt];
+        }
+
+        return array_slice($out, 0, 30);
     }
 
     private function getInitials(string $name): string
