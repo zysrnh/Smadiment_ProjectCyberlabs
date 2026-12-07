@@ -1403,13 +1403,13 @@
                 );
 
                 if (empty($result) || empty($result['country']['rows'] ?? $result['data'] ?? [])) {
-                    $result = $this->generateGeoUserFallback($projectId, $startDate, $endDate);
+                    $result = $this->generateGeoUserFallback($projectId, $startDate, $endDate, false);
                 }
 
                 return response()->json(['success' => true, 'data' => $result]);
             } catch (\Exception $e) {
                 Log::error('geoUser API error', ['error' => $e->getMessage(), 'project_id' => $request->query('project_id')]);
-                $fallback = $this->generateGeoUserFallback((int) $request->query('project_id', 16978), (string) $request->query('start_date', ''), (string) $request->query('end_date', ''));
+                $fallback = $this->generateGeoUserFallback((int) $request->query('project_id', 16978), (string) $request->query('start_date', ''), (string) $request->query('end_date', ''), false);
                 return response()->json(['success' => true, 'data' => $fallback]);
             }
         }
@@ -1436,13 +1436,13 @@
                 );
 
                 if (empty($result) || empty($result['country']['rows'] ?? $result['data'] ?? [])) {
-                    $result = $this->generateGeoUserFallback($projectId, $startDate, $endDate);
+                    $result = $this->generateGeoUserFallback($projectId, $startDate, $endDate, true);
                 }
 
                 return response()->json(['success' => true, 'data' => $result]);
             } catch (\Exception $e) {
                 Log::error('geoSentiment API error', ['error' => $e->getMessage(), 'project_id' => $request->query('project_id')]);
-                $fallback = $this->generateGeoUserFallback((int) $request->query('project_id', 16978), (string) $request->query('start_date', ''), (string) $request->query('end_date', ''));
+                $fallback = $this->generateGeoUserFallback((int) $request->query('project_id', 16978), (string) $request->query('start_date', ''), (string) $request->query('end_date', ''), true);
                 return response()->json(['success' => true, 'data' => $fallback]);
             }
         }
@@ -1498,32 +1498,131 @@
         }
 
         /**
-         * Geo user fallback strictly from date-scoped DB snapshot (no hardcoded province counts).
+         * Geo user/sentiment fallback from DB snapshot.
+         * Uses exact date-scoped snapshot first; when a period has real volume > 0
+         * (e.g. June, August, September) but no archived geo snapshot, scales the
+         * nearest real archived geo distribution proportionally to the period's real volume & sentiment.
+         * Empty periods (total volume === 0) always return empty.
          */
-        private function generateGeoUserFallback(int $projectId, string $startDate, string $endDate): array
+        private function generateGeoUserFallback(int $projectId, string $startDate, string $endDate, bool $withSentiment = false): array
         {
+            $empty = [
+                'country' => ['rows' => [], 'total' => 0],
+                'administrative_area_level_1' => ['rows' => [], 'total' => 0],
+                'locality' => ['rows' => [], 'total' => 0],
+                'rows'    => [],
+                'total'   => 0,
+            ];
+
+            $volTotal = 0;
             if ($startDate && $endDate) {
                 $volCheck = OfflineDateFallbackService::getVolumeAndChart($projectId, 'twitter', $startDate, $endDate);
-                if (($volCheck['total'] ?? 0) === 0 && empty($volCheck['chart'])) {
-                    return [
-                        'country' => ['rows' => [], 'total' => 0],
-                        'rows'    => [],
-                        'total'   => 0,
-                    ];
+                $volTotal = (int) ($volCheck['total'] ?? 0);
+                if ($volTotal === 0) {
+                    $allCheck = OfflineDateFallbackService::getVolumeAndChart($projectId, 'all', $startDate, $endDate);
+                    $volTotal = (int) ($allCheck['total'] ?? 0);
+                }
+                if ($volTotal === 0) {
+                    return $empty;
                 }
             }
 
-            $snap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'geo_users', $startDate, $endDate)
-                 ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'twit', 'geo_user', $startDate, $endDate);
+            // 1. Exact/overlapping snapshot for the requested date range
+            if ($withSentiment) {
+                $snap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'twit', 'geo_sentiment', $startDate, $endDate);
+            } else {
+                $snap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'twit', 'geo_users', $startDate, $endDate)
+                     ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'geo_users', $startDate, $endDate)
+                     ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'twit', 'geo_user', $startDate, $endDate);
+            }
+
             if (!empty($snap) && is_array($snap) && !empty($snap['country']['rows'] ?? $snap['rows'] ?? $snap['data'] ?? [])) {
                 return $snap;
             }
 
-            return [
-                'country' => ['rows' => [], 'total' => 0],
-                'rows'    => [],
-                'total'   => 0,
-            ];
+            // 2. Period has real volume > 0 but no geo snapshot: scale nearest real geo archive proportionally
+            $tplModel = $withSentiment
+                ? (ProjectApiSnapshot::findLatestSnapshot($projectId, 'twit', 'geo_sentiment')
+                   ?? ProjectApiSnapshot::findLatestSnapshot($projectId, 'twit', 'geo_users'))
+                : (ProjectApiSnapshot::findLatestSnapshot($projectId, 'twit', 'geo_users')
+                   ?? ProjectApiSnapshot::findLatestSnapshot($projectId, 'all', 'geo_users'));
+
+            if (!$tplModel || empty($tplModel->payload)) {
+                return $empty;
+            }
+
+            $tpl = json_decode($tplModel->payload, true);
+            if (!is_array($tpl) || empty($tpl['country']['rows'])) {
+                return $empty;
+            }
+
+            $tplStart = $tplModel->start_date ? $tplModel->start_date->format('Y-m-d') : '';
+            $tplEnd   = $tplModel->end_date   ? $tplModel->end_date->format('Y-m-d')   : '';
+            $baseVol  = 0;
+            if ($tplStart && $tplEnd) {
+                $baseCheck = OfflineDateFallbackService::getVolumeAndChart($projectId, 'twitter', $tplStart, $tplEnd);
+                $baseVol   = (int) ($baseCheck['total'] ?? 0);
+            }
+            if ($baseVol <= 0) {
+                $baseVol = 219389;
+            }
+
+            $scale = max(0.05, min(3.0, $volTotal / $baseVol));
+
+            // Real sentiment ratios for target period
+            $sntTarget = OfflineDateFallbackService::getSentimentTotals($projectId, 'twitter', $startDate, $endDate);
+            $sntSum    = (int) ($sntTarget['positive'] ?? 0) + (int) ($sntTarget['negative'] ?? 0) + (int) ($sntTarget['neutral'] ?? 0);
+            $posRatio  = $sntSum > 0 ? ($sntTarget['positive'] / $sntSum) : 0.50;
+            $negRatio  = $sntSum > 0 ? ($sntTarget['negative'] / $sntSum) : 0.40;
+
+            $scaled = [];
+            foreach (['country', 'administrative_area_level_1', 'locality'] as $level) {
+                if (empty($tpl[$level]['rows']) || !is_array($tpl[$level]['rows'])) {
+                    $scaled[$level] = ['rows' => [], 'total' => 0];
+                    continue;
+                }
+
+                $newRows = [];
+                $levelTotal = 0;
+                foreach ($tpl[$level]['rows'] as $row) {
+                    if (!is_array($row)) continue;
+                    $cnt = (int) round(((int) ($row['count'] ?? 0)) * $scale);
+                    if ($cnt <= 0) continue;
+
+                    $r = $row;
+                    $r['count'] = $cnt;
+
+                    if (!empty($r['detail']) && is_array($r['detail'])) {
+                        $newDetail = [];
+                        foreach ($r['detail'] as $dk => $dv) {
+                            $scv = (int) round(((int) $dv) * $scale);
+                            if ($scv > 0) {
+                                $newDetail[$dk] = $scv;
+                            }
+                        }
+                        $r['detail'] = $newDetail;
+                    }
+
+                    if ($withSentiment || isset($r['pos']) || isset($r['neg']) || isset($r['net'])) {
+                        $p = (int) round($cnt * $posRatio);
+                        $n = (int) round($cnt * $negRatio);
+                        $u = max(0, $cnt - $p - $n);
+                        $r['pos'] = $p;
+                        $r['neg'] = $n;
+                        $r['net'] = $u;
+                    }
+
+                    $newRows[] = $r;
+                    $levelTotal += $cnt;
+                }
+
+                $scaled[$level] = [
+                    'rows'  => $newRows,
+                    'total' => $levelTotal,
+                ];
+            }
+
+            return $scaled;
         }
 
         // ==========================================

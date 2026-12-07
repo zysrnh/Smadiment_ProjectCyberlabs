@@ -44,15 +44,28 @@ class OfflineDateFallbackService
         $eDate = Carbon::parse($endDate)->format('Y-m-d');
 
         // Respect explicit 0-sum ranges in ProjectDailySentiment (e.g. empty half-month July 16-31)
-        $dailyCount = ProjectDailySentiment::where('project_id', $projectId)
+        $dailyRows = ProjectDailySentiment::where('project_id', $projectId)
             ->whereBetween('date', [$sDate, $eDate])
-            ->count();
-        $dailySum = (int) ProjectDailySentiment::where('project_id', $projectId)
-            ->whereBetween('date', [$sDate, $eDate])
-            ->sum('total');
+            ->orderBy('date', 'asc')
+            ->get();
+        $dailyCount = $dailyRows->count();
+        $dailySum = (int) $dailyRows->sum('total');
 
         if ($dailyCount > 0 && $dailySum === 0) {
             return ['total' => 0, 'chart' => []];
+        }
+
+        // For 'all' platform, resolve directly from ProjectDailySentiment totals
+        if ($normPlatform === 'all') {
+            $allChart = [];
+            foreach ($dailyRows as $r) {
+                $d = $r->date instanceof Carbon ? $r->date->format('Y-m-d') : substr((string) $r->date, 0, 10);
+                $allChart[] = ['date' => $d, 'count' => (int) $r->total];
+            }
+            return [
+                'total' => $dailySum,
+                'chart' => $allChart,
+            ];
         }
 
         // 1. Try authentic trend_mentions snapshot
@@ -95,6 +108,24 @@ class OfflineDateFallbackService
         if ($chartTotal > 0 && ($total === 0 || count($chartData) > 0)) {
             // If sub-range chart total differs from full-month platform snapshot, prefer chartTotal
             $total = $chartTotal;
+        }
+
+        // 3. Fallback to authentic per-media sentiment sum (e.g. June where mention_by_platform snapshot wasn't archived)
+        if ($total === 0 && $dailySum > 0) {
+            $snt = self::getSentimentTotals($projectId, $normPlatform, $sDate, $eDate);
+            $sntTotal = (int) ($snt['positive'] ?? 0) + (int) ($snt['negative'] ?? 0) + (int) ($snt['neutral'] ?? 0);
+            if ($sntTotal > 0) {
+                $total = $sntTotal;
+            }
+        }
+
+        // 4. Build daily chart proportionally from authentic ProjectDailySentiment when trend snapshot is missing
+        if (empty($chartData) && $total > 0 && $dailySum > 0) {
+            foreach ($dailyRows as $r) {
+                $d = $r->date instanceof Carbon ? $r->date->format('Y-m-d') : substr((string) $r->date, 0, 10);
+                $dayCnt = (int) round($total * ((int) $r->total / $dailySum));
+                $chartData[] = ['date' => $d, 'count' => $dayCnt];
+            }
         }
 
         return [
