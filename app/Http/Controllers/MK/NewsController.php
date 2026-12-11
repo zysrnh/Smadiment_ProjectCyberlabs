@@ -1117,9 +1117,29 @@ public function articlesData(Request $request)
                             $resolvedUrl = 'https://www.instagram.com/' . ltrim($rest, '@') . '/';
                         }
                     } elseif (str_starts_with($docid, 'fb-')) {
-                        $fbName      = (string) ($item['author_name'] ?? $item['name'] ?? '');
-                        $fbAid       = (string) ($item['author_id'] ?? '');
-                        $resolvedUrl = $this->resolveFacebookUrl($rawUrl, $fbName, $fbAid);
+                        $cj = is_string($item['contentJson'] ?? null) ? (json_decode($item['contentJson'], true) ?: []) : (is_array($item['contentJson'] ?? null) ? $item['contentJson'] : []);
+                        $cjUrl = trim((string) ($cj['permalink_url'] ?? $cj['url'] ?? ''));
+                        if ($cjUrl !== '' && str_starts_with($cjUrl, 'http')) {
+                            $resolvedUrl = $cjUrl;
+                        } else {
+                            $fbName      = (string) ($item['author_name'] ?? $item['name'] ?? '');
+                            $fbAid       = (string) ($item['author_id'] ?? '');
+                            $resolvedUrl = $this->resolveFacebookUrl($rawUrl, $fbName, $fbAid);
+                        }
+                    } elseif (str_starts_with($docid, 'tiktok-') || str_starts_with($docid, 'tt-')) {
+                        $vid = preg_replace('/^(tiktok-|tt-)/', '', $docid);
+                        $cj = is_string($item['contentJson'] ?? null) ? (json_decode($item['contentJson'], true) ?: []) : (is_array($item['contentJson'] ?? null) ? $item['contentJson'] : []);
+                        $cjUrl = trim((string) ($cj['share_url'] ?? $cj['url'] ?? ''));
+                        if ($cjUrl !== '' && str_starts_with($cjUrl, 'http')) {
+                            $resolvedUrl = $cjUrl;
+                        } else {
+                            $ttHandle = ltrim(trim((string) ($item['author_scr_name'] ?? $item['author']['scr_name'] ?? '')), '@ ');
+                            if ($ttHandle !== '' && !str_contains($ttHandle, ' ') && ctype_digit($vid)) {
+                                $resolvedUrl = "https://www.tiktok.com/@{$ttHandle}/video/{$vid}";
+                            } elseif (ctype_digit($vid)) {
+                                $resolvedUrl = "https://www.tiktok.com/@tiktok/video/{$vid}";
+                            }
+                        }
                     } else {
                         $title = trim(strip_tags((string) ($item['title'] ?? '')));
                         $host  = preg_replace('#^https?://#i', '', trim((string) ($item['hostname'] ?? $item['publisher'] ?? ''), '/ '));

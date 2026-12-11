@@ -350,6 +350,23 @@ class FacebookOverviewController extends Controller
                     $content = trim($content);
                 }
 
+                // Clean common UTF-8 mojibake artifacts from raw FB feed
+                $mojibakeMap = [
+                    'â€œ' => '“',
+                    'â€'  => '”',
+                    'â€™' => '’',
+                    'â€˜' => '‘',
+                    'â€”' => '—',
+                    'â€“' => '–',
+                    'â€¦' => '…',
+                    'Ã©'  => 'é',
+                    'Ã '  => 'à',
+                    'Ã¨'  => 'è',
+                    'ðŸ'  => '',
+                ];
+                $content    = mb_convert_encoding(str_replace(array_keys($mojibakeMap), array_values($mojibakeMap), $content), 'UTF-8', 'UTF-8');
+                $authorName = mb_convert_encoding(str_replace(array_keys($mojibakeMap), array_values($mojibakeMap), $authorName), 'UTF-8', 'UTF-8');
+
                 $posts[] = [
                     'id'             => $item['id']            ?? '',
                     'sub_id'         => $subId,

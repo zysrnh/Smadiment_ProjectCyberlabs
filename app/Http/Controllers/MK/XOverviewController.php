@@ -781,6 +781,7 @@
                 ]);
 
                 $tweets = [];
+                $seenTweetIds = [];
                 if (is_array($result)) {
                     foreach ($result as $item) {
                         if (!is_array($item)) continue;
@@ -788,6 +789,11 @@
                         $avatar = str_replace('_normal.', '.', $avatar);
                         $scr    = ltrim((string) ($item['author']['scr_name'] ?? $item['author_scr_name'] ?? $item['name'] ?? ''), '@');
                         $sid    = (string) ($item['sub_id'] ?? '');
+                        $dedupKey = $sid !== '' ? $sid : (string) ($item['id'] ?? '');
+                        if ($dedupKey !== '') {
+                            if (isset($seenTweetIds[$dedupKey])) continue;
+                            $seenTweetIds[$dedupKey] = true;
+                        }
                         $rawUrl = trim((string) ($item['url'] ?? $item['link'] ?? ''));
                         if ($rawUrl === '' || str_contains($rawUrl, '/status/1839') || str_contains($rawUrl, 'pbs.twimg.com')) {
                             if (preg_match('/^\d{15,20}$/', $sid) && !str_starts_with($sid, '1839') && $scr !== '') {
@@ -1675,6 +1681,7 @@
                 ]);
 
                 $posts  = [];
+                $seenPostIds = [];
 
                 if (is_array($result)) {
                     foreach ($result as $item) {
@@ -1687,11 +1694,31 @@
                         }
                         if (!is_array($authorObj)) $authorObj = [];
 
+                        $sid = (string) ($item['sub_id'] ?? '');
+                        $dedupKey = $sid !== '' ? $sid : (string) ($item['id'] ?? '');
+                        if ($dedupKey !== '') {
+                            if (isset($seenPostIds[$dedupKey])) continue;
+                            $seenPostIds[$dedupKey] = true;
+                        }
+
+                        $scr = ltrim((string) ($authorObj['scr_name'] ?? $item['author_scr_name'] ?? $item['name'] ?? ''), '@');
+                        $rawUrl = trim((string) ($item['url'] ?? $item['link'] ?? ''));
+                        if ($rawUrl === '' || str_contains($rawUrl, '/status/1839') || str_contains($rawUrl, 'pbs.twimg.com')) {
+                            if (preg_match('/^\d{15,20}$/', $sid) && !str_starts_with($sid, '1839') && $scr !== '') {
+                                $rawUrl = "https://x.com/{$scr}/status/{$sid}";
+                            } elseif (preg_match('/^\d{15,20}$/', $sid) && !str_starts_with($sid, '1839')) {
+                                $rawUrl = "https://x.com/i/web/status/{$sid}";
+                            } elseif ($scr !== '') {
+                                $rawUrl = "https://x.com/{$scr}";
+                            }
+                        }
+
                         $avatar = $item['avatar_url'] ?? $authorObj['image'] ?? '';
                         $avatar = str_replace('_normal.', '.', $avatar);
                         $posts[] = [
                             'id'             => $item['id']             ?? '',
-                            'sub_id'         => $item['sub_id']         ?? '',
+                            'sub_id'         => $sid,
+                            'url'            => $rawUrl,
                             'name'           => $item['name']           ?? $authorObj['scr_name'] ?? '',
                             'content'        => $item['content']        ?? '',
                             'view_cnt'       => (int) ($item['view_cnt'] ?? $item['freq'] ?? 0),
@@ -1726,11 +1753,25 @@
                                     try { $authorObj = json_decode($authorObj, true) ?? []; } catch (\Exception $e) { $authorObj = []; }
                                 }
                                 if (!is_array($authorObj)) $authorObj = [];
+                                $sid = (string) ($item['sub_id'] ?? '');
+                                $dedupKey = $sid !== '' ? $sid : (string) ($item['id'] ?? '');
+                                if ($dedupKey !== '') {
+                                    if (isset($seenPostIds[$dedupKey])) continue;
+                                    $seenPostIds[$dedupKey] = true;
+                                }
+                                $scr = ltrim((string) ($authorObj['scr_name'] ?? $item['author_scr_name'] ?? $item['name'] ?? ''), '@');
+                                $rawUrl = trim((string) ($item['url'] ?? $item['link'] ?? ''));
+                                if ($rawUrl === '' && preg_match('/^\d{15,20}$/', $sid) && $scr !== '') {
+                                    $rawUrl = "https://x.com/{$scr}/status/{$sid}";
+                                } elseif ($rawUrl === '' && $scr !== '') {
+                                    $rawUrl = "https://x.com/{$scr}";
+                                }
                                 $avatar = $item['avatar_url'] ?? $authorObj['image'] ?? '';
                                 $avatar = str_replace('_normal.', '.', $avatar);
                                 $posts[] = [
                                     'id'             => $item['id']             ?? '',
-                                    'sub_id'         => $item['sub_id']         ?? '',
+                                    'sub_id'         => $sid,
+                                    'url'            => $rawUrl,
                                     'name'           => $item['name']           ?? $authorObj['scr_name'] ?? '',
                                     'content'        => $item['content']        ?? '',
                                     'view_cnt'       => (int) ($item['view_cnt'] ?? $item['freq'] ?? 0),
