@@ -373,7 +373,12 @@
       </div>
     </div>
     <div style="text-align:right;">
-      <div style="font-size:12px;opacity:.8;margin-bottom:8px;">By Mention</div>
+      <div id="engSourceLabel" style="font-size:12px;opacity:.8;margin-bottom:8px;">
+        @php
+          $engLabels = ['all'=>'All Interactions','likes'=>'Likes','shares'=>'Shares / Retweets','comments'=>'Comments','views'=>'Views / Plays'];
+        @endphp
+        Sample Top Posts · {{ $engLabels[$engType] ?? 'All Interactions' }}
+      </div>
       <div class="eng-total-badge" id="engGrandBadge">Loading…</div>
     </div>
   </div>
@@ -649,14 +654,17 @@ async function loadEngagement() {
     return;
   }
 
-  // Load platform totals
+  // Load platform interaction totals & trend
   try {
-    const q   = `project_id=${ENGCfg.pid}&start_date=${ENGCfg.sd}&end_date=${ENGCfg.ed}&media=${ENGCfg.media}`;
-    const res  = await fetch(`/mk/api/media-statistic/mention-by-platform?${q}`);
+    const q    = `project_id=${ENGCfg.pid}&start_date=${ENGCfg.sd}&end_date=${ENGCfg.ed}&media=${ENGCfg.media}&eng_type=${encodeURIComponent(ENGCfg.engType)}&include_views=1`;
+    const res  = await fetch(`/mk/api/sentiment/interaction-totals?${q}`);
     const data = await res.json();
     if (data.error) throw new Error(data.error);
 
-    // Map to PLAT_ORDER
+    const engNames = { all:'All Interactions', likes:'Likes', shares:'Shares / Retweets', comments:'Comments', views:'Views / Plays' };
+    const srcEl = document.getElementById('engSourceLabel');
+    if (srcEl) srcEl.textContent = `Sample Top Posts · ${engNames[data.eng_type || ENGCfg.engType] || 'All Interactions'}`;
+
     const platMap = {};
     (data.platforms || []).forEach(p => { platMap[p.media] = p.count; });
 
@@ -668,28 +676,17 @@ async function loadEngagement() {
     }));
 
     ENGData.grandTotal = ENGData.platforms.reduce((s,p)=>s+p.count, 0);
+    ENGData.trend      = data.trend_by_platform || [];
+
     renderStatCards();
     renderBarChart();
     renderPieChart();
     renderPlatList();
-
-  } catch(err) {
-    console.error('loadEngagement error:', err);
-    ['skBar','skPie'].forEach(hideSk);
-  }
-
-  // Load trend
-  try {
-    const q    = `project_id=${ENGCfg.pid}&start_date=${ENGCfg.sd}&end_date=${ENGCfg.ed}`;
-    const res   = await fetch(`/mk/api/media-statistic/trend-mentions?${q}`);
-    const data  = await res.json();
-    if (data.error) throw new Error(data.error);
-    ENGData.trend = data.data || [];
     renderTrendChart();
     renderMassSocialCharts();
   } catch(err) {
-    console.error('loadTrend error:', err);
-    ['skTrend','skMass','skSocial'].forEach(hideSk);
+    console.error('loadEngagement error:', err);
+    ['skBar','skPie','skTrend','skMass','skSocial'].forEach(hideSk);
   }
 }
 

@@ -325,7 +325,7 @@
                         $pos   = $weekRecords->sum('positive');
                         $neu   = $weekRecords->sum('neutral');
                         $neg   = $weekRecords->sum('negative');
-                        $total = $pos + $neu + $neg;
+                        $total = max((int) $weekRecords->sum('total'), $pos + $neu + $neg);
 
                         $timeline['dates'][]                 = $dateLabel;
                         $timeline['dates_start'][]           = $wStartStr;
@@ -344,7 +344,7 @@
                         $pos    = $record ? $record->positive : 0;
                         $neu    = $record ? $record->neutral  : 0;
                         $neg    = $record ? $record->negative : 0;
-                        $total  = $pos + $neu + $neg;
+                        $total  = max($record ? (int) $record->total : 0, $pos + $neu + $neg);
                         $dt     = new \DateTime($dStr);
 
                         $timeline['dates'][]                 = $dt->format('d') . ' ' . $dt->format('M');
@@ -646,12 +646,20 @@
                 try {
                     $rawData   = $mk->authorsAge($projectId, $params['media'], $params['startDate'], $params['endDate'], $params['startTime'], $params['endTime']);
                     $chartData = $this->normalizeChartData($rawData, 'age_group', 'post_freq');
+                    if (!empty($rawData) && !empty($chartData['labels'])) {
+                        ProjectApiSnapshot::storeSnapshot((int) $projectId, 'twit', 'authors_age', $params['startDate'], $params['endDate'], $rawData);
+                    }
                 } catch (\Throwable $e) {
                     Log::warning("MK authorsAge failed: " . $e->getMessage());
-                    $chartData = [
-                        'labels' => ['< 18', '18-24', '25-34', '35-44', '45-54', '55+'],
-                        'values' => [1250, 8430, 15420, 9310, 3840, 1120]
-                    ];
+                }
+
+                if (empty($chartData['labels'])) {
+                    $snap = ProjectApiSnapshot::findSnapshotForQuery((int) $projectId, 'twit', 'authors_age', $params['startDate'], $params['endDate'])
+                         ?? ProjectApiSnapshot::findSnapshotForQuery((int) $projectId, 'all', 'authors_age', $params['startDate'], $params['endDate']);
+                    if (is_array($snap) && !empty($snap)) {
+                        $rawData   = $snap;
+                        $chartData = $this->normalizeChartData($rawData, 'age_group', 'post_freq');
+                    }
                 }
             }
 
@@ -685,12 +693,20 @@
                 try {
                     $rawData   = $mk->authorsGender($projectId, $params['media'], $params['startDate'], $params['endDate'], $params['startTime'], $params['endTime']);
                     $chartData = $this->normalizeChartData($rawData, 'gender', 'post_freq');
+                    if (!empty($rawData) && !empty($chartData['labels'])) {
+                        ProjectApiSnapshot::storeSnapshot((int) $projectId, 'twit', 'authors_gender', $params['startDate'], $params['endDate'], $rawData);
+                    }
                 } catch (\Throwable $e) {
                     Log::warning("MK authorsGender failed: " . $e->getMessage());
-                    $chartData = [
-                        'labels' => ['Male', 'Female'],
-                        'values' => [23450, 15920]
-                    ];
+                }
+
+                if (empty($chartData['labels'])) {
+                    $snap = ProjectApiSnapshot::findSnapshotForQuery((int) $projectId, 'twit', 'authors_gender', $params['startDate'], $params['endDate'])
+                         ?? ProjectApiSnapshot::findSnapshotForQuery((int) $projectId, 'all', 'authors_gender', $params['startDate'], $params['endDate']);
+                    if (is_array($snap) && !empty($snap)) {
+                        $rawData   = $snap;
+                        $chartData = $this->normalizeChartData($rawData, 'gender', 'post_freq');
+                    }
                 }
             }
 
@@ -724,12 +740,20 @@
                 try {
                     $rawData   = $mk->authorsType($projectId, $params['media'], $params['startDate'], $params['endDate'], $params['startTime'], $params['endTime']);
                     $chartData = $this->normalizeChartData($rawData, 'is_organization', 'post_freq');
+                    if (!empty($rawData) && !empty($chartData['labels'])) {
+                        ProjectApiSnapshot::storeSnapshot((int) $projectId, 'twit', 'authors_type', $params['startDate'], $params['endDate'], $rawData);
+                    }
                 } catch (\Throwable $e) {
                     Log::warning("MK authorsType failed: " . $e->getMessage());
-                    $chartData = [
-                        'labels' => ['Personal', 'Organization', 'Media / Official'],
-                        'values' => [28500, 7840, 3030]
-                    ];
+                }
+
+                if (empty($chartData['labels'])) {
+                    $snap = ProjectApiSnapshot::findSnapshotForQuery((int) $projectId, 'twit', 'authors_type', $params['startDate'], $params['endDate'])
+                         ?? ProjectApiSnapshot::findSnapshotForQuery((int) $projectId, 'all', 'authors_type', $params['startDate'], $params['endDate']);
+                    if (is_array($snap) && !empty($snap)) {
+                        $rawData   = $snap;
+                        $chartData = $this->normalizeChartData($rawData, 'is_organization', 'post_freq');
+                    }
                 }
             }
 
@@ -795,24 +819,34 @@
             if ($projectId) {
                 try {
                     $rawData = $mk->estReach($projectId, $params['media'], $params['startDate'], $params['endDate'], $params['startTime'], $params['endTime'], 'all');
-
                     $data = $rawData['data'] ?? $rawData;
                     if (!empty($data) && is_array($data)) {
-                        $labels = [];
-                        $values = [];
-
-                        foreach ($data as $key => $item) {
-                            if (is_array($item)) {
-                                $labels[] = $key;
-                                $values[] = (int) ($item['reach'] ?? $item['est_reach'] ?? $item['value'] ?? 0);
-                            }
-                        }
-
-                        $chartData = ['labels' => $labels, 'values' => $values];
+                        ProjectApiSnapshot::storeSnapshot((int) $projectId, 'twit', 'est_reach', $params['startDate'], $params['endDate'], $rawData);
                     }
                 } catch (\Throwable $e) {
                     Log::warning("MK estReach failed: " . $e->getMessage());
-                    $chartData = ['labels' => ['Jun', 'Jul', 'Aug', 'Sep'], 'values' => [125000, 340000, 680000, 950000]];
+                }
+
+                $data = $rawData['data'] ?? $rawData;
+                if (empty($data) || !is_array($data)) {
+                    $snap = ProjectApiSnapshot::findSnapshotForQuery((int) $projectId, 'twit', 'est_reach', $params['startDate'], $params['endDate'])
+                         ?? ProjectApiSnapshot::findSnapshotForQuery((int) $projectId, 'all', 'est_reach', $params['startDate'], $params['endDate']);
+                    if (is_array($snap) && !empty($snap)) {
+                        $rawData = $snap;
+                        $data    = $snap['data'] ?? $snap;
+                    }
+                }
+
+                if (!empty($data) && is_array($data)) {
+                    $labels = [];
+                    $values = [];
+                    foreach ($data as $key => $item) {
+                        if (is_array($item)) {
+                            $labels[] = $key;
+                            $values[] = (int) ($item['reach'] ?? $item['est_reach'] ?? $item['value'] ?? 0);
+                        }
+                    }
+                    $chartData = ['labels' => $labels, 'values' => $values];
                 }
             }
 

@@ -1154,8 +1154,9 @@
         total: {{ (int)($totalMentions ?? 0) }},
         primary: '#038047',
         colorMap: {
-            'Mass Media':'#0284c7','Online News':'#0284c7',
-            'X (Twitter)':'#1d9bf0','Facebook':'#1877f2',
+            'Mass Media':'#0284c7','Online News':'#0284c7','Online News (Ind)':'#0284c7',
+            'X (Twitter)':'#1d9bf0','X / Twitter':'#1d9bf0','Twitter':'#1d9bf0',
+            'Facebook':'#1877f2',
             'Instagram':'#e1306c','YouTube':'#ff0000','TikTok':'#111827',
         },
         platMeta: {
@@ -1169,8 +1170,9 @@
             social:    { label:'Social Media',  color:'#038047' },
         },
         mediaKeyMap: {
-            'Online News':'doc','Mass Media':'doc',
-            'X (Twitter)':'twit','Facebook':'fb',
+            'Online News':'doc','Online News (Ind)':'doc','Mass Media':'doc',
+            'X (Twitter)':'twit','X / Twitter':'twit','Twitter':'twit',
+            'Facebook':'fb',
             'Instagram':'instagram','YouTube':'youtube','TikTok':'tiktok',
         },
     };
@@ -2073,9 +2075,25 @@
         },
 
         loadSov: function(){
-            fetch('/mk/api/sentiment-by-media?project_id='+DOCfg.pid+'&start_date='+DOCfg.sd+'&end_date='+DOCfg.ed).then(function(r){return r.json();}).then(function(d){
-                var rawSov=d.data||d.media_data||[];
-                var data=Array.isArray(rawSov)?rawSov:(Array.isArray(rawSov.media_data)?rawSov.media_data:[]);
+            var self = this;
+            var keyNorm = { doc:'doc', twitter:'twit', twit:'twit', facebook:'fb', fb:'fb', instagram:'instagram', youtube:'youtube', tiktok:'tiktok' };
+            var fetchSov = fetch('/mk/api/media-statistic/mention-by-platform?project_id='+DOCfg.pid+'&start_date='+DOCfg.sd+'&end_date='+DOCfg.ed)
+                .then(function(r){ return r.json(); })
+                .then(function(d){
+                    var plats = Array.isArray(d.platforms) ? d.platforms : [];
+                    var mapped = plats.filter(function(p){ return (p.count || 0) > 0; }).map(function(p){
+                        return { media: p.label || p.media, key: keyNorm[p.media] || p.media, total: p.count || 0 };
+                    });
+                    if (mapped.length) return mapped;
+                    return fetch('/mk/api/sentiment-by-media?project_id='+DOCfg.pid+'&start_date='+DOCfg.sd+'&end_date='+DOCfg.ed)
+                        .then(function(r2){ return r2.json(); })
+                        .then(function(d2){
+                            var rawSov = d2.data || d2.media_data || [];
+                            return Array.isArray(rawSov) ? rawSov : (Array.isArray(rawSov.media_data) ? rawSov.media_data : []);
+                        });
+                });
+
+            fetchSov.then(function(data){
                 var sovSkel=$('sovSkel'), sovBody=$('sovBody');
                 if(sovSkel) sovSkel.style.display='none';
                 if(sovBody){ sovBody.style.display='-webkit-flex'; sovBody.style.display='flex'; }
@@ -2176,7 +2194,7 @@
                         })
                     }]
                 },true);
-                chart.on('click',function(p){ var k=_resolveKey(p.name); if(k) DOPanel.open(k,'all'); });
+                chart.on('click',function(p){ var k=(data[p.dataIndex]&&data[p.dataIndex].key)||_resolveKey(p.name); if(k) DOPanel.open(k,'all'); });
                 chart.on('mouseover',function(p){if(p.componentType==='series') chart.getDom().style.cursor='pointer';});
                 chart.on('mouseout',function(){chart.getDom().style.cursor='default';});
             }).catch(function(e){ console.error('[loadSov]',e); });

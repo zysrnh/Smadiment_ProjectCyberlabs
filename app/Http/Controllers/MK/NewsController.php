@@ -545,92 +545,104 @@ public function topPublisherData(Request $request)
                 }
             }
 
+            // Track whether live topPublisher succeeded so fallback never overwrites real DB publisher snapshot
+            $hasOfficialPublishers = !empty($publishers);
+
             // ══════════════════════════════════════════════════════════
-            // 2. Fetch articles detail → group by publisher → mentions
+            // 2. Fetch articles detail → fill ONLY missing publisher mention counts
             // ══════════════════════════════════════════════════════════
-            try {
-                $articles = $this->mkClient->articles(
-                    $projectId,
-                    'doc',
-                    $startDate,
-                    $endDate,
-                    0,
-                    23,
-                    0,
-                    5000,
-                    false
-                );
+            if ($hasOfficialPublishers) {
+                try {
+                    $articles = $this->mkClient->articles(
+                        $projectId,
+                        'doc',
+                        $startDate,
+                        $endDate,
+                        0,
+                        23,
+                        0,
+                        5000,
+                        false
+                    );
 
-                $articles = is_array($articles) ? $articles : [];
+                    $articles = is_array($articles) ? $articles : [];
 
-                if (!empty($articles)) {
-                    $menMap = [];
-                    foreach ($articles as $article) {
-                        $pub = trim(
-                            $article['publisher']   ??
-                            $article['hostname']    ??
-                            $article['source_name'] ??
-                            $article['domain']      ?? ''
-                        );
+                    if (!empty($articles)) {
+                        $menMap = [];
+                        foreach ($articles as $article) {
+                            $pub = trim(
+                                $article['publisher']   ??
+                                $article['hostname']    ??
+                                $article['source_name'] ??
+                                $article['domain']      ?? ''
+                            );
 
-                        if (!$pub) {
-                            $url = (string) ($article['url'] ?? $article['link'] ?? '');
-                            if ($url) {
-                                $parsed = parse_url($url);
-                                $pub    = $parsed['host'] ?? '';
-                            }
-                        }
-
-                        $pub = preg_replace('/^www\./', '', strtolower(trim($pub)));
-                        if (!$pub) continue;
-
-                        $menMap[$pub] = ($menMap[$pub] ?? 0) + 1;
-                    }
-
-                    foreach ($publishers as $key => &$pub) {
-                        $men = $menMap[$key] ?? 0;
-                        if (!$men && substr_count($key, '.') >= 2) {
-                            $parts   = explode('.', $key);
-                            $rootKey = implode('.', array_slice($parts, -2));
-                            foreach ($menMap as $mKey => $mVal) {
-                                if (str_ends_with($mKey, $rootKey)) {
-                                    $men += $mVal;
+                            if (!$pub) {
+                                $url = (string) ($article['url'] ?? $article['link'] ?? '');
+                                if ($url) {
+                                    $parsed = parse_url($url);
+                                    $pub    = $parsed['host'] ?? '';
                                 }
                             }
-                        }
-                        if ($men > 0) {
-                            $pub['mentions'] = $men;
-                        }
-                    }
-                    unset($pub);
-                }
 
-            } catch (\Throwable $e) {
-                Log::warning('⚠️ topPublisherData: articles detail fetch failed: ' . $e->getMessage());
+                            $pub = preg_replace('/^www\./', '', strtolower(trim($pub)));
+                            if (!$pub) continue;
+
+                            $menMap[$pub] = ($menMap[$pub] ?? 0) + 1;
+                        }
+
+                        foreach ($publishers as $key => &$pub) {
+                            if ((int) ($pub['mentions'] ?? 0) > 0) {
+                                continue;
+                            }
+                            $men = $menMap[$key] ?? 0;
+                            if (!$men && substr_count($key, '.') >= 2) {
+                                $parts   = explode('.', $key);
+                                $rootKey = implode('.', array_slice($parts, -2));
+                                foreach ($menMap as $mKey => $mVal) {
+                                    if (str_ends_with($mKey, $rootKey)) {
+                                        $men += $mVal;
+                                    }
+                                }
+                            }
+                            if ($men > 0) {
+                                $pub['mentions'] = $men;
+                            }
+                        }
+                        unset($pub);
+                    }
+                } catch (\Throwable $e) {
+                    Log::warning('⚠️ topPublisherData: articles detail fetch failed: ' . $e->getMessage());
+                }
             }
 
-            // ══════════════════════════════════════════════════════════
-            // 3. Fallback from date-scoped database snapshot ONLY (no baseline/multipliers)
-            // ══════════════════════════════════════════════════════════
-            if (empty($publishers)) {
-                $volCheck = OfflineDateFallbackService::getVolumeAndChart($projectId, 'doc', $startDate, $endDate);
-                if (($volCheck['total'] ?? 0) === 0 && empty($volCheck['chart'])) {
-                    return [
-                        'data'           => [],
-                        'total_articles' => 0,
-                        'total_mentions' => 0,
-                    ];
-                }
+            if (!$hasOfficialPublishers) {
+                // Return null so vault does NOT overwrite stored news|top_publisher_article with empty/partial fallback
+                return null;
+            }
 
+            $publishers    = array_values($publishers);
+            $totalArticles = array_sum(array_column($publishers, 'count'));
+            $totalMentions = array_sum(array_column($publishers, 'mentions'));
+
+            return [
+                'data'           => $publishers,
+                'total_articles' => $totalArticles,
+                'total_mentions' => $totalMentions,
+            ];
+        });
+
+        // ══════════════════════════════════════════════════════════
+        // 3. Last-resort fallback from articles snapshot ONLY when no top_publisher snapshot exists
+        // ══════════════════════════════════════════════════════════
+        if (empty($result['data'])) {
+            $volCheck = OfflineDateFallbackService::getVolumeAndChart($projectId, 'doc', $startDate, $endDate);
+            if (($volCheck['total'] ?? 0) > 0 || !empty($volCheck['chart'])) {
                 $snap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'doc', 'articles_doc_all_0', $startDate, $endDate)
                      ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_1200', $startDate, $endDate)
                      ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_500', $startDate, $endDate);
 
-                $articlesList = [];
-                if ($snap) {
-                    $articlesList = is_array($snap) ? ($snap['data'] ?? $snap) : [];
-                }
-
+                $articlesList = is_array($snap) ? ($snap['data'] ?? $snap) : [];
                 $menMap = [];
                 foreach ($articlesList as $article) {
                     if (!is_array($article)) continue;
@@ -664,6 +676,7 @@ public function topPublisherData(Request $request)
 
                 arsort($menMap);
 
+                $publishers = [];
                 $r = 1;
                 foreach ($menMap as $domain => $count) {
                     $publishers[] = [
@@ -673,18 +686,16 @@ public function topPublisherData(Request $request)
                         'mentions' => (int) $count,
                     ];
                 }
+
+                if (!empty($publishers)) {
+                    $result = [
+                        'data'           => $publishers,
+                        'total_articles' => array_sum(array_column($publishers, 'count')),
+                        'total_mentions' => array_sum(array_column($publishers, 'mentions')),
+                    ];
+                }
             }
-
-            $publishers    = array_values($publishers);
-            $totalArticles = array_sum(array_column($publishers, 'count'));
-            $totalMentions = array_sum(array_column($publishers, 'mentions'));
-
-            return [
-                'data'           => $publishers,
-                'total_articles' => $totalArticles,
-                'total_mentions' => $totalMentions,
-            ];
-        });
+        }
 
         $publishers    = $result['data'] ?? [];
         $totalArticles = $result['total_articles'] ?? 0;

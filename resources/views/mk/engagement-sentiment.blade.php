@@ -822,18 +822,30 @@ const SNTLoader = {
     _apexTrend: null,
 
     init() {
+        const triggerAll = () => {
+            document.querySelectorAll('[data-lazy]').forEach(c => {
+                const sec = c.dataset.lazy;
+                if (sec && !this.loaded.has(sec)) {
+                    this.loaded.add(sec);
+                    this.load(sec);
+                }
+            });
+        };
+
         if ('IntersectionObserver' in window) {
             const obs = new IntersectionObserver(entries => {
                 entries.forEach(e => {
                     if (e.isIntersecting) {
                         const sec = e.target.dataset.lazy;
-                        if (!this.loaded.has(sec)) { this.loaded.add(sec); this.load(sec); obs.unobserve(e.target); }
+                        if (sec && !this.loaded.has(sec)) { this.loaded.add(sec); this.load(sec); obs.unobserve(e.target); }
                     }
                 });
             }, { rootMargin:'100px', threshold:.05 });
             document.querySelectorAll('[data-lazy]').forEach(c => obs.observe(c));
+            // Fallback untuk section di bawah fold agar chart langsung ter-render tanpa perlu scroll
+            setTimeout(triggerAll, 500);
         } else {
-            document.querySelectorAll('[data-lazy]').forEach(c => this.load(c.dataset.lazy));
+            triggerAll();
         }
     },
 

@@ -664,6 +664,44 @@ class DataOverviewApiController extends Controller
         }
     }
 
+    /**
+     * Normalize active users payload into top 6 active user rows.
+     */
+    private function normalizeActiveUsers(mixed $rawUsers): array
+    {
+        if (!is_array($rawUsers) || empty($rawUsers)) {
+            return [];
+        }
+
+        $userData = $rawUsers['data']['data'] ?? $rawUsers['data'] ?? $rawUsers['users'] ?? $rawUsers;
+        if (!is_array($userData) || empty($userData)) {
+            return [];
+        }
+
+        $list = [];
+        foreach ($userData as $item) {
+            if (!is_array($item)) continue;
+
+            $fullName = $item['name'] ?? $item['username'] ?? 'Unknown';
+            $username = $item['screen_name'] ?? $item['username'] ?? $fullName;
+            if ($username === $fullName && preg_match('/@(\w+)/', $fullName, $m)) {
+                $username = $m[1];
+            }
+
+            $count = (int) ($item['y'] ?? $item['post_count'] ?? $item['posts'] ?? $item['count'] ?? 0);
+            if ($count === 0) continue;
+
+            $list[] = [
+                'username'  => $username,
+                'count'     => $count,
+                'full_name' => $fullName,
+            ];
+        }
+
+        usort($list, fn ($a, $b) => $b['count'] <=> $a['count']);
+        return array_slice($list, 0, 6);
+    }
+
     public function activeUsers(Request $request, MediaKernelsClient $mk)
     {
         $projectId = (int) $request->query('project_id');
@@ -677,34 +715,16 @@ class DataOverviewApiController extends Controller
         try {
             $rows = $this->vault->remember($projectId, 'all', 'active_users', $startDate, $endDate, function () use ($mk, $projectId, $startDate, $endDate) {
                 $rawUsers = $mk->mostActiveUsers($projectId, $startDate, $endDate, 0, 23);
-
-                $userData = $rawUsers['data']['data'] ?? $rawUsers['data'] ?? $rawUsers['users'] ?? $rawUsers;
-
-                if (!is_array($userData) || empty($userData)) {
-                    return [];
-                }
-
-                $list = [];
-                foreach ($userData as $item) {
-                    if (!is_array($item)) continue;
-
-                    $fullName = $item['name'] ?? $item['username'] ?? 'Unknown';
-                    $username = $fullName;
-                    if (preg_match('/@(\w+)/', $fullName, $m)) $username = $m[1];
-
-                    $count = (int) ($item['y'] ?? $item['post_count'] ?? $item['count'] ?? 0);
-                    if ($count === 0) continue;
-
-                    $list[] = [
-                        'username'  => $username,
-                        'count'     => $count,
-                        'full_name' => $fullName,
-                    ];
-                }
-
-                usort($list, fn ($a, $b) => $b['count'] <=> $a['count']);
-                return array_slice($list, 0, 6);
+                $list = $this->normalizeActiveUsers($rawUsers);
+                return !empty($list) ? $list : null;
             });
+
+            if (empty($rows)) {
+                $snap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'twit', 'most_active_users', $startDate, $endDate)
+                     ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'most_active_users', $startDate, $endDate)
+                     ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'active_users', $startDate, $endDate);
+                $rows = $this->normalizeActiveUsers($snap);
+            }
 
             return response()->json([
                 'success' => true,
@@ -836,7 +856,7 @@ class DataOverviewApiController extends Controller
                 $pos   = $row ? $row->positive : 0;
                 $neu   = $row ? $row->neutral  : 0;
                 $neg   = $row ? $row->negative : 0;
-                $total = $pos + $neu + $neg;
+                $total = max($row ? (int) $row->total : 0, $pos + $neu + $neg);
 
                 $dates[]    = $dStr;
                 $datesEnd[] = $dStr;

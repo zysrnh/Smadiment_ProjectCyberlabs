@@ -369,19 +369,9 @@ class MediaStatisticController extends Controller
                 $sentimentTotal = $this->aggregateSentimentTotal($sentimentMedia);
             }
 
-            $mediaKeys = ['doc', 'twitter', 'facebook', 'instagram', 'youtube', 'tiktok'];
-            $reachData = [];
+            $reachData = $this->resolveTwitReach((int) $projectId, $startDate, $endDate, true);
 
-            foreach ($mediaKeys as $mk) {
-                try {
-                    $raw = $this->mk->estReach((string) $projectId, $mk, $startDate, $endDate);
-                    $reachData[$mk] = $this->normaliseEstReach($raw);
-                } catch (\Throwable $e) {
-                    $reachData[$mk] = 0;
-                }
-            }
-
-            if (!empty($sentimentMedia) || !empty($sentimentTotal['positive'])) {
+            if (!empty($sentimentMedia) || !empty($sentimentTotal['positive']) || ($reachData['twitter'] ?? 0) > 0) {
                 return [
                     'sentiment_media' => $sentimentMedia,
                     'sentiment_total' => $sentimentTotal,
@@ -391,7 +381,7 @@ class MediaStatisticController extends Controller
             return null;
         });
 
-        // Snapshot fallback dari snt_totals_all / sentiment_by_media asli (tanpa rasio buatan)
+        // Snapshot fallback dari snt_totals_all / sentiment_by_media / twit|est_reach asli (tanpa rasio buatan)
         if (empty($res['sentiment_media']) || empty($res['sentiment_total'])) {
             $rawSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'snt_totals_all', $startDate, $endDate)
                     ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'sentiment_by_media', $startDate, $endDate);
@@ -401,8 +391,10 @@ class MediaStatisticController extends Controller
             $res = [
                 'sentiment_media' => $sentimentMedia,
                 'sentiment_total' => $sentimentTotal,
-                'reach_by_media'  => [],
+                'reach_by_media'  => $this->resolveTwitReach((int) $projectId, $startDate, $endDate, false),
             ];
+        } elseif (empty($res['reach_by_media']) || (int) ($res['reach_by_media']['twitter'] ?? 0) === 0) {
+            $res['reach_by_media'] = $this->resolveTwitReach((int) $projectId, $startDate, $endDate, true);
         }
 
         return response()->json($res);
@@ -795,61 +787,30 @@ class MediaStatisticController extends Controller
         ];
 
         $res = $this->vault->remember($projectId, 'all', 'mentions_by_hour', $startDate, $endDate, function () use ($projectId, $startDate, $endDate, $outputLabels, $outputColors) {
-            $hourAcc   = [];
-            $hourTotal = array_fill(0, 24, 0);
-            foreach (array_keys($outputLabels) as $p) $hourAcc[$p] = array_fill(0, 24, 0);
-
             try {
                 $raw = $this->mk->mentions((string) $projectId, $startDate, $endDate, 0, 23, false, 0, 500);
                 $items = $raw['data'] ?? (isset($raw[0]) ? $raw : []);
-
-                if (!empty($items)) {
-                    $platKeyMap = [
-                        'doc' => 'doc', 'news' => 'doc', 'twit' => 'twitter', 'twitter' => 'twitter',
-                        'fb' => 'facebook', 'facebook' => 'facebook', 'instagram' => 'instagram', 'ig' => 'instagram',
-                        'youtube' => 'youtube', 'yt' => 'youtube', 'tiktok' => 'tiktok',
-                    ];
-                    $tz = new \DateTimeZone('Asia/Jakarta');
-
-                    foreach ($items as $item) {
-                        if (!is_array($item)) continue;
-                        $media = strtolower($item['media_type'] ?? $item['type'] ?? $item['tcode'] ?? '');
-                        $normalKey = $platKeyMap[$media] ?? null;
-                        if (!$normalKey || !isset($hourAcc[$normalKey])) continue;
-
-                        $dateStr = $item['date_created'] ?? $item['date_inserted_dt'] ?? '';
-                        if (!$dateStr) continue;
-
-                        try {
-                            $dt   = new \DateTime((string) $dateStr, $tz);
-                            $hour = (int) $dt->format('H');
-                            $hourAcc[$normalKey][$hour]++;
-                            $hourTotal[$hour]++;
-                        } catch (\Exception $e) {}
-                    }
-
-                    if (array_sum($hourTotal) > 0) {
-                        $result = [];
-                        foreach ($outputLabels as $key => $label) {
-                            $result[] = [
-                                'key'   => $key,
-                                'label' => $label,
-                                'color' => $outputColors[$key],
-                                'data'  => array_values($hourAcc[$key]),
-                            ];
-                        }
-                        return [
-                            'hours'     => array_map(fn($h) => str_pad($h, 2, '0', STR_PAD_LEFT) . ':00', range(0, 23)),
-                            'total'     => $hourTotal,
-                            'platforms' => $result,
-                        ];
-                    }
+                if (!empty($items) && is_array($items)) {
+                    return $this->bucketMentionsByHourFromItems($items, $outputLabels, $outputColors, $startDate, $endDate);
                 }
             } catch (\Throwable $e) {}
             return null;
         });
 
-        // Jika API/vault kosong, kembalikan jam dengan nilai 0 (tanpa kurva bobot buatan)
+        // Snapshot fallback jika mentions API kosong/timeout
+        if (empty($res['platforms']) || array_sum($res['total'] ?? []) === 0) {
+            $mentionsSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_1200', $startDate, $endDate)
+                         ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_500', $startDate, $endDate);
+            $snapItems = is_array($mentionsSnap) ? ($mentionsSnap['data'] ?? $mentionsSnap) : [];
+            if (!empty($snapItems) && is_array($snapItems)) {
+                $fromSnap = $this->bucketMentionsByHourFromItems($snapItems, $outputLabels, $outputColors, $startDate, $endDate);
+                if (!empty($fromSnap)) {
+                    $res = $fromSnap;
+                }
+            }
+        }
+
+        // Jika API & snapshot sama-sama kosong, kembalikan jam dengan nilai 0 (tanpa kurva bobot buatan)
         if (empty($res['platforms']) || array_sum($res['total'] ?? []) === 0) {
             $hourTotal = array_fill(0, 24, 0);
             $result = [];
@@ -1164,23 +1125,17 @@ class MediaStatisticController extends Controller
             $tz = new \DateTimeZone('Asia/Jakarta');
             foreach ($rawItems as $item) {
                 if (!is_array($item)) continue;
-                $dateStr = $item['date_created'] ?? $item['date_inserted_dt'] ?? '';
-                if (!$dateStr) continue;
-                $dOnly = substr((string) $dateStr, 0, 10);
-                if ($dOnly < $startDate || $dOnly > $endDate) continue;
-                try {
-                    $dt = new \DateTime((string) $dateStr, $tz);
-                    $h  = (int) $dt->format('H');
-                    $snt = strtolower((string) ($item['sentiment_str'] ?? $item['sentiment'] ?? 'neutral'));
-                    $hourTotal[$h]++;
-                    if (str_contains($snt, 'pos') || $snt === '1') {
-                        $hourPos[$h]++;
-                    } elseif (str_contains($snt, 'neg') || $snt === '-1' || $snt === '2') {
-                        $hourNeg[$h]++;
-                    } else {
-                        $hourNeu[$h]++;
-                    }
-                } catch (\Exception $e) {}
+                $h = $this->parseItemHour($item, $tz, $startDate, $endDate);
+                if ($h === null) continue;
+                $snt = strtolower((string) ($item['sentiment_str'] ?? $item['sentiment'] ?? 'neutral'));
+                $hourTotal[$h]++;
+                if (str_contains($snt, 'pos') || $snt === '1') {
+                    $hourPos[$h]++;
+                } elseif (str_contains($snt, 'neg') || $snt === '-1' || $snt === '2') {
+                    $hourNeg[$h]++;
+                } else {
+                    $hourNeu[$h]++;
+                }
             }
         }
 
@@ -1240,10 +1195,11 @@ class MediaStatisticController extends Controller
         if (is_array($rtItems)) {
             foreach ($rtItems as $it) {
                 if (!is_array($it)) continue;
-                $retweets  += (int) ($it['rt'] ?? $it['retweets'] ?? $it['num_shares'] ?? 0);
-                $favorites += (int) ($it['fav_count'] ?? $it['fav'] ?? $it['likes'] ?? $it['num_likes'] ?? 0);
-                $replies   += (int) ($it['reply_cnt'] ?? $it['replies'] ?? $it['num_comments'] ?? 0);
-                $views     += (int) ($it['view_cnt'] ?? $it['views'] ?? 0);
+                $m = $this->extractItemInteractions($it, 'twitter');
+                $retweets  += $m['shares'];
+                $favorites += $m['likes'];
+                $replies   += $m['comments'];
+                $views     += $m['views'];
             }
         }
 
@@ -1316,40 +1272,93 @@ class MediaStatisticController extends Controller
             return response()->json(['error' => 'project_id required'], 422);
         }
 
-        // Hitung interaksi & sentimen murni dari snapshot masing-masing platform (tanpa pengali palsu 1850 / 85000)
+        $engType      = strtolower((string) $request->get('eng_type', 'all'));
+        $includeViews = filter_var($request->get('include_views', false), FILTER_VALIDATE_BOOLEAN);
+        $rawMedia     = strtolower((string) $request->get('media', 'all'));
+        $mediaAlias   = [
+            'doc' => 'doc', 'news' => 'doc',
+            'twitter' => 'twitter', 'twit' => 'twitter',
+            'facebook' => 'facebook', 'fb' => 'facebook',
+            'instagram' => 'instagram', 'ig' => 'instagram',
+            'youtube' => 'youtube', 'yt' => 'youtube',
+            'tiktok' => 'tiktok', 'tt' => 'tiktok',
+        ];
+        $mediaFilter = $rawMedia === 'all' ? 'all' : ($mediaAlias[$rawMedia] ?? $rawMedia);
+
+        $allDates = [];
+        try {
+            $period = new \DatePeriod(
+                new \DateTimeImmutable($startDate),
+                new \DateInterval('P1D'),
+                (new \DateTimeImmutable($endDate))->modify('+1 day')
+            );
+            foreach ($period as $dObj) {
+                $allDates[] = $dObj->format('Y-m-d');
+            }
+        } catch (\Throwable $e) {}
+
+        $tz = new \DateTimeZone('Asia/Jakarta');
+
+        // Hitung interaksi & sentimen murni dari snapshot masing-masing platform (tanpa pengali palsu)
         $sources = [
-            'twitter'   => ['label' => 'X / Twitter', 'media' => 'twit',      'key' => 'most_retweets'],
-            'facebook'  => ['label' => 'Facebook',    'media' => 'fb',        'key' => 'fb_top_status_fblike_100'],
-            'instagram' => ['label' => 'Instagram',   'media' => 'instagram', 'key' => 'ig_top_status_postbylike_100'],
-            'youtube'   => ['label' => 'YouTube',     'media' => 'youtube',   'key' => 'ytb_top_status_100'],
-            'tiktok'    => ['label' => 'TikTok',      'media' => 'tiktok',    'key' => 'tiktok_top_status_postbylike_100'],
+            'twitter'   => ['label' => 'X / Twitter', 'media' => 'twit',      'key' => 'most_retweets',                    'color' => '#1d9bf0'],
+            'facebook'  => ['label' => 'Facebook',    'media' => 'fb',        'key' => 'fb_top_status_fblike_100',         'color' => '#1877f2'],
+            'instagram' => ['label' => 'Instagram',   'media' => 'instagram', 'key' => 'ig_top_status_postbylike_100',     'color' => '#e1306c'],
+            'youtube'   => ['label' => 'YouTube',     'media' => 'youtube',   'key' => 'ytb_top_status_100',               'color' => '#ff0000'],
+            'tiktok'    => ['label' => 'TikTok',      'media' => 'tiktok',    'key' => 'tiktok_top_status_postbylike_100', 'color' => '#2dd4bf'],
         ];
 
-        $byMedia = [];
+        $byMedia    = [];
+        $platCounts = [];
+        $platDaily  = [];
+        $sntDaily   = [];
+        foreach ($allDates as $d) {
+            $sntDaily[$d] = ['pos' => 0, 'neg' => 0, 'neu' => 0];
+        }
+
         $grandPos = 0; $grandNeu = 0; $grandNeg = 0;
 
         foreach ($sources as $key => $cfg) {
-            $snap = ProjectApiSnapshot::findSnapshotForQuery($projectId, $cfg['media'], $cfg['key'], $startDate, $endDate);
-            $items = is_array($snap) ? ($snap['data'] ?? $snap) : [];
+            $platDaily[$key] = array_fill_keys($allDates, 0);
             $pPos = 0; $pNeu = 0; $pNeg = 0;
 
-            if (is_array($items)) {
-                foreach ($items as $it) {
-                    if (!is_array($it)) continue;
-                    $dStr = substr((string) ($it['date_created'] ?? ''), 0, 10);
-                    if ($dStr && ($dStr < $startDate || $dStr > $endDate)) continue;
+            if ($mediaFilter === 'all' || $mediaFilter === $key) {
+                $snap  = ProjectApiSnapshot::findSnapshotForQuery($projectId, $cfg['media'], $cfg['key'], $startDate, $endDate);
+                $items = is_array($snap) ? ($snap['data'] ?? $snap) : [];
 
-                    $eng = (int) ($it['num_likes'] ?? $it['likes'] ?? $it['fav_count'] ?? 0)
-                         + (int) ($it['num_shares'] ?? $it['shares'] ?? $it['rt'] ?? 0)
-                         + (int) ($it['num_comments'] ?? $it['comments'] ?? $it['reply_cnt'] ?? 0);
-                    $snt = strtolower((string) ($it['sentiment_str'] ?? $it['sentiment'] ?? 'neutral'));
+                if (is_array($items)) {
+                    foreach ($items as $it) {
+                        if (!is_array($it)) continue;
 
-                    if (str_contains($snt, 'pos') || $snt === '1') {
-                        $pPos += $eng;
-                    } elseif (str_contains($snt, 'neg') || $snt === '-1' || $snt === '2') {
-                        $pNeg += $eng;
-                    } else {
-                        $pNeu += $eng;
+                        $localDate = null;
+                        $dt = $this->parseItemLocalDateTime($it, $tz);
+                        if ($dt !== null) {
+                            $localDate = $dt->format('Y-m-d');
+                            if ($localDate < $startDate || $localDate > $endDate) continue;
+                        }
+
+                        $m = $this->extractItemInteractions($it, $key);
+                        $eng = match ($engType) {
+                            'likes'    => $m['likes'],
+                            'shares'   => $m['shares'],
+                            'comments' => $m['comments'],
+                            'views'    => $m['views'],
+                            default    => $m['likes'] + $m['shares'] + $m['comments'] + ($includeViews ? $m['views'] : 0),
+                        };
+
+                        $snt = strtolower((string) ($it['sentiment_str'] ?? $it['sentiment'] ?? 'neutral'));
+                        $bucket = (str_contains($snt, 'pos') || $snt === '1')
+                            ? 'pos'
+                            : ((str_contains($snt, 'neg') || $snt === '-1' || $snt === '2') ? 'neg' : 'neu');
+
+                        if ($bucket === 'pos') $pPos += $eng;
+                        elseif ($bucket === 'neg') $pNeg += $eng;
+                        else $pNeu += $eng;
+
+                        if ($localDate !== null && isset($platDaily[$key][$localDate])) {
+                            $platDaily[$key][$localDate] += $eng;
+                            $sntDaily[$localDate][$bucket] += $eng;
+                        }
                     }
                 }
             }
@@ -1358,13 +1367,90 @@ class MediaStatisticController extends Controller
             $grandNeu += $pNeu;
             $grandNeg += $pNeg;
 
+            $platTotal = $pPos + $pNeu + $pNeg;
+            $platCounts[$key] = $platTotal;
+
             $byMedia[] = [
                 'key'   => $key,
                 'label' => $cfg['label'],
-                'total' => $pPos + $pNeu + $pNeg,
+                'total' => $platTotal,
                 'pos'   => $pPos,
                 'neu'   => $pNeu,
                 'neg'   => $pNeg,
+            ];
+        }
+
+        // Data Online News (doc): jumlah artikel mention hanya relevan untuk filter 'all' (artikel tidak punya likes/shares/comments/views)
+        $docCount = 0;
+        $docDaily = array_fill_keys($allDates, 0);
+        if ($engType === 'all' && ($mediaFilter === 'all' || $mediaFilter === 'doc')) {
+            $platSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'mention_by_platform', $startDate, $endDate);
+            foreach ($platSnap['platforms'] ?? [] as $p) {
+                if (in_array(strtolower((string) ($p['media'] ?? '')), ['doc', 'news'])) {
+                    $docCount = (int) ($p['count'] ?? 0);
+                    break;
+                }
+            }
+
+            $trSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'trend_mentions', $startDate, $endDate);
+            foreach ($trSnap['data'] ?? [] as $series) {
+                if (in_array(strtolower((string) ($series['keyword'] ?? $series['key'] ?? '')), ['doc', 'news'])) {
+                    foreach ($series['data'] ?? [] as $pt) {
+                        $d = substr((string) ($pt['date'] ?? ''), 0, 10);
+                        if ($d && isset($docDaily[$d])) {
+                            $docDaily[$d] += (int) ($pt['count'] ?? 0);
+                        }
+                    }
+                    break;
+                }
+            }
+            if ($docCount === 0 && array_sum($docDaily) > 0) {
+                $docCount = array_sum($docDaily);
+            }
+        }
+
+        $platformsMeta = [
+            'doc'       => ['label' => 'Online News (Ind)', 'color' => '#0284c7'],
+            'facebook'  => ['label' => 'Facebook',          'color' => '#1877f2'],
+            'twitter'   => ['label' => 'Twitter',           'color' => '#1d9bf0'],
+            'youtube'   => ['label' => 'YouTube',           'color' => '#ff0000'],
+            'instagram' => ['label' => 'Instagram',         'color' => '#e1306c'],
+            'tiktok'    => ['label' => 'TikTok',            'color' => '#2dd4bf'],
+        ];
+
+        $platformsOut = [];
+        $trendByPlatform = [];
+        foreach ($platformsMeta as $pKey => $meta) {
+            $cnt = $pKey === 'doc' ? $docCount : ($platCounts[$pKey] ?? 0);
+            $seriesMap = $pKey === 'doc' ? $docDaily : ($platDaily[$pKey] ?? array_fill_keys($allDates, 0));
+
+            $platformsOut[] = [
+                'media' => $pKey,
+                'label' => $meta['label'],
+                'count' => $cnt,
+            ];
+
+            if ($mediaFilter === 'all' || $mediaFilter === $pKey) {
+                $pts = [];
+                foreach ($seriesMap as $d => $c) {
+                    $pts[] = ['date' => $d, 'count' => $c];
+                }
+                $trendByPlatform[] = [
+                    'key'   => $pKey,
+                    'label' => $meta['label'],
+                    'color' => $meta['color'],
+                    'data'  => $pts,
+                ];
+            }
+        }
+
+        $trend = [];
+        foreach ($sntDaily as $d => $vals) {
+            $trend[] = [
+                'date' => $d,
+                'pos'  => $vals['pos'],
+                'neg'  => $vals['neg'],
+                'neu'  => $vals['neu'],
             ];
         }
 
@@ -1375,8 +1461,12 @@ class MediaStatisticController extends Controller
                 'neg'   => $grandNeg,
                 'total' => $grandPos + $grandNeu + $grandNeg,
             ],
-            'by_media' => $byMedia,
-            'trend'    => [],
+            'by_media'          => $byMedia,
+            'trend'             => $trend,
+            'platforms'         => $platformsOut,
+            'trend_by_platform' => $trendByPlatform,
+            'eng_type'          => $engType,
+            'is_sample'         => true,
         ]);
     }
 
@@ -1406,28 +1496,158 @@ class MediaStatisticController extends Controller
         return [];
     }
 
+    private function resolveTwitReach(int $projectId, string $startDate, string $endDate, bool $allowLive = true): array
+    {
+        $twReach = 0;
+        if ($allowLive) {
+            try {
+                $raw = $this->mk->estReach((string) $projectId, 'twitter', $startDate, $endDate);
+                $twReach = $this->normaliseEstReach($raw);
+                if ($twReach > 0 && is_array($raw)) {
+                    ProjectApiSnapshot::storeSnapshot($projectId, 'twit', 'est_reach', $startDate, $endDate, $raw);
+                }
+            } catch (\Throwable $e) {}
+        }
+
+        if ($twReach === 0) {
+            $snap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'twit', 'est_reach', $startDate, $endDate)
+                 ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'est_reach', $startDate, $endDate);
+            if (!empty($snap)) {
+                $twReach = $this->normaliseEstReach($snap);
+            }
+        }
+
+        return ['twitter' => $twReach];
+    }
+
+    private function parseItemLocalDateTime(array $item, \DateTimeZone $tz): ?\DateTimeImmutable
+    {
+        $dateStr = trim((string) ($item['date_created'] ?? $item['date_inserted_dt'] ?? ''));
+        if ($dateStr === '') return null;
+        try {
+            $dt = new \DateTimeImmutable($dateStr, $tz);
+            return $dt->setTimezone($tz);
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    private function parseItemHour(array $item, \DateTimeZone $tz, ?string $startDate = null, ?string $endDate = null): ?int
+    {
+        $dt = $this->parseItemLocalDateTime($item, $tz);
+        if ($dt === null) return null;
+        if ($startDate && $endDate) {
+            $dOnly = $dt->format('Y-m-d');
+            if ($dOnly < $startDate || $dOnly > $endDate) return null;
+        }
+        return (int) $dt->format('H');
+    }
+
+    private function bucketMentionsByHourFromItems(iterable $items, array $outputLabels, array $outputColors, ?string $startDate = null, ?string $endDate = null): ?array
+    {
+        $hourAcc   = [];
+        $hourTotal = array_fill(0, 24, 0);
+        foreach (array_keys($outputLabels) as $p) {
+            $hourAcc[$p] = array_fill(0, 24, 0);
+        }
+
+        $platKeyMap = [
+            'doc' => 'doc', 'news' => 'doc',
+            'twit' => 'twitter', 'twitter' => 'twitter',
+            'fb' => 'facebook', 'facebook' => 'facebook',
+            'instagram' => 'instagram', 'ig' => 'instagram',
+            'youtube' => 'youtube', 'yt' => 'youtube',
+            'tiktok' => 'tiktok', 'tt' => 'tiktok',
+        ];
+        $tz = new \DateTimeZone('Asia/Jakarta');
+
+        foreach ($items as $item) {
+            if (!is_array($item)) continue;
+            $media = strtolower((string) ($item['media_type'] ?? $item['type'] ?? $item['tcode'] ?? ''));
+            $normalKey = $platKeyMap[$media] ?? null;
+            if (!$normalKey && (isset($item['publisher']) || isset($item['title']) || isset($item['source']))) {
+                $normalKey = 'doc';
+            }
+            if (!$normalKey || !isset($hourAcc[$normalKey])) continue;
+
+            $hour = $this->parseItemHour($item, $tz, $startDate, $endDate);
+            if ($hour === null) continue;
+
+            $hourAcc[$normalKey][$hour]++;
+            $hourTotal[$hour]++;
+        }
+
+        if (array_sum($hourTotal) === 0) {
+            return null;
+        }
+
+        $result = [];
+        foreach ($outputLabels as $key => $label) {
+            $result[] = [
+                'key'   => $key,
+                'label' => $label,
+                'color' => $outputColors[$key],
+                'data'  => array_values($hourAcc[$key]),
+            ];
+        }
+
+        return [
+            'hours'     => array_map(fn($h) => str_pad($h, 2, '0', STR_PAD_LEFT) . ':00', range(0, 23)),
+            'total'     => $hourTotal,
+            'platforms' => $result,
+        ];
+    }
+
+    private function extractItemInteractions(array $it, string $platform = ''): array
+    {
+        return [
+            'likes'    => (int) ($it['num_likes'] ?? $it['likes'] ?? $it['fav_count'] ?? $it['fav'] ?? 0),
+            'shares'   => (int) ($it['num_shares'] ?? $it['shares'] ?? $it['rt'] ?? $it['retweets'] ?? ($platform === 'twitter' ? ($it['freq'] ?? 0) : 0)),
+            'comments' => (int) ($it['num_comments'] ?? $it['comments'] ?? $it['reply_cnt'] ?? $it['replies'] ?? 0),
+            'views'    => (int) ($it['num_views'] ?? $it['views'] ?? $it['view_cnt'] ?? $it['play_count'] ?? 0),
+        ];
+    }
+
     private function normaliseEstReach(mixed $raw): int
     {
         if (is_null($raw)) return 0;
         if (is_numeric($raw)) return (int) $raw;
         if (!is_array($raw)) return 0;
-        foreach (['total', 'reach', 'all', 'count', 'value'] as $key) {
+        foreach (['total', 'reach', 'est_reach', 'all', 'count', 'value'] as $key) {
             if (isset($raw[$key]) && is_numeric($raw[$key])) return (int) $raw[$key];
         }
         if (isset($raw['data'])) {
             if (is_numeric($raw['data'])) return (int) $raw['data'];
             if (is_array($raw['data'])) return $this->normaliseEstReach($raw['data']);
         }
-        return 0;
+        // Format dictionary bracket Drone Emprit: {"0_3": {"authors_count":..., "reach": 18437}, ...}
+        $sum = 0;
+        foreach ($raw as $item) {
+            if (is_array($item)) {
+                $sum += (int) ($item['reach'] ?? $item['est_reach'] ?? $item['total'] ?? 0);
+            }
+        }
+        return $sum;
     }
 
     private function normaliseSentimentMedia(mixed $raw): array
     {
+        if (!is_array($raw)) return [];
         $labelMap = [
-            'doc' => 'Mass Media', 'twit' => 'X (Twitter)', 'twitter' => 'X (Twitter)',
-            'fb' => 'Facebook', 'ig' => 'Instagram', 'yt' => 'YouTube', 'tiktok' => 'TikTok',
+            'doc' => 'Mass Media', 'news' => 'Mass Media', 'online news' => 'Mass Media', 'mass media' => 'Mass Media',
+            'twit' => 'X (Twitter)', 'twitter' => 'X (Twitter)', 'x (twitter)' => 'X (Twitter)', 'x / twitter' => 'X (Twitter)',
+            'fb' => 'Facebook', 'facebook' => 'Facebook',
+            'ig' => 'Instagram', 'instagram' => 'Instagram',
+            'yt' => 'YouTube', 'youtube' => 'YouTube',
+            'tiktok' => 'TikTok',
+        ];
+        $keyAlias = [
+            'online news' => 'doc', 'mass media' => 'doc', 'news' => 'doc',
+            'x (twitter)' => 'twit', 'x / twitter' => 'twit', 'twitter' => 'twit',
+            'facebook' => 'fb', 'instagram' => 'ig', 'youtube' => 'yt',
         ];
         $result = [];
+
         if (isset($raw['bymedia']) && is_array($raw['bymedia'])) {
             foreach ($raw['bymedia'] as $mediaKey => $sentiments) {
                 if (!is_array($sentiments)) continue;
@@ -1435,9 +1655,10 @@ class MediaStatisticController extends Controller
                 $neg = (int) ($sentiments['neg'] ?? 0);
                 $neu = (int) ($sentiments['net'] ?? $sentiments['neu'] ?? 0);
                 if ($pos + $neg + $neu === 0) continue;
+                $lk = strtolower((string) $mediaKey);
                 $result[] = [
                     'media'    => $mediaKey,
-                    'label'    => $labelMap[$mediaKey] ?? ucfirst($mediaKey),
+                    'label'    => $labelMap[$lk] ?? ucfirst($mediaKey),
                     'positive' => $pos,
                     'negative' => $neg,
                     'neutral'  => $neu,
@@ -1445,6 +1666,27 @@ class MediaStatisticController extends Controller
             }
             return $result;
         }
+
+        $list = $raw['by_media'] ?? $raw['media_data'] ?? null;
+        if (is_array($list)) {
+            foreach ($list as $item) {
+                if (!is_array($item)) continue;
+                $rawKey = strtolower((string) ($item['key'] ?? $item['media'] ?? $item['label'] ?? ''));
+                $mediaKey = $keyAlias[$rawKey] ?? $rawKey;
+                $pos = (int) ($item['positive'] ?? $item['pos'] ?? 0);
+                $neg = (int) ($item['negative'] ?? $item['neg'] ?? 0);
+                $neu = (int) ($item['neutral'] ?? $item['neu'] ?? $item['net'] ?? 0);
+                if ($mediaKey === '' || ($pos + $neg + $neu === 0)) continue;
+                $result[] = [
+                    'media'    => $mediaKey,
+                    'label'    => $labelMap[$rawKey] ?? $labelMap[$mediaKey] ?? ($item['label'] ?? ucfirst($mediaKey)),
+                    'positive' => $pos,
+                    'negative' => $neg,
+                    'neutral'  => $neu,
+                ];
+            }
+        }
+
         return $result;
     }
 
