@@ -601,6 +601,9 @@ class DataOverviewApiController extends Controller
                 }
 
                 usort($mediaData, fn ($a, $b) => $b['total'] <=> $a['total']);
+                if ($totalAll === 0 && !empty($mediaData)) {
+                    $totalAll = array_sum(array_column($mediaData, 'total'));
+                }
 
                 return [
                     'total_all'  => $totalAll,
@@ -608,46 +611,42 @@ class DataOverviewApiController extends Controller
                 ];
             });
 
-            // Jika snapshot/API masih kosong atau format mentah ['bymedia' => ...], normalisasi dari snapshot snt_totals_all
-            if (empty($data['media_data']) || empty($data['total_all'])) {
-                $rawSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'snt_totals_all', $startDate, $endDate);
-                if (!empty($rawSnap['bymedia']) && is_array($rawSnap['bymedia'])) {
-                    $mediaNames = [
-                        'doc'       => 'Mass Media',
-                        'twit'      => 'X (Twitter)',
-                        'twitter'   => 'X (Twitter)',
-                        'fb'        => 'Facebook',
-                        'facebook'  => 'Facebook',
-                        'ig'        => 'Instagram',
-                        'instagram' => 'Instagram',
-                        'yt'        => 'YouTube',
-                        'youtube'   => 'YouTube',
-                        'tiktok'    => 'TikTok',
+            // Jika snapshot/API masih kosong, normalisasi dari OfflineDateFallbackService per media
+            if (empty($data['media_data'])) {
+                $fallbackPlatforms = [
+                    'doc'       => 'Mass Media',
+                    'twitter'   => 'X (Twitter)',
+                    'facebook'  => 'Facebook',
+                    'instagram' => 'Instagram',
+                    'youtube'   => 'YouTube',
+                    'tiktok'    => 'TikTok',
+                ];
+                $mediaData = [];
+                $totalAll  = 0;
+                foreach ($fallbackPlatforms as $mKey => $mLabel) {
+                    $snt = \App\Services\MK\OfflineDateFallbackService::getSentimentTotals($projectId, $mKey, $startDate, $endDate);
+                    $pos = (int) ($snt['positive'] ?? 0);
+                    $neg = (int) ($snt['negative'] ?? 0);
+                    $neu = (int) ($snt['neutral'] ?? 0);
+                    $tot = $pos + $neg + $neu;
+                    if ($tot === 0) continue;
+                    $totalAll += $tot;
+                    $mediaData[] = [
+                        'media'               => $mLabel,
+                        'media_key'           => $mKey,
+                        'positive'            => $pos,
+                        'neutral'             => $neu,
+                        'negative'            => $neg,
+                        'total'               => $tot,
+                        'positive_percentage' => round(($pos / $tot) * 100, 1),
+                        'neutral_percentage'  => round(($neu / $tot) * 100, 1),
+                        'negative_percentage' => round(($neg / $tot) * 100, 1),
                     ];
-                    $mediaData = [];
-                    $totalAll  = 0;
-                    foreach ($rawSnap['bymedia'] as $mediaKey => $sentiments) {
-                        $pos   = (int) ($sentiments['pos'] ?? $sentiments['positive'] ?? 0);
-                        $neg   = (int) ($sentiments['neg'] ?? $sentiments['negative'] ?? 0);
-                        $neu   = (int) ($sentiments['net'] ?? $sentiments['neu'] ?? $sentiments['neutral'] ?? 0);
-                        $total = $pos + $neg + $neu;
-                        if ($total === 0) continue;
-                        $totalAll += $total;
-                        $mediaData[] = [
-                            'media'               => $mediaNames[strtolower($mediaKey)] ?? ucfirst($mediaKey),
-                            'media_key'           => $mediaKey,
-                            'positive'            => $pos,
-                            'neutral'             => $neu,
-                            'negative'            => $neg,
-                            'total'               => $total,
-                            'positive_percentage' => round(($pos / $total) * 100, 1),
-                            'neutral_percentage'  => round(($neu / $total) * 100, 1),
-                            'negative_percentage' => round(($neg / $total) * 100, 1),
-                        ];
-                    }
-                    usort($mediaData, fn ($a, $b) => $b['total'] <=> $a['total']);
+                }
+                usort($mediaData, fn ($a, $b) => $b['total'] <=> $a['total']);
+                if (!empty($mediaData)) {
                     $data = [
-                        'total_all'  => (int) ($rawSnap['all'] ?? $totalAll),
+                        'total_all'  => $totalAll,
                         'media_data' => $mediaData,
                     ];
                 }

@@ -671,10 +671,9 @@ const dec    = s => {
 function getPrimary() { return getComputedStyle(document.documentElement).getPropertyValue('--bs-primary').trim()||'#4361EE'; }
 
 /* ── Count-up ── */
-function countUp(el, target, dur=900) {
-    if(!el) return; el.innerHTML='';
-    const s=performance.now(), ease=t=>1-Math.pow(1-t,3);
-    (function tick(n){const p=Math.min((n-s)/dur,1);el.textContent=numFmt(Math.round(target*ease(p)));if(p<1)requestAnimationFrame(tick);})(performance.now());
+function countUp(el, target) {
+    if(!el) return;
+    el.textContent = numFmt(Math.round(target || 0));
 }
 
 /* ── ECharts ── */
@@ -691,21 +690,10 @@ function renderGauge(nss){
     const color=isPos?'#0ea5e9':isNeg?'#EF4444':'#94A3B8';
     const lbl=isPos?'POSITIF':isNeg?'NEGATIF':'NETRAL';
     const finalStr=(val>0?'+':'')+val.toFixed(0)+'%';
-    const tf=needle.getAttribute('transform')||'rotate(0,250,260)';
-    const cur=parseFloat((tf.match(/rotate\(([-\d.]+)/)||[0,0])[1]);
-    if(_raf)cancelAnimationFrame(_raf);
-    const dur=1200,t0=performance.now(),ease=t=>t<.5?2*t*t:-1+(4-2*t)*t;
-    (function frame(now){
-        const p=Math.min((now-t0)/dur,1),rot=cur+(targetRot-cur)*ease(p);
-        needle.setAttribute('transform',`rotate(${rot.toFixed(3)},250,260)`);
-        const lv=(rot/90)*100;
-        if(scoreEl){scoreEl.textContent=(lv>0?'+':'')+lv.toFixed(0)+'%';scoreEl.style.color=color;}
-        if(p<1){_raf=requestAnimationFrame(frame);}else{
-            if(scoreEl){scoreEl.textContent=finalStr;scoreEl.style.color=color;}
-            if(labelEl){labelEl.textContent=lbl;labelEl.style.color=isPos?'#0ea5e9':isNeg?'#dc2626':'#94A3B8';}
-            _raf=null;
-        }
-    })(performance.now());
+    if(_raf){cancelAnimationFrame(_raf);_raf=null;}
+    if(needle)needle.setAttribute('transform',`rotate(${targetRot.toFixed(3)},250,260)`);
+    if(scoreEl){scoreEl.textContent=finalStr;scoreEl.style.color=color;}
+    if(labelEl){labelEl.textContent=lbl;labelEl.style.color=isPos?'#0ea5e9':isNeg?'#dc2626':'#94A3B8';}
 }
 
 /* ── Distribution chart ── */

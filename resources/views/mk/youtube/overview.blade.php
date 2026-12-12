@@ -548,7 +548,7 @@ const OVData = {
         items.forEach((h,i) => {
             const rk=start+i+1, rc=rk<=3?` ht-rank--${rk}`:'', pct=Math.round((h.size/mx)*100);
             const el=document.createElement('div'); el.className='ht-item';
-            el.innerHTML=`<div class="ht-rank${rc}">${rk}</div><div class="ht-name">#${esc(h.name)}</div><div class="ht-bar-wrap"><div class="ht-bar-fill" style="width:${pct}%;"></div></div><div class="ht-count">${numF(h.size)}</div>`;
+            el.innerHTML=`<div class="ht-rank${rc}">${rk}</div><div class="ht-name">#${esc(String(h.name||'').replace(/^#+/,''))}</div><div class="ht-bar-wrap"><div class="ht-bar-fill" style="width:${pct}%;"></div></div><div class="ht-count">${numF(h.size)}</div>`;
             el.onclick=()=>this._openHashtagPanel(h);
             list.appendChild(el);
         });

@@ -637,11 +637,19 @@ const MTData={
         const ctn = _$('listContainer');
         if(ctn) ctn.innerHTML = '<div class="spinner-state"><div class="spin-ring"></div><span>Memuat data...</span></div>';
 
-        // 1. Fetch Trend Data (hanya simpan data, render setelah artikel di-fetch)
+        // 1. Fetch Trend Data & Authoritative Doc Sentiment
+        this._docSnt = null;
         try {
             const cleanSd = String(MTCfg.sd).trim().replace(/\s+/g,'-'), cleanEd = String(MTCfg.ed).trim().replace(/\s+/g,'-');
-            const tRes = await fetch(`/mk/api/media-statistic/trend-mentions?project_id=${MTCfg.pid}&start_date=${cleanSd}&end_date=${cleanEd}`);
+            const [tRes, sRes] = await Promise.all([
+                fetch(`/mk/api/media-statistic/trend-mentions?project_id=${MTCfg.pid}&start_date=${cleanSd}&end_date=${cleanEd}`),
+                fetch(`/mk/api/sentiment/totals?project_id=${MTCfg.pid}&start_date=${cleanSd}&end_date=${cleanEd}&media=doc`)
+            ]);
             const tJson = await tRes.json();
+            const sJson = await sRes.json();
+            if (sJson && sJson.totals) {
+                this._docSnt = { pos: parseInt(sJson.totals.pos||0), neg: parseInt(sJson.totals.neg||0), neu: parseInt(sJson.totals.neu||0) };
+            }
             _trendRaw = tJson.data || [];
             this._updateKPIsFromTrend(_trendRaw);
         } catch(e) { console.warn("Trend fetch failed", e); }
@@ -674,18 +682,33 @@ const MTData={
             total += pSum;
         });
         
-        // Simpan total dari trend API
-        this._trendTotal = total;
+        // Simpan total khusus Online News (doc) dari trend API
+        const docTrendTotal = platTotals['doc'] || 0;
+        this._trendTotal = docTrendTotal;
         
-        if(_$('kpiTotal')) _$('kpiTotal').textContent = numF(total);
-        if(_$('dotTotalVal')) _$('dotTotalVal').textContent = numK(total);
+        if(_$('kpiTotal')) _$('kpiTotal').textContent = numF(docTrendTotal);
+        if(_$('dotTotalVal')) _$('dotTotalVal').textContent = numK(docTrendTotal);
         
         Object.keys(platTotals).forEach(k => this._updateChip(k, platTotals[k]));
-        this._updateChip('all', total);
+        this._updateChip('all', docTrendTotal);
     },
     reload(){this.loadAll();},
     _updateChip(key,count){},
     _updateKPIs(){
+        if (this._docSnt && (this._docSnt.pos + this._docSnt.neg + this._docSnt.neu) > 0) {
+            const posReal = this._docSnt.pos, negReal = this._docSnt.neg, neuReal = this._docSnt.neu;
+            const realTotal = posReal + negReal + neuReal;
+            const pctReal = v => realTotal > 0 ? ((v / realTotal) * 100).toFixed(1) : '0.0';
+            if(_$('kpiTotal')) _$('kpiTotal').textContent = numF(realTotal);
+            if(_$('kpiTotalSub')) _$('kpiTotalSub').innerHTML = '<i class="ph ph-newspaper me-1"></i>Online News Mentions';
+            if(_$('kpiPos')) _$('kpiPos').textContent = numF(posReal);
+            if(_$('kpiNeg')) _$('kpiNeg').textContent = numF(negReal);
+            if(_$('kpiNeu')) _$('kpiNeu').textContent = numF(neuReal);
+            if(_$('kpiPosSub')) _$('kpiPosSub').innerHTML = `<i class="ph ph-chart-line-up me-1"></i>${pctReal(posReal)}% of total`;
+            if(_$('kpiNegSub')) _$('kpiNegSub').innerHTML = `<i class="ph ph-chart-line-down me-1"></i>${pctReal(negReal)}% of total`;
+            if(_$('kpiNeuSub')) _$('kpiNeuSub').innerHTML = `<i class="ph ph-minus me-1"></i>${pctReal(neuReal)}% of total`;
+            return;
+        }
         const all = Store.all;
         const pos = all.filter(m => m.sentiment === 'pos').length;
         const neg = all.filter(m => m.sentiment === 'neg').length;

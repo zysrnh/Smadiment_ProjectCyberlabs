@@ -1059,21 +1059,34 @@ class MediaStatisticController extends Controller
                     'trend'    => [],
                 ];
             } else {
-                // Terakhir: baca total murni dari ProjectDailySentiment tanpa memalsukan per-platform
-                $dailyAgg = ProjectDailySentiment::where('project_id', $projectId)
-                    ->whereBetween('date', [$startDate, $endDate])
-                    ->selectRaw('SUM(positive) as pos, SUM(neutral) as neu, SUM(negative) as neg')
-                    ->first();
+                if ($media !== 'all') {
+                    $fbMediaSnt = \App\Services\MK\OfflineDateFallbackService::getSentimentTotals($projectId, $media, $startDate, $endDate);
+                    $res = [
+                        'totals'   => [
+                            'pos' => (int) ($fbMediaSnt['positive'] ?? 0),
+                            'neu' => (int) ($fbMediaSnt['neutral'] ?? 0),
+                            'neg' => (int) ($fbMediaSnt['negative'] ?? 0),
+                        ],
+                        'by_media' => [],
+                        'trend'    => [],
+                    ];
+                } else {
+                    // Terakhir: baca total murni dari ProjectDailySentiment tanpa memalsukan per-platform
+                    $dailyAgg = ProjectDailySentiment::where('project_id', $projectId)
+                        ->whereBetween('date', [$startDate, $endDate])
+                        ->selectRaw('SUM(positive) as pos, SUM(neutral) as neu, SUM(negative) as neg')
+                        ->first();
 
-                $res = [
-                    'totals'   => [
-                        'pos' => (int) ($dailyAgg->pos ?? 0),
-                        'neu' => (int) ($dailyAgg->neu ?? 0),
-                        'neg' => (int) ($dailyAgg->neg ?? 0),
-                    ],
-                    'by_media' => [],
-                    'trend'    => [],
-                ];
+                    $res = [
+                        'totals'   => [
+                            'pos' => (int) ($dailyAgg->pos ?? 0),
+                            'neu' => (int) ($dailyAgg->neu ?? 0),
+                            'neg' => (int) ($dailyAgg->neg ?? 0),
+                        ],
+                        'by_media' => [],
+                        'trend'    => [],
+                    ];
+                }
             }
         }
         // Fill trend if empty

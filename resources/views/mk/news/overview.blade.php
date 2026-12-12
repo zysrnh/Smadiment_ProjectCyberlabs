@@ -277,11 +277,22 @@ const NV = (() => {
   const $ = id => document.getElementById(id);
   const nF = n => parseInt(n||0).toLocaleString('id-ID');
   const nK = n => { n=parseInt(n||0); if(n>=1e6)return(n/1e6).toFixed(1)+'M'; if(n>=1e3)return(n/1e3).toFixed(1)+'k'; return n.toString(); };
-  let _apex = null, _eChart = null, _trendTotal = 0, _loadedArticles = [];
+  let _apex = null, _eChart = null, _trendTotal = 0, _loadedArticles = [], _docSnt = null;
 
   async function init() {
     if (!pid) { $('trendLoading').innerHTML='<div class="nv-empty"><i class="ph ph-folder-open"></i><span>Pilih project terlebih dahulu</span></div>'; return; }
-    await Promise.all([_loadTrend(), _loadArticles(), _loadPublishers()]);
+    await Promise.all([_loadTrend(), _loadDocSentiment(), _loadArticles(), _loadPublishers()]);
+  }
+
+  async function _loadDocSentiment() {
+    try {
+      const r = await fetch(`/mk/api/sentiment/totals?project_id=${pid}&start_date=${sd}&end_date=${ed}&media=doc`);
+      const j = await r.json();
+      if (j && j.totals) {
+        _docSnt = { pos: parseInt(j.totals.pos||0), neg: parseInt(j.totals.neg||0), neu: parseInt(j.totals.neu||0) };
+        _updateKPIs(_loadedArticles);
+      }
+    } catch(e) { console.warn('Doc sentiment failed', e); }
   }
 
   async function _loadTrend() {
@@ -289,9 +300,13 @@ const NV = (() => {
       const r = await fetch(`/mk/api/media-statistic/trend-mentions?project_id=${pid}&start_date=${sd}&end_date=${ed}`);
       const j = await r.json();
       const raw = j.data || [];
-      // Hitung total dari trend API
+      const docEntry = raw.find(p => ['doc','online_news','news'].includes((p.key||'').toLowerCase()));
       let total = 0;
-      raw.forEach(p => { (p.data||[]).forEach(pt => { total += pt.count || 0; }); });
+      if (docEntry) {
+        (docEntry.data||[]).forEach(pt => { total += pt.count || 0; });
+      } else {
+        raw.forEach(p => { (p.data||[]).forEach(pt => { total += pt.count || 0; }); });
+      }
       _trendTotal = total;
       if ($('kpiTotal') && _trendTotal > 0) $('kpiTotal').textContent = nF(_trendTotal);
       _updateKPIs(_loadedArticles);
@@ -328,6 +343,19 @@ const NV = (() => {
   }
 
   function _updateKPIs(arts) {
+    if (_docSnt && (_docSnt.pos + _docSnt.neg + _docSnt.neu) > 0) {
+      const posReal = _docSnt.pos, negReal = _docSnt.neg, neuReal = _docSnt.neu;
+      const realTotal = posReal + negReal + neuReal;
+      const pctReal = v => realTotal > 0 ? ((v/realTotal)*100).toFixed(1) : '0.0';
+      $('kpiTotal').textContent = nF(realTotal);
+      $('kpiPos').textContent = nF(posReal);
+      $('kpiNeg').textContent = nF(negReal);
+      $('kpiNeu').textContent = nF(neuReal);
+      $('kpiPosSub').innerHTML = '<i class="ph ph-chart-line-up me-1"></i>' + pctReal(posReal) + '% of total';
+      $('kpiNegSub').innerHTML = '<i class="ph ph-smiley-sad me-1"></i>' + pctReal(negReal) + '% of total';
+      $('kpiNeuSub').innerHTML = '<i class="ph ph-smiley-meh me-1"></i>' + pctReal(neuReal) + '% of total';
+      return;
+    }
     if (!arts || !arts.length) return;
     const pos = arts.filter(a => _getSent(a)==='pos').length;
     const neg = arts.filter(a => _getSent(a)==='neg').length;

@@ -2072,9 +2072,10 @@
             }).catch(function(e){ console.error('[loadMentions]', e); });
         },
 
- loadSov: function(){
+        loadSov: function(){
             fetch('/mk/api/sentiment-by-media?project_id='+DOCfg.pid+'&start_date='+DOCfg.sd+'&end_date='+DOCfg.ed).then(function(r){return r.json();}).then(function(d){
-                var data=d.data||[];
+                var rawSov=d.data||d.media_data||[];
+                var data=Array.isArray(rawSov)?rawSov:(Array.isArray(rawSov.media_data)?rawSov.media_data:[]);
                 var sovSkel=$('sovSkel'), sovBody=$('sovBody');
                 if(sovSkel) sovSkel.style.display='none';
                 if(sovBody){ sovBody.style.display='-webkit-flex'; sovBody.style.display='flex'; }
@@ -2309,7 +2310,8 @@
             var self = this;
             fetch('/mk/api/geo-users?project_id='+DOCfg.pid+'&start_date='+DOCfg.sd+'&end_date='+DOCfg.ed).then(function(r){return r.json();}).then(function(d){
                 if($('mapSkel')) $('mapSkel').style.display='none';
-                var rows=d.data||[], primary=getPrimary();
+                var rawMap=d.data||[], primary=getPrimary();
+                var rows=Array.isArray(rawMap)?rawMap:(rawMap.administrative_area_level_1&&Array.isArray(rawMap.administrative_area_level_1.rows)?rawMap.administrative_area_level_1.rows:(rawMap.country&&Array.isArray(rawMap.country.rows)?rawMap.country.rows:(rawMap.rows||[])));
                 var mapResult=self.renderMap('buzzMap',rows,primary);
                 self.buildLocationPanel('buzzMapList',rows,mapResult);
             }).catch(function(e){
