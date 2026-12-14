@@ -723,15 +723,15 @@ const OVData = {
             animation:true, animationDuration:1000, animationEasing:'cubicOut', animationDelay:idx=>idx*80,
             tooltip:{show:false},
             series:[{
-                type:'pie', radius:['40%','65%'], center:['50%','50%'],
+                type:'pie', radius:['32%','50%'], center:['50%','50%'],
                 avoidLabelOverlap:true, selectedMode:false, minAngle:8,
                 itemStyle:{borderColor:'#fff',borderWidth:3},
                 label:{
-                    show:true, position:'outside', alignTo:'edge', edgeDistance:16,
+                    show:true, position:'outside', alignTo:'edge', edgeDistance:10,
                     lineHeight:16, fontSize:11, fontFamily:'inherit', color:'#334155', fontWeight:'600',
                     formatter: p => {
                         const nm=getNameFn(data[p.dataIndex]);
-                        const short=nm.length>18?nm.slice(0,17)+'…':nm;
+                        const short=nm.length>15?nm.slice(0,14)+'…':nm;
                         return `{title|${short}}\n{pct|${p.percent.toFixed(1)}%}`;
                     },
                     rich:{
@@ -739,7 +739,7 @@ const OVData = {
                         pct:  {fontSize:10,fontWeight:'700',color:'#038047',lineHeight:14}
                     }
                 },
-                labelLine:{show:true,length:12,length2:16,smooth:0.3,lineStyle:{width:1.5,color:'#94A3B8'}},
+                labelLine:{show:true,length:10,length2:12,smooth:0.3,lineStyle:{width:1.5,color:'#94A3B8'}},
                 emphasis:{
                     scale:true, scaleSize:5,
                     itemStyle:{shadowBlur:12,shadowColor:'rgba(0,0,0,.15)',borderWidth:3,borderColor:'#fff'},

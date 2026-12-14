@@ -258,10 +258,9 @@ class TiktokOverviewController extends Controller
                 Log::warning('TikTok mostActiveUsers live API failed: ' . $e->getMessage());
             }
 
-            // Fallback 1: snapshot
+            // Fallback 1: snapshot khusus TikTok (jangan pakai all|most_active_users agar akun X tidak nyasar ke TikTok)
             if (empty($result['data']['data'])) {
-                $snap = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'tiktok', 'most_active_users', $startDate, $endDate)
-                     ?? ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'all', 'most_active_users', $startDate, $endDate);
+                $snap = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'tiktok', 'most_active_users', $startDate, $endDate);
                 if (!empty($snap) && is_array($snap)) {
                     $result = $snap;
                 }
@@ -272,7 +271,7 @@ class TiktokOverviewController extends Controller
             if (isset($result['data']['data']) && is_array($result['data']['data'])) {
                 foreach ($result['data']['data'] as $user) {
                     $media = strtolower($user['media'] ?? '');
-                    if ($media && !in_array($media, ['tiktok', 'tt', ''])) continue;
+                    if (!in_array($media, ['tiktok', 'tt'])) continue;
 
                     $username   = $user['name'] ?? $user['author_name'] ?? '';
                     $rawHandle  = $user['author_scr_name'] ?? $user['author_id'] ?? $username;
@@ -531,13 +530,13 @@ class TiktokOverviewController extends Controller
             $hashtagCount = [];
             foreach ($posts as $post) {
                 if (!is_array($post)) continue;
-                $content = $post['content'] ?? $post['caption'] ?? $post['text'] ?? $post['name'] ?? '';
+                $content = OfflineDateFallbackService::cleanText((string) ($post['content'] ?? $post['caption'] ?? $post['text'] ?? $post['name'] ?? ''));
                 if (empty($content)) continue;
 
                 preg_match_all('/#([a-zA-Z0-9_\x{00C0}-\x{024F}\x{0400}-\x{04FF}]+)/u', $content, $matches);
                 foreach ($matches[1] as $tag) {
-                    $tag = strtolower(trim($tag));
-                    if (strlen($tag) < 2) continue;
+                    $tag = OfflineDateFallbackService::cleanText(strtolower(trim($tag)));
+                    if (mb_strlen($tag, 'UTF-8') < 2) continue;
                     $hashtagCount[$tag] = ($hashtagCount[$tag] ?? 0) + 1;
                 }
             }
@@ -560,7 +559,13 @@ class TiktokOverviewController extends Controller
                 }
             }
 
-            // Fallback 2: snapshot global top_hashtags
+            // Fallback 2: ekstrak dari real snapshot posts TikTok jika tersedia
+            if (empty($hashtags)) {
+                $hashtags = $this->getFallbackTiktokHashtags((int)$projectId, $startDate, $endDate);
+                $totalMentions = array_sum(array_column($hashtags, 'size'));
+            }
+
+            // Fallback 3: snapshot global top_hashtags
             if (empty($hashtags)) {
                 $hashSnap = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'all', 'top_hashtags', $startDate, $endDate);
                 if (!empty($hashSnap) && is_array($hashSnap)) {
@@ -569,8 +574,8 @@ class TiktokOverviewController extends Controller
                         foreach ($rawTags as $k => $v) {
                             $tName = is_array($v) ? ($v['name'] ?? $v['hashtag'] ?? $k) : (is_numeric($k) ? $v : $k);
                             $tSize = is_array($v) ? (int)($v['size'] ?? $v['count'] ?? 1) : (is_numeric($v) ? (int)$v : 1);
-                            $tName = ltrim($tName, '#');
-                            if ($tName) {
+                            $tName = OfflineDateFallbackService::cleanText(ltrim((string) $tName, '#'));
+                            if ($tName && !in_array(strtolower($tName), ['numrows', 'data', 'status', 'error'], true) && $tSize > 0) {
                                 $hashtags[] = ['name' => $tName, 'hashtag' => $tName, 'size' => $tSize];
                                 $totalMentions += $tSize;
                             }
@@ -579,34 +584,13 @@ class TiktokOverviewController extends Controller
                 }
             }
 
-            // Fallback 3: snapshot global word_cloud
-            if (empty($hashtags)) {
-                $wcSnap = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'all', 'word_cloud', $startDate, $endDate);
-                if (!empty($wcSnap) && is_array($wcSnap)) {
-                    $rawWords = $wcSnap['data'] ?? $wcSnap;
-                    if (is_array($rawWords)) {
-                        foreach ($rawWords as $word => $count) {
-                            $tag = strtolower(str_replace(' ', '', $word));
-                            $size = (int)$count;
-                            $hashtags[] = ['name' => $tag, 'hashtag' => $tag, 'size' => $size];
-                            $totalMentions += $size;
-                        }
-                    }
-                }
-            }
-
-            // Fallback 4: ekstrak dari real snapshot posts TikTok jika tersedia
-            if (empty($hashtags)) {
-                $hashtags = $this->getFallbackTiktokHashtags((int)$projectId, $startDate, $endDate);
-                $totalMentions = array_sum(array_column($hashtags, 'size'));
-            }
-
             $hashtags = array_map(function($ht) {
                 $rawSize = (int)($ht['size'] ?? 0);
-                $sent = $ht['sentiment'] ?? $this->classifyHashtagSentiment($ht['name'] ?? $ht['hashtag'] ?? '');
+                $cleanName = OfflineDateFallbackService::cleanText(ltrim((string) ($ht['name'] ?? $ht['hashtag'] ?? ''), '#'));
+                $sent = $ht['sentiment'] ?? $this->classifyHashtagSentiment($cleanName);
                 return [
-                    'name'      => $ht['name'] ?? '',
-                    'hashtag'   => $ht['hashtag'] ?? $ht['name'] ?? '',
+                    'name'      => $cleanName,
+                    'hashtag'   => $cleanName,
                     'size'      => $rawSize,
                     'sentiment' => $sent,
                     'sent'      => $sent,

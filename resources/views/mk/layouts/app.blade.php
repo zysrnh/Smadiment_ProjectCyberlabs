@@ -98,6 +98,32 @@
         .breadcrumb-item.bc-has-dropdown > span {
             cursor: pointer;
         }
+
+        /* Responsive & horizontal overflow protection across all dashboard pages */
+        html, body {
+            overflow-x: hidden;
+            max-width: 100%;
+        }
+        .pc-container, .pc-content {
+            min-width: 0;
+            max-width: 100%;
+            box-sizing: border-box;
+        }
+        .pc-container {
+            overflow-x: hidden;
+        }
+        .pc-content .card {
+            min-width: 0;
+        }
+        @media (max-width: 1024.98px) {
+            .pc-sidebar:not(.mob-sidebar-active) {
+                left: -264px !important;
+            }
+            .pc-container, .pc-footer {
+                margin-left: 0 !important;
+                width: 100% !important;
+            }
+        }
     </style>
 
     @yield('styles')
@@ -182,7 +208,7 @@
             { match: /\/sentiment$/,               group: 'Main', section: 'Statistic',    page: 'Sentiment' },
             { match: /\/net-sentiment-score$/,     group: 'Main', section: 'Statistic',    page: 'Net Sentiment Score' },
             { match: /\/compare/,                  group: 'Main', section: null,           page: 'Compare Projects' },
-            { match: /\/topic-map$/,               group: 'Main', section: null,           page: 'World Map' },
+            { match: /\/mk\/topic-map$/,           group: 'Main', section: null,           page: 'Word Cloud' },
             { match: /\/x\/geographic$/,           group: 'Main', section: null,           page: 'Location Map' },
             { match: /\/all-ai-analysis$/,         group: 'Main', section: null,           page: 'AI Analysis' },
             { match: /\/trending-topic$/,          group: 'Project', section: 'Hot Topic', page: 'Trending Topics' },
@@ -244,7 +270,7 @@
                 { label: 'Data Overview',    path: '/mk/data-overview' },
                 { label: 'Statistic',        path: '/mk/media-statistic' },
                 { label: 'Compare Projects', path: '/mk/compare-projects' },
-                { label: 'World Map',        path: '/mk/topic-map' },
+                { label: 'Word Cloud',       path: '/mk/topic-map' },
                 { label: 'Location Map',     path: '/mk/x/geographic' },
                 { label: 'AI Analysis',      path: '/mk/all-ai-analysis' },
                 { label: 'Posts with Location', path: '/mk/x/post-with-location' },

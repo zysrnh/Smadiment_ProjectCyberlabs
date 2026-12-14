@@ -291,6 +291,7 @@ const NV = (() => {
       if (j && j.totals) {
         _docSnt = { pos: parseInt(j.totals.pos||0), neg: parseInt(j.totals.neg||0), neu: parseInt(j.totals.neu||0) };
         _updateKPIs(_loadedArticles);
+        _renderDonut(_loadedArticles);
       }
     } catch(e) { console.warn('Doc sentiment failed', e); }
   }
@@ -408,19 +409,24 @@ const NV = (() => {
   }
 
   function _renderDonut(arts) {
-    if (!arts || !arts.length) return;
-    const pos=arts.filter(a=>_getSent(a)==='pos').length, neg=arts.filter(a=>_getSent(a)==='neg').length, neu=arts.length-pos-neg, tot=pos+neg+neu;
+    const hasDocSnt = _docSnt && (_docSnt.pos + _docSnt.neg + _docSnt.neu) > 0;
+    if (!hasDocSnt && (!arts || !arts.length)) return;
+    let posReal = 0, negReal = 0, neuReal = 0, displayTotal = 0;
+    if (hasDocSnt) {
+      posReal = _docSnt.pos; negReal = _docSnt.neg; neuReal = _docSnt.neu;
+      displayTotal = posReal + negReal + neuReal;
+    } else {
+      const pos=arts.filter(a=>_getSent(a)==='pos').length, neg=arts.filter(a=>_getSent(a)==='neg').length, neu=arts.length-pos-neg, tot=pos+neg+neu;
+      displayTotal = _trendTotal > 0 ? _trendTotal : tot;
+      posReal = tot > 0 ? Math.round((pos/tot)*displayTotal) : 0;
+      negReal = tot > 0 ? Math.round((neg/tot)*displayTotal) : 0;
+      neuReal = displayTotal - posReal - negReal;
+    }
     const el=$('donutChart');
-    if(!el||!tot){$('donutLoading').innerHTML='<div class="nv-empty"><i class="ph ph-chart-donut"></i><span>Tidak ada data</span></div>';return;}
+    if(!el||!displayTotal){$('donutLoading').innerHTML='<div class="nv-empty"><i class="ph ph-chart-donut"></i><span>Tidak ada data</span></div>';return;}
     el.style.display='block'; $('donutLoading').style.display='none'; $('donutLegend').style.cssText='display:flex!important';
     if(_eChart)_eChart.dispose();
     _eChart=echarts.init(el,null,{renderer:'svg'});
-    const displayTotal = _trendTotal > 0 ? _trendTotal : tot;
-    
-    // Scale donut segments to displayTotal
-    const posReal = tot > 0 ? Math.round((pos/tot)*displayTotal) : 0;
-    const negReal = tot > 0 ? Math.round((neg/tot)*displayTotal) : 0;
-    const neuReal = displayTotal - posReal - negReal;
 
     _eChart.setOption({
       animation:true,animationDuration:800,backgroundColor:'transparent',
@@ -429,14 +435,14 @@ const NV = (() => {
       },
       legend:{show:false},
       series:[{
-        type:'pie',radius:['36%','54%'],center:['50%','45%'],
+        type:'pie',radius:['28%','44%'],center:['50%','48%'],
         avoidLabelOverlap:true,minAngle:8,
         itemStyle:{borderColor:'#fff',borderWidth:3,borderRadius:5},
-        label:{show:true,alignTo:'edge',edgeDistance:12,lineHeight:20,fontFamily:"'Poppins',sans-serif",fontSize:11,
+        label:{show:true,alignTo:'edge',edgeDistance:8,width:88,overflow:'truncate',ellipsis:'…',lineHeight:16,fontFamily:"'Poppins',sans-serif",fontSize:11,
           formatter:p=>{const pc=displayTotal>0?(p.value/displayTotal*100):0;if(pc<2)return'';return`{name|${p.name}}\n{pct|${pc.toFixed(1)}%}`;},
-          rich:{name:{fontWeight:'700',fontSize:11,color:'#1a202c',lineHeight:20},pct:{fontWeight:'700',fontSize:10,color:'#038047',lineHeight:17,backgroundColor:'#edf7f3',borderRadius:4,padding:[2,6]}}
+          rich:{name:{fontWeight:'700',fontSize:11,color:'#1a202c',lineHeight:16},pct:{fontWeight:'700',fontSize:10,color:'#038047',lineHeight:15,backgroundColor:'#edf7f3',borderRadius:4,padding:[2,6]}}
         },
-        labelLine:{show:true,length:16,length2:20,smooth:.3,lineStyle:{color:'#c4cdd8',width:1.2}},
+        labelLine:{show:true,length:8,length2:10,smooth:.3,lineStyle:{color:'#c4cdd8',width:1.2}},
         emphasis:{scale:true,scaleSize:5},
         data:[
           {name:'Positive',value:posReal,itemStyle:{color:'#10B981'}},
@@ -445,8 +451,8 @@ const NV = (() => {
         ].filter(d=>d.value>0)
       }],
       graphic:[
-        {type:'text',left:'center',top:'38%',z:100,style:{text:nK(displayTotal),fill:'#0f172a',font:"800 17px 'Poppins',sans-serif",textAlign:'center'}},
-        {type:'text',left:'center',top:'48%',z:100,style:{text:'TOTAL',fill:'#94a3b8',font:"600 8px 'Poppins',sans-serif",textAlign:'center'}},
+        {type:'text',left:'center',top:'40%',z:100,style:{text:nK(displayTotal),fill:'#0f172a',font:"800 16px 'Poppins',sans-serif",textAlign:'center'}},
+        {type:'text',left:'center',top:'50%',z:100,style:{text:'TOTAL',fill:'#94a3b8',font:"600 8px 'Poppins',sans-serif",textAlign:'center'}},
       ]
     });
     window.addEventListener('resize',()=>{if(_eChart)try{_eChart.resize();}catch(e){}});

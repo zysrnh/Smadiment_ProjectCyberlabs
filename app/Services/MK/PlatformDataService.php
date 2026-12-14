@@ -99,9 +99,10 @@ class PlatformDataService
             'tiktok'    => fn () => $this->getTiktokData($projectId, $startDate, $endDate),
         ];
 
-        $dataset   = [];
-        $counts    = [];
-        $sentiment = ['positive' => 0, 'negative' => 0, 'neutral' => 0];
+        $dataset         = [];
+        $counts          = [];
+        $sentiment       = ['positive' => 0, 'negative' => 0, 'neutral' => 0];
+        $sampleSentiment = ['positive' => 0, 'negative' => 0, 'neutral' => 0];
 
         foreach ($platforms as $platform => $fetcher) {
             try {
@@ -109,7 +110,7 @@ class PlatformDataService
                 $counts[$platform] = count($items);
 
                 foreach ($items as $item) {
-                    $sentiment[$item['sentiment']]++;
+                    $sampleSentiment[$item['sentiment']]++;
                     $dataset[] = $item;
                 }
             } catch (\Throwable $e) {
@@ -131,8 +132,8 @@ class PlatformDataService
             Log::warning("PlatformDataService: sentimentTotal API failed for {$projectId}: {$e->getMessage()}");
         }
 
-        // Database Fallback for Sentiment Totals if still 0
-        if (array_sum($sentiment) === 0 || $sentiment === ['positive' => 0, 'negative' => 0, 'neutral' => 0]) {
+        // Database Fallback for authentic official totals before falling back to sampled posts
+        if (array_sum($sentiment) === 0) {
             try {
                 $sDate = $startDate ?: now()->subDays(30)->format('Y-m-d');
                 $eDate = $endDate   ?: now()->format('Y-m-d');
@@ -153,11 +154,8 @@ class PlatformDataService
             }
         }
 
-        // If dataset items exist but sentiment totals still 0, aggregate from dataset
-        if (array_sum($sentiment) === 0 && !empty($dataset)) {
-            foreach ($dataset as $item) {
-                $sentiment[$item['sentiment']]++;
-            }
+        if (array_sum($sentiment) === 0 && array_sum($sampleSentiment) > 0) {
+            $sentiment = $sampleSentiment;
         }
 
         return compact('dataset', 'counts', 'sentiment');
@@ -428,14 +426,40 @@ class PlatformDataService
             return [];
         }
 
+        $platformSources = match ($platform) {
+            'news'      => [['doc', 'articles_doc_all_0']],
+            'twitter'   => [['twit', 'most_retweets'], ['twitter', 'most_retweets']],
+            'facebook'  => [['fb', 'fb_top_status_fblike_100'], ['facebook', 'fb_top_status_fblike_100']],
+            'instagram' => [['instagram', 'ig_top_status_postbylike_100'], ['ig', 'ig_top_status_postbylike_100']],
+            'youtube'   => [['youtube', 'ytb_top_status_100'], ['yt', 'ytb_top_status_100']],
+            'tiktok'    => [['tiktok', 'tiktok_top_status_postbylike_100'], ['tiktok', 'most_viewed_posts_postbyview']],
+            default     => [],
+        };
+
+        $filtered = [];
+        foreach ($platformSources as [$mKey, $epKey]) {
+            $platSnap = ProjectApiSnapshot::findSnapshotForQuery($pid, $mKey, $epKey, $sDate, $eDate);
+            if (!is_array($platSnap) || empty($platSnap)) continue;
+            foreach ($this->toArray($platSnap) as $item) {
+                if (!is_array($item)) continue;
+                $dOnly = substr((string) ($item['date_created'] ?? $item['date'] ?? $item['created_at'] ?? ''), 0, 10);
+                if ($dOnly && preg_match('/^\d{4}-\d{2}-\d{2}$/', $dOnly) && ($dOnly < $sDate || $dOnly > $eDate)) {
+                    continue;
+                }
+                $filtered[] = $item;
+                if (count($filtered) >= self::LIMIT) {
+                    return $filtered;
+                }
+            }
+        }
+
         $snap = ProjectApiSnapshot::findSnapshotForQuery($pid, 'all', 'news_mentions_0_1200', $sDate, $eDate)
              ?? ProjectApiSnapshot::findSnapshotForQuery($pid, 'all', 'news_mentions_0_500', $sDate, $eDate)
              ?? ProjectApiSnapshot::findSnapshotForQuery($pid, 'doc', 'articles_doc_all_0', $sDate, $eDate);
 
-        if (!$snap) return [];
+        if (!$snap) return $filtered;
 
         $all = $this->toArray($snap);
-        $filtered = [];
 
         foreach ($all as $item) {
             if (!is_array($item)) continue;

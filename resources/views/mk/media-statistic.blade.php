@@ -92,13 +92,14 @@
 .ms-plat-count { font-size:17px; font-weight:700; color:var(--slate-900); letter-spacing:-.4px; min-height:24px; display:flex; align-items:center; }
 
 /* ══ Grid Layouts ══ */
-.ms-grid-1-1 { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
-.ms-grid-11-9 { display:grid; grid-template-columns:1.2fr 1fr; gap:16px; }
-.ms-grid-3-2 { display:grid; grid-template-columns:1.55fr 1fr; gap:16px; }
-.ms-grid-2-3 { display:grid; grid-template-columns:1fr 1.55fr; gap:16px; }
+.ms-grid-1-1  { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:16px; }
+.ms-grid-11-9 { display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); gap:16px; }
+.ms-grid-3-2  { display:grid; grid-template-columns:minmax(0,1.55fr) minmax(0,1fr); gap:16px; }
+.ms-grid-2-3  { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.55fr); gap:16px; }
+.ms-grid-1-1 > *, .ms-grid-11-9 > *, .ms-grid-3-2 > *, .ms-grid-2-3 > * { min-width:0; }
 
 /* ══ Chart Heights ══ */
-.ms-ch { position:relative; }
+.ms-ch { position:relative; width:100%; overflow:hidden; }
 .ms-ch-280 { height:280px; }
 .ms-ch-300 { height:300px; }
 .ms-ch-320 { height:320px; }
@@ -823,7 +824,7 @@ const MSCfg = {
   sd  : '{{ $startDate }}',
   ed  : '{{ $endDate }}',
   platColors: {
-    'Mass Media':'#0284c7','X (Twitter)':'#1d9bf0','X ( Twitter )':'#1d9bf0','Facebook':'#1877f2',
+    'Mass Media':'#0284c7','Online News':'#0284c7','X (Twitter)':'#1d9bf0','X ( Twitter )':'#1d9bf0','Facebook':'#1877f2',
     'Instagram':'#e1306c','YouTube':'#ff0000','TikTok':'#111827',
     doc:'#0284c7',twit:'#1d9bf0',twitter:'#1d9bf0',
     fb:'#1877f2',facebook:'#1877f2',
@@ -857,11 +858,22 @@ const labelToKey= {
 /* ══ ECharts registry ══ */
 const MSCharts = {
   _i: {},
+  _ro: {},
   make(id) {
     if(this._i[id]) { try{this._i[id].dispose();}catch(e){} }
+    if(this._ro[id]) { try{this._ro[id].disconnect();}catch(e){} }
     const dom = document.getElementById(id); if(!dom) return null;
     const c = echarts.init(dom,null,{renderer:'canvas'});
-    this._i[id]=c; return c;
+    this._i[id]=c;
+    if (typeof ResizeObserver !== 'undefined') {
+      const target = dom.parentElement || dom;
+      this._ro[id] = new ResizeObserver(() => {
+        try { if (!c.isDisposed() && dom.clientWidth > 0 && dom.clientHeight > 0) c.resize(); } catch(e) {}
+      });
+      this._ro[id].observe(target);
+    }
+    requestAnimationFrame(() => { try { if (!c.isDisposed()) c.resize(); } catch(e) {} });
+    return c;
   },
   disposeAll() { Object.values(this._i).forEach(c=>{try{c.dispose();}catch(e){}});this._i={}; }
 };
@@ -1024,8 +1036,8 @@ function makeEDoughnut(domId, labels, values, colors, onClickFns, subtitles) {
     series: [{
       type  : 'pie',
       /* Smaller donut → more room for edge labels */
-      radius: ['32%', '50%'],
-      center: ['50%', '48%'],
+      radius: ['28%', '44%'],
+      center: ['50%', '50%'],
       avoidLabelOverlap: true,
       /* minAngle:8 → even <1% slices get an arc wide enough for a label line */
       minAngle : 8,
@@ -1037,7 +1049,10 @@ function makeEDoughnut(domId, labels, values, colors, onClickFns, subtitles) {
         /* alignTo:'edge' → labels are stacked neatly at left/right container edges,
            connected by long lines — eliminates all overlap for clustered small slices */
         alignTo      : 'edge',
-        edgeDistance : '6%',
+        edgeDistance : 8,
+        width        : 86,
+        overflow     : 'truncate',
+        ellipsis     : '…',
         fontFamily   : 'inherit',
         distanceToLabelLine: 4,
         formatter: params => {
@@ -1045,11 +1060,11 @@ function makeEDoughnut(domId, labels, values, colors, onClickFns, subtitles) {
           const rawName = String(params.name)
             .replace('Mass Media', 'Online News');
           /* Trim long names gracefully */
-          const name = rawName.length > 12 ? rawName.slice(0, 11) + '…' : rawName;
+          const name = rawName.length > 11 ? rawName.slice(0, 10) + '…' : rawName;
           return `{name|${name}}\n{pct|${Math.round(pc)}%}`;
         },
         rich: {
-          name: { fontWeight: '700', fontSize: 10, color: '#1a202c', lineHeight: 16 },
+          name: { fontWeight: '700', fontSize: 10, color: '#1a202c', lineHeight: 15 },
           pct : { fontWeight: '800', fontSize: 10, color: '#038047', lineHeight: 14,
                   backgroundColor: '#edf7f3', borderRadius: 4, padding: [2, 4] }
         }
@@ -1057,8 +1072,8 @@ function makeEDoughnut(domId, labels, values, colors, onClickFns, subtitles) {
 
       labelLine: {
         show       : true,
-        length     : 14,
-        length2    : 20,
+        length     : 8,
+        length2    : 10,
         smooth     : true,
         lineStyle  : { color: '#94a3b8', width: 1.4 }
       },
@@ -1134,10 +1149,10 @@ async function loadMentionByPlatform(){
         if(barChart){
           barChart.setOption({animation:true,animationDuration:800,animationEasing:'elasticOut',
             tooltip:{...EC_TT,trigger:'axis',axisPointer:{type:'shadow',shadowStyle:{color:'rgba(67,97,238,.06)'}},formatter:params=>{const p=params[0];return`<div style="font-weight:700;font-size:13px;margin-bottom:4px;">${p.name}</div><div style="font-size:13px;">${numFmt(p.value)} mentions</div>`;}},
-            grid:{top:14,right:14,bottom:34,left:54,containLabel:false},
-            xAxis:{type:'category',data:bLabels,axisLine:{show:false},axisTick:{show:false},axisLabel:{fontFamily:"'Poppins',sans-serif",fontSize:11,color:'#64748b',interval:0}},
+            grid:{top:22,right:16,bottom:12,left:12,containLabel:true},
+            xAxis:{type:'category',data:bLabels,axisLine:{show:false},axisTick:{show:false},axisLabel:{fontFamily:"'Poppins',sans-serif",fontSize:10.5,color:'#64748b',interval:0}},
             yAxis:{type:'value',axisLine:{show:false},axisTick:{show:false},splitLine:{lineStyle:{color:'#f1f5f9',type:'dashed'}},axisLabel:{fontFamily:"'Poppins',sans-serif",fontSize:10,color:'#94a3b8',formatter:numK}},
-            series:[{type:'bar',data:bValues.map((v,i)=>({value:v,itemStyle:{color:bColors[i],borderRadius:[7,7,0,0]},emphasis:{itemStyle:{color:bColors[i],shadowBlur:12,shadowColor:bColors[i]+'66'}}})),barMaxWidth:52,label:{show:true,position:'top',fontFamily:"'Poppins',sans-serif",fontWeight:'700',fontSize:10,color:'#64748b',formatter:p=>numK(p.value)}}]});
+            series:[{type:'bar',data:bValues.map((v,i)=>({value:v,itemStyle:{color:bColors[i],borderRadius:[4,4,0,0]},emphasis:{itemStyle:{color:bColors[i],shadowBlur:12,shadowColor:bColors[i]+'66'}}})),barMaxWidth:44,barMinHeight:14,label:{show:true,position:'top',fontFamily:"'Poppins',sans-serif",fontWeight:'700',fontSize:10,color:'#64748b',formatter:p=>numK(p.value)}}]});
           barChart.on('click',params=>{const k=labelToKey[bLabels[params.dataIndex]];if(k){const rect=barChart.getDom().getBoundingClientRect();MSPanel.open(k,rect.left+rect.width/2,rect.top+100);}});
           barChart.on('mouseover',()=>{barChart.getDom().style.cursor='pointer';});
           barChart.on('mouseout', ()=>{barChart.getDom().style.cursor='default';});
@@ -1168,7 +1183,7 @@ async function loadMentionByPlatform(){
           const buildSD=items=>items.map(item=>({value:item.value,itemStyle:{color:item.color,borderRadius:[0,9,9,0]},emphasis:{itemStyle:{shadowBlur:18,shadowColor:item.color+'55'}}}));
           brChart.setOption({animation:true,animationDuration:1400,animationDurationUpdate:1100,animationEasing:'elasticOut',animationEasingUpdate:'cubicInOut',backgroundColor:'transparent',
             tooltip:{...EC_TT,trigger:'axis',axisPointer:{type:'shadow'},formatter:params=>{const p=params[0];const item=brData.find(x=>x.label===p.name)||{};const pct=((p.value/grandTotal)*100).toFixed(1);const clr=item.color||'#4361EE';return`<div style="font-weight:800;font-size:13px;margin-bottom:9px;padding-bottom:7px;border-bottom:1px solid rgba(255,255,255,.12);"><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${clr};margin-right:6px;vertical-align:middle;"></span>${p.name}</div><div style="display:flex;justify-content:space-between;gap:22px;margin-bottom:5px;"><span style="font-size:11px;color:#94a3b8;">Mentions</span><span style="font-size:14px;font-weight:700;">${numFmt(p.value)}</span></div><div style="display:flex;justify-content:space-between;gap:22px;"><span style="font-size:11px;color:#94a3b8;">Share of Voice</span><span style="font-size:12px;font-weight:700;color:#34d399;">${pct}%</span></div>`;}},
-            grid:{top:10,right:108,bottom:10,left:14,containLabel:true},
+            grid:{top:10,right:134,bottom:10,left:14,containLabel:true},
             xAxis:{type:'value',max:brMax*1.15,axisLine:{show:false},axisTick:{show:false},splitLine:{lineStyle:{color:'#f8fafc',type:'solid'}},axisLabel:{show:false}},
             yAxis:{type:'category',data:brData.map(p=>p.label),inverse:false,animationDuration:300,animationDurationUpdate:1100,axisLine:{show:false},axisTick:{show:false},axisLabel:{fontFamily:"'Poppins',sans-serif",fontSize:11,fontWeight:'700',color:'#1a202c',margin:12}},
             series:[{realtimeSort:true,type:'bar',data:buildSD(brData),barMaxWidth:40,label:{show:true,position:'right',fontFamily:"'Poppins',sans-serif",fontWeight:'700',fontSize:11,color:'#1a202c',formatter:p=>{const pct=((p.value/grandTotal)*100).toFixed(1);return`{val|${numFmt(p.value)}}  {pct|${pct}%}`;},rich:{val:{fontSize:11,fontWeight:'700',color:'#1a202c',fontFamily:"'Poppins',sans-serif"},pct:{fontSize:9,fontWeight:'600',color:'#94a3b8',fontFamily:"'Poppins',sans-serif"}}}}]});
@@ -1284,7 +1299,7 @@ async function loadWeekHour(){
       const series=platItems.map((plat,pi)=>({name:plat.label,type:'bar',stack:'total',data:plat.data.map((v,di)=>{let isTop=v>0;if(isTop){for(let si=pi+1;si<platItems.length;si++){if(platItems[si].data[di]>0){isTop=false;break;}}}return{value:v,itemStyle:{color:plat.color,borderRadius:isTop?[4,4,0,0]:[0,0,0,0]}}}),emphasis:{focus:'series'}}));
       if(series.length>0)series[series.length-1].label={show:true,position:'top',fontFamily:"'Poppins',sans-serif",fontWeight:'700',fontSize:10,color:'#64748b',formatter:p=>wdTotal[p.dataIndex]>0?numK(wdTotal[p.dataIndex]):''};
       wdChart.setOption({animation:true,animationDuration:800,animationEasing:'elasticOut',
-        tooltip:{...EC_TT,trigger:'axis',axisPointer:{type:'shadow'},formatter:params=>{const day=params[0]?.axisValue||'';const total=params.reduce((s,p)=>s+(p.value||0),0);const rows=[...params].sort((a,b)=>b.value-a.value).filter(p=>p.value>0).map(p=>`<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:2px 0;"><div style="display:flex;align-items:center;gap:5px;"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${p.color};"></span><span style="font-size:11px;color:#94a3b8;">${p.seriesName}</span></div><span style="font-size:11px;font-weight:700;">${numFmt(p.value)}</span></div>`).join('');return`<div style="font-weight:700;font-size:12px;margin-bottom:7px;padding-bottom:5px;border-bottom:1px solid rgba(255,255,255,.1);">Jam ${day}</div>${rows}<div style="border-top:1px solid rgba(255,255,255,.1);margin-top:5px;padding-top:5px;display:flex;justify-content:space-between;gap:14px;"><span style="font-size:10px;color:#94a3b8;">Total</span><span style="font-size:12px;font-weight:700;">${numFmt(total)}</span></div>`;}},
+        tooltip:{...EC_TT,trigger:'axis',axisPointer:{type:'shadow'},formatter:params=>{const day=params[0]?.axisValue||'';const total=params.reduce((s,p)=>s+(p.value||0),0);const rows=[...params].sort((a,b)=>b.value-a.value).filter(p=>p.value>0).map(p=>`<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:2px 0;"><div style="display:flex;align-items:center;gap:5px;"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${p.color};"></span><span style="font-size:11px;color:#94a3b8;">${p.seriesName}</span></div><span style="font-size:11px;font-weight:700;">${numFmt(p.value)}</span></div>`).join('');return`<div style="font-weight:700;font-size:12px;margin-bottom:7px;padding-bottom:5px;border-bottom:1px solid rgba(255,255,255,.1);">Hari ${day}</div>${rows}<div style="border-top:1px solid rgba(255,255,255,.1);margin-top:5px;padding-top:5px;display:flex;justify-content:space-between;gap:14px;"><span style="font-size:10px;color:#94a3b8;">Total</span><span style="font-size:12px;font-weight:700;">${numFmt(total)}</span></div>`;}},
         legend:{bottom:0,data:platItems.map(p=>p.label),textStyle:{fontFamily:"'Poppins',sans-serif",fontSize:11,fontWeight:'600',color:'#64748b'},icon:'circle',itemWidth:8,itemHeight:8,itemGap:12},
         grid:{top:22,right:14,bottom:56,left:54},
         xAxis:{type:'category',data:wdNames,axisLine:{show:false},axisTick:{show:false},axisLabel:{fontFamily:"'Poppins',sans-serif",fontSize:11,fontWeight:'600',color:'#64748b'}},

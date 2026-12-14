@@ -223,4 +223,73 @@ class OfflineDateFallbackService
     ): array {
         return $baseHashtags;
     }
+
+    /**
+     * Repair double/triple-encoded UTF-8 mojibake (CP1252/ISO-8859-1),
+     * ASCII-transliterated aEUR* punctuation, and nested HTML entities.
+     */
+    public static function cleanText(?string $text): string
+    {
+        if ($text === null || $text === '') {
+            return '';
+        }
+
+        $s = $text;
+
+        // 1. Decode nested HTML entities (&amp;ndash; -> &ndash; -> –)
+        for ($pass = 0; $pass < 2; $pass++) {
+            $decoded = html_entity_decode($s, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            if ($decoded === $s) break;
+            $s = $decoded;
+        }
+
+        // 2. Fix ASCII-transliterated UTF-8 punctuation from legacy feeds
+        $s = str_replace(
+            ['aEUR\\"', 'aEUR"', 'aEURoe', 'aEURtm', 'aEUR~', 'aEUR|'],
+            ['—', '—', '“', '’', '‘', '…'],
+            $s
+        );
+        $s = preg_replace('/aEUR(?=\s|[,.:;!?\)\]]|$)/u', '”', $s) ?? $s;
+
+        // 3. Reverse double/triple-encoded UTF-8 (via ISO-8859-1 & Windows-1252 byte mapping)
+        static $cp1252 = [
+            0x20AC => 0x80, 0x201A => 0x82, 0x0192 => 0x83, 0x201E => 0x84,
+            0x2026 => 0x85, 0x2020 => 0x86, 0x2021 => 0x87, 0x02C6 => 0x88,
+            0x2030 => 0x89, 0x0160 => 0x8A, 0x2039 => 0x8B, 0x0152 => 0x8C,
+            0x017D => 0x8E, 0x2018 => 0x91, 0x2019 => 0x92, 0x201C => 0x93,
+            0x201D => 0x94, 0x2022 => 0x95, 0x2013 => 0x96, 0x2014 => 0x97,
+            0x02DC => 0x98, 0x2122 => 0x99, 0x0161 => 0x9A, 0x203A => 0x9B,
+            0x0153 => 0x9C, 0x017E => 0x9E, 0x0178 => 0x9F,
+        ];
+
+        for ($pass = 0; $pass < 2; $pass++) {
+            $s = preg_replace_callback('/(?:[\x{00C0}-\x{00FF}][\x{0080}-\x{00FF}\x{0152}\x{0153}\x{0160}\x{0161}\x{0178}\x{017D}\x{017E}\x{0192}\x{02C6}\x{02DC}\x{2013}-\x{203A}\x{20AC}\x{2122}]+)+/u', function ($m) use ($cp1252) {
+                $chunk = $m[0];
+                $bytes = '';
+                $chars = preg_split('//u', $chunk, -1, PREG_SPLIT_NO_EMPTY);
+                if (!is_array($chars)) return $chunk;
+                foreach ($chars as $ch) {
+                    $cp = mb_ord($ch, 'UTF-8');
+                    if ($cp === false) return $chunk;
+                    if ($cp <= 0xFF) {
+                        $bytes .= chr($cp);
+                    } elseif (isset($cp1252[$cp])) {
+                        $bytes .= chr($cp1252[$cp]);
+                    } else {
+                        return $chunk;
+                    }
+                }
+                if ($bytes !== '' && mb_check_encoding($bytes, 'UTF-8') && $bytes !== $chunk) {
+                    return $bytes;
+                }
+                return $chunk;
+            }, $s) ?? $s;
+        }
+
+        // 4. Trim stray trailing/leading mojibake markers or replacement chars
+        $s = str_replace("\xC2\xA0", ' ', $s);
+        $s = preg_replace('/\x{00C2}(?=[\s#,.!?;:\)\]]|$)/u', '', $s) ?? $s;
+        $s = preg_replace('/[\x{FFFD}]/u', '', $s) ?? $s;
+        return trim($s);
+    }
 }

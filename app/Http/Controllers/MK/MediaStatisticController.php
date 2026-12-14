@@ -440,7 +440,10 @@ class MediaStatisticController extends Controller
                 $geoNegative = $this->mk->geoTwitterUserSentiment((string) $projectId, $media, $startDate, $endDate, 0, 23, 2);
             } catch (\Throwable $e) {}
 
-            if (!empty($geoUsers) || !empty($topLocations)) {
+            $hasRealGeo = (isset($geoUsers[0]) && is_array($geoUsers[0]))
+                || !empty($geoUsers['country']['rows'])
+                || !empty($geoUsers['data']);
+            if ($hasRealGeo || !empty($topLocations)) {
                 return [
                     'geo_users'     => $geoUsers,
                     'top_locations' => $topLocations,
@@ -451,17 +454,46 @@ class MediaStatisticController extends Controller
             return null;
         });
 
-        // DB Fallback from geo_users snapshot
-        if (empty($res['geo_users']) && empty($res['top_locations'])) {
+        // DB Fallback from geo_users & geo_sentiment snapshots
+        $hasValidGeo = (isset($res['geo_users'][0]) && is_array($res['geo_users'][0]))
+            || !empty($res['geo_users']['country']['rows'])
+            || !empty($res['geo_users']['data']);
+        if (!$hasValidGeo && empty($res['top_locations'])) {
             $geoSnapshot = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'twit', 'geo_users', $startDate, $endDate)
                 ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'geo_users', $startDate, $endDate);
+            $sentSnapshot = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'twit', 'geo_sentiment', $startDate, $endDate);
 
             $geoUsers = is_array($geoSnapshot) ? $geoSnapshot : [];
             $topLocations = [];
 
             if (!empty($geoUsers)) {
-                foreach ($geoUsers as $province => $cnt) {
-                    if (is_numeric($cnt)) {
+                if (isset($geoUsers[0]) && is_array($geoUsers[0])) {
+                    foreach ($geoUsers as $item) {
+                        $name = $item['name'] ?? $item['location'] ?? null;
+                        $cnt  = (int) ($item['count'] ?? $item['total'] ?? 0);
+                        if ($name && $cnt > 0) {
+                            $topLocations[] = ['name' => (string) $name, 'count' => $cnt, 'location' => (string) $name];
+                        }
+                    }
+                } elseif (!empty($geoUsers['country']['rows'][0]['detail']) && is_array($geoUsers['country']['rows'][0]['detail'])) {
+                    foreach ($geoUsers['country']['rows'][0]['detail'] as $province => $cnt) {
+                        if (is_numeric($cnt) && (int) $cnt > 0) {
+                            $topLocations[] = ['name' => (string) $province, 'count' => (int) $cnt, 'location' => (string) $province];
+                        }
+                    }
+                } else {
+                    foreach ($geoUsers as $province => $cnt) {
+                        if (is_numeric($cnt) && (int) $cnt > 0) {
+                            $topLocations[] = ['name' => (string) $province, 'count' => (int) $cnt, 'location' => (string) $province];
+                        }
+                    }
+                }
+                usort($topLocations, fn($a, $b) => $b['count'] <=> $a['count']);
+            }
+
+            if (empty($topLocations) && !empty($sentSnapshot['country']['rows'][0]['detail']) && is_array($sentSnapshot['country']['rows'][0]['detail'])) {
+                foreach ($sentSnapshot['country']['rows'][0]['detail'] as $province => $cnt) {
+                    if (is_numeric($cnt) && (int) $cnt > 0) {
                         $topLocations[] = ['name' => (string) $province, 'count' => (int) $cnt, 'location' => (string) $province];
                     }
                 }
@@ -471,8 +503,8 @@ class MediaStatisticController extends Controller
             $res = [
                 'geo_users'     => $geoUsers,
                 'top_locations' => $topLocations,
-                'geo_positive'  => [],
-                'geo_negative'  => [],
+                'geo_positive'  => $sentSnapshot ?: [],
+                'geo_negative'  => $sentSnapshot ?: [],
             ];
         }
 

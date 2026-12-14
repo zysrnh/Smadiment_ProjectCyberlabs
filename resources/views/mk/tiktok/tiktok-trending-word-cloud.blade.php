@@ -150,7 +150,7 @@
         </div>
     </div>
     <div class="col-sm-6 col-xl">
-        <div class="card h-100 text-white kpi-card-hover" style="background:#4CAF50;animation:fadeUp .38s ease-out .10s both;">
+        <div class="card h-100 text-white kpi-card-hover" style="background:#dc2626;animation:fadeUp .38s ease-out .10s both;">
             <div class="card-body"><div class="d-flex align-items-center"><div class="flex-grow-1">
                 <p class="mb-1 text-white text-opacity-75 f-12">Negative</p>
                 <h3 class="mb-0 text-white f-w-300" id="kpiNeg">-</h3>
@@ -506,7 +506,8 @@ async function loadData() {
         const ht = j.data?.hashtags || j.data?.top_topics || [];
         if (!ht.length) { showEmpty(); return; }
         allTopics = ht.map(t => {
-            const name = String(t.hashtag || t.name || '').trim();
+            const cleanName = String(t.hashtag || t.name || '').replace(/[\u00C2\uFFFD]+$/g, '').trim();
+            const name = cleanName;
             const sent = (t.sentiment || t.sent || getSent(name)).toLowerCase();
             return { name, size: t.size || t.total_volume || t.appearances || 100, sent: sent };
         }).filter(t => t.name);
@@ -619,14 +620,15 @@ function renderWC() {
                 shape:  'circle',
                 left:   'center',
                 top:    'center',
-                width:  '98%',
-                height: '98%',
-                sizeRange: [16, 72],
-                rotationRange: [-45, 45],
-                rotationStep:  45,
+                width:  '92%',
+                height: '92%',
+                sizeRange: [14, 58],
+                rotationRange: [-30, 30],
+                rotationStep:  30,
                 gridSize: 8,
                 drawOutOfBound:  false,
-                layoutAnimation: true,
+                shrinkToFit:     true,
+                layoutAnimation: false,
                 textStyle: {
                     fontFamily: 'Poppins, Inter, sans-serif',
                     fontWeight: 'bold',
@@ -650,13 +652,18 @@ function renderWC() {
         /* ResizeObserver */
         if (window._wcResizeObserver) window._wcResizeObserver.disconnect();
         if (typeof ResizeObserver !== 'undefined') {
+            let lastW = rect.width, lastH = rect.height, roTimer = null;
             window._wcResizeObserver = new ResizeObserver(() => {
-                if (wcChart) {
-                    const r = ch.getBoundingClientRect();
-                    if (r.width > 0 && r.height > 0) {
-                        try { wcChart.resize({ width: r.width, height: r.height }); } catch(e) {}
-                    }
-                }
+                if (!wcChart) return;
+                const r = ch.getBoundingClientRect();
+                if (r.width <= 0 || r.height <= 0) return;
+                if (Math.abs(r.width - lastW) < 2 && Math.abs(r.height - lastH) < 2) return;
+                clearTimeout(roTimer);
+                roTimer = setTimeout(() => {
+                    lastW = r.width;
+                    lastH = r.height;
+                    try { wcChart.resize({ width: r.width, height: r.height }); } catch(e) {}
+                }, 250);
             });
             window._wcResizeObserver.observe(ch.parentElement);
         }

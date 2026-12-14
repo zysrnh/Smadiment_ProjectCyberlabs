@@ -984,7 +984,7 @@ function findHeadlineUnique(topic, usedSet) {
         words.forEach(w=>{ if(title.includes(w)) score+=15; });
         if(content.includes(q)) score+=20;
         words.forEach(w=>{ if(content.includes(w)) score+=3; });
-        if(score>bestScore||(score===bestScore&&best&&titleRaw.length<best.title.length)){ bestScore=score; best=a; }
+        if(score>bestScore||(score===bestScore&&best&&titleRaw.length<(best.title||'').length)){ bestScore=score; best=a; }
     });
     if(bestScore>=15&&best){
         usedSet.add(best.title||'');
@@ -1017,6 +1017,8 @@ async function fetchAllArticles() {
         if (Array.isArray(mBatch) && mBatch.length) {
             const seen = new Set(all.map(a => String(a.id || a.docid || (a.title || '').trim().toLowerCase())));
             mBatch.forEach(a => {
+                const docId = String(a.docid || '');
+                if (/^(fb|in|tw|yt|tiktok)-/i.test(docId) || !(a.title || '').trim()) return;
                 const key = String(a.id || a.docid || (a.title || '').trim().toLowerCase());
                 if (!seen.has(key)) {
                     seen.add(key);
@@ -1061,7 +1063,8 @@ window.ntmLoad = async function() {
         }
 
         let raw={};
-        if(topicJson.data&&!Array.isArray(topicJson.data)&&typeof topicJson.data==='object') raw=topicJson.data;
+        const topicPayload = topicJson.data?.data?.phrases ?? topicJson.data?.phrases ?? (topicJson.data?.data && typeof topicJson.data.data === 'object' ? topicJson.data.data : topicJson.data);
+        if(topicPayload&&!Array.isArray(topicPayload)&&typeof topicPayload==='object') raw=topicPayload;
         else if(Array.isArray(topicJson.data)) topicJson.data.forEach(it=>{ raw[it.name||it.topic||'']={num_docs: Number(it.count || it.weight || it.num_docs || 1)}; });
         else if(Array.isArray(topicJson)) topicJson.forEach(it=>{ raw[it.name||it.topic||'']={num_docs: Number(it.count || it.weight || it.num_docs || 1)}; });
         else if(typeof topicJson==='object'&&!topicJson.success&&!topicJson.error) raw=topicJson;

@@ -75,10 +75,10 @@
     .fea-emo-badge .emo-dot { width:6px;height:6px;border-radius:50%;flex-shrink:0; }
     .fea-view-link { display:inline-flex;align-items:center;gap:3px;font-size:9.5px;font-weight:700;color:var(--primary);text-decoration:none;padding:2px 6px;border-radius:3px;background:var(--primary-lt);border:1px solid rgba(3,128,71,.2);transition:background .12s,color .12s;margin-left:auto; }
     .fea-view-link:hover { background:var(--primary);color:#fff; }
-    .fea-post-thumb { width:80px;height:100px;border-radius:var(--radius-sm);flex-shrink:0;overflow:hidden;border:1.5px solid var(--slate-200);background:var(--slate-800);position:relative;align-self:center;box-shadow:var(--shadow-sm); }
+    .fea-post-thumb { width:80px;height:100px;border-radius:var(--radius-sm);flex-shrink:0;overflow:hidden;border:1.5px solid var(--slate-200);background:var(--slate-100);position:relative;align-self:center;box-shadow:var(--shadow-sm); }
     .fea-post-thumb img { width:100%;height:100%;object-fit:cover;display:block;transition:transform .2s; }
     .fea-post:hover .fea-post-thumb img { transform:scale(1.06); }
-    .fea-post-thumb-ph { width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-size:24px;background:linear-gradient(135deg,#273B4A,#374151); }
+    .fea-post-thumb-ph { width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-size:22px;color:var(--slate-400);background:var(--slate-100); }
 
     .fea-pagination { display:flex;align-items:center;justify-content:space-between;padding:10px 16px;border-top:1px solid var(--slate-100);flex-wrap:wrap;gap:8px; }
     .fea-pag-info { font-size:11px;color:var(--slate-400);font-weight:500; }
@@ -263,7 +263,7 @@
         [0,'kpiSurprise',    'Surprise',     '#038047','ph-smiley-wink',  'Ekspresi terkejut'],
         [1,'kpiSadness',     'Sadness',      '#06B6D4','ph-smiley-sad',   'Rasa sedih & kecewa'],
         [1,'kpiDisgust',     'Disgust',      '#F59E0B','ph-smiley-meh',   'Ketidaksukaan/jijik'],
-        [1,'kpiAnger',       'Anger',        '#4CAF50','ph-smiley-x-eyes','Ekspresi amarah'],
+        [1,'kpiAnger',       'Anger',        '#dc2626','ph-smiley-x-eyes','Ekspresi amarah'],
         [1,'kpiAnticipation','Anticipation', '#038047','ph-smiley-blank', 'Ekspektasi & harap'],
     ];
     @endphp
@@ -624,7 +624,7 @@
             const l=getLikes(post),c=getComments(post),total=l+c;
             const emo=post.emotion||'trust',ec=EMO_COLORS[emo]||'#64748b',sentLbl={pos:'Positive',neg:'Negative',neu:'Neutral'}[sent];
             const enc=encodeURIComponent(JSON.stringify(post));
-            const thumbHtml=(thumb&&thumb.startsWith('http'))?`<div class="fea-post-thumb"><img src="${esc(thumb)}" loading="lazy" onerror="this.parentElement.innerHTML='<div class=\\'fea-post-thumb-ph\\'>📷</div>'"></div>`:`<div class="fea-post-thumb"><div class="fea-post-thumb-ph">📷</div></div>`;
+            const thumbHtml=(thumb&&thumb.startsWith('http'))?`<div class="fea-post-thumb"><img src="${esc(thumb)}" loading="lazy" onerror="this.parentElement.innerHTML='<div class=\\'fea-post-thumb-ph\\'><i class=\\'ph ph-image\\'></i></div>'"></div>`:`<div class="fea-post-thumb"><div class="fea-post-thumb-ph"><i class="ph ph-image"></i></div></div>`;
             return `<div class="fea-post" data-item="${esc(enc)}"><div class="fea-post-rank fea-post-rank${rkCls}">${rank}</div><div class="fea-post-av" style="background:linear-gradient(135deg,${color},${color}99);">${avHtml(post)}</div><div class="fea-post-body"><div class="fea-post-author">${esc(name)}</div>${dt?`<div class="fea-post-date">${dt}</div>`:''}${content?`<div class="fea-post-text">${esc(content)}</div>`:'<div class="fea-post-text" style="color:var(--slate-400);font-style:italic;">(Tidak ada caption)</div>'}<div class="fea-post-stats"><span class="fea-emo-badge" style="background:${ec}18;color:${ec};border-color:${ec}40;"><span class="emo-dot" style="background:${ec};"></span>${emo.charAt(0).toUpperCase()+emo.slice(1)}</span><span class="fea-metric fea-metric--amber"><i class="ph ph-heart me-1"></i>${numF(l)}</span><span class="fea-metric fea-metric--cyan"><i class="ph ph-chat-circle me-1"></i>${numF(c)}</span><span class="fea-metric" style="font-weight:800;">∑ ${numF(total)}</span><span class="fea-sent fea-sent--${sent}">${sentLbl}</span>${url?`<a href="${esc(url)}" target="_blank" rel="noopener" class="fea-view-link" onclick="event.stopPropagation()"><i class="ph ph-arrow-square-out me-1"></i>Instagram</a>`:''}</div></div>${thumbHtml}</div>`;
         },
         _pagHtml(page,pages,total,from,to){let btns='',r=2;btns+=`<button class="fea-pag-btn" ${page<=1?'disabled':''} onclick="FEAData.goPage(${page-1})"><i class="ph ph-caret-left"></i></button>`;for(let i=1;i<=pages;i++){if(i===1||i===pages||(i>=page-r&&i<=page+r))btns+=`<button class="fea-pag-btn${i===page?' is-active':''}" onclick="FEAData.goPage(${i})">${i}</button>`;else if(i===page-r-1||i===page+r+1)btns+=`<span class="fea-pag-btn" style="cursor:default;opacity:.4;">…</span>`;}btns+=`<button class="fea-pag-btn" ${page>=pages?'disabled':''} onclick="FEAData.goPage(${page+1})"><i class="ph ph-caret-right"></i></button>`;return `<div class="fea-pagination"><span class="fea-pag-info">Menampilkan ${from}–${to} dari ${total} post</span><div class="fea-pag-controls">${btns}</div></div>`;},
@@ -656,7 +656,7 @@
                 dataLabels:{enabled:true,formatter:v=>numK(v),offsetY:-16,style:{fontSize:'10px',fontWeight:'800',colors:EMOTIONS.map(e=>EMO_COLORS[e])},background:{enabled:false}},
                 xaxis:{categories:labels,axisBorder:{show:false},axisTicks:{show:false},labels:{style:{fontSize:'10px',fontWeight:600,colors:'#94A3B8'},rotate:-20}},
                 yaxis:{labels:{formatter:v=>numK(v),style:{fontSize:'10px',fontWeight:600,colors:'#94A3B8'}},axisBorder:{show:false},axisTicks:{show:false}},
-                grid:{borderColor:'rgba(226,232,240,.55)',strokeDashArray:3,xaxis:{lines:{show:false}},padding:{top:20,right:8,bottom:0,left:4}},
+                grid:{borderColor:'rgba(226,232,240,.55)',strokeDashArray:3,xaxis:{lines:{show:false}},padding:{top:20,right:18,bottom:4,left:8}},
                 fill:{type:'gradient',gradient:{type:'vertical',shadeIntensity:.2,opacityFrom:1,opacityTo:.7,stops:[0,100]}},
                 tooltip:{shared:false,intersect:true,style:{fontFamily:'inherit',fontSize:'12px'},y:{formatter:(v)=>`${numF(v)} posts (${Math.round((v/total)*100)}%)`}},
                 legend:{show:false}
@@ -673,7 +673,7 @@
                     show:true,backgroundColor:'#1e293b',borderColor:'#334155',borderWidth:1,padding:[10,14],textStyle:{color:'#fff',fontFamily:'inherit',fontSize:12},
                     formatter:params=>{if(!params.data)return '';const vals=params.data.value||[];return `<div style="min-width:180px;"><div style="font-weight:700;font-size:12px;margin-bottom:7px;padding-bottom:5px;border-bottom:1px solid rgba(255,255,255,.12);">Emotion Distribution</div>${EMOTIONS.map((e,i)=>`<div style="display:flex;align-items:center;justify-content:space-between;gap:14px;padding:2px 0;"><div style="display:flex;align-items:center;gap:6px;"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${EMO_COLORS[e]};"></span><span style="font-size:12px;color:#94a3b8;">${e.charAt(0).toUpperCase()+e.slice(1)}</span></div><span style="font-size:12px;font-weight:700;">${numF(vals[i]||0)}</span></div>`).join('')}</div>`;}
                 },
-                radar:{indicator:EMOTIONS.map(e=>({name:e.charAt(0).toUpperCase()+e.slice(1),max})),shape:'polygon',radius:'62%',center:['50%','50%'],axisName:{fontFamily:'inherit',fontSize:11,fontWeight:'700',color:'#475569'},splitLine:{lineStyle:{color:'#e2e8f0'}},axisLine:{lineStyle:{color:'#e2e8f0'}},splitArea:{show:true,areaStyle:{color:['rgba(248,250,252,0.8)','#fff']}}},
+                radar:{indicator:EMOTIONS.map(e=>({name:e.charAt(0).toUpperCase()+e.slice(1),max})),shape:'polygon',radius:'54%',center:['50%','50%'],axisName:{fontFamily:'inherit',fontSize:11,fontWeight:'700',color:'#475569'},splitLine:{lineStyle:{color:'#e2e8f0'}},axisLine:{lineStyle:{color:'#e2e8f0'}},splitArea:{show:true,areaStyle:{color:['rgba(248,250,252,0.8)','#fff']}}},
                 series:[{type:'radar',data:[{value:EMOTIONS.map(e=>counts[e]||0),name:'Emotion',areaStyle:{color:{type:'linear',x:0,y:0,x2:1,y2:1,colorStops:[{offset:0,color:'rgba(3,128,71,0.2)'},{offset:1,color:'rgba(3,128,71,0.05)'}]}},lineStyle:{color:'#038047',width:2.5},symbol:'circle',symbolSize:6,itemStyle:{color:EMOTIONS.map(e=>EMO_COLORS[e]),borderColor:'#fff',borderWidth:2}}]}]
             });
             chart.on('click',params=>{if(!params.name)return;const emo=params.name.toLowerCase();if(EMOTIONS.includes(emo))FEAPanel.open(allPosts.filter(p=>(p.emotion||'').toLowerCase()===emo),emo);});
@@ -697,15 +697,15 @@
             chart.setOption({
                 backgroundColor:'transparent',animation:true,animationDuration:1000,
                 series:[{
-                    type:'pie',radius:['38%','62%'],center:['50%','50%'],avoidLabelOverlap:true,minAngle:8,itemStyle:{borderColor:'#fff',borderWidth:3},
-                    label:{show:true,position:'outside',alignTo:'edge',edgeDistance:20,lineHeight:18,fontSize:11,fontFamily:'inherit',color:'#334155',fontWeight:'500',formatter:p=>`{title|${p.name}}\n({val|${numF(p.value)}} posts, {pct|${p.percent.toFixed(1)}%})`,rich:{title:{fontSize:11,fontWeight:'700',color:'#1e293b',lineHeight:18},val:{fontSize:11,fontWeight:'700',color:'#038047'},pct:{fontSize:11,fontWeight:'600',color:'#64748b'}}},
-                    labelLine:{show:true,length:18,length2:24,smooth:.3,lineStyle:{width:1.5,color:'#94A3B8'}},
+                    type:'pie',radius:['28%','44%'],center:['50%','50%'],avoidLabelOverlap:true,minAngle:8,itemStyle:{borderColor:'#fff',borderWidth:3},
+                    label:{show:true,position:'outside',alignTo:'edge',edgeDistance:8,width:92,overflow:'truncate',ellipsis:'…',lineHeight:15,fontSize:11,fontFamily:'inherit',color:'#334155',fontWeight:'500',formatter:p=>`{title|${p.name}}\n{val|${numK(p.value)}} · {pct|${p.percent.toFixed(1)}%}`,rich:{title:{fontSize:11,fontWeight:'700',color:'#1e293b',lineHeight:15},val:{fontSize:10.5,fontWeight:'700',color:'#038047'},pct:{fontSize:10.5,fontWeight:'600',color:'#64748b'}}},
+                    labelLine:{show:true,length:8,length2:10,smooth:.3,lineStyle:{width:1.4,color:'#94A3B8'}},
                     emphasis:{scale:false,itemStyle:{borderWidth:3,borderColor:'#fff'},label:{show:true}},
                     data:top5.map((x,i)=>({name:x.emo.charAt(0).toUpperCase()+x.emo.slice(1),value:x.count,_emo:x.emo,itemStyle:{color:DONUT_COLORS[i]}}))
                 }],
                 graphic:[
-                    {type:'text',left:'center',top:'46%',z:100,style:{text:numK(total),fill:'#0f172a',font:'800 28px inherit',textAlign:'center'}},
-                    {type:'text',left:'center',top:'54%',z:100,style:{text:'TOTAL POSTS',fill:'#94a3b8',font:'600 9px inherit',textAlign:'center'}}
+                    {type:'text',left:'center',top:'45%',z:100,style:{text:numK(total),fill:'#0f172a',font:'800 22px inherit',textAlign:'center'}},
+                    {type:'text',left:'center',top:'55%',z:100,style:{text:'TOTAL POSTS',fill:'#94a3b8',font:'600 8.5px inherit',textAlign:'center'}}
                 ]
             });
             /* hover tooltip */

@@ -199,13 +199,13 @@
     width:80px; height:120px; border-radius:var(--radius-sm);
     flex-shrink:0; overflow:hidden;
     border:1.5px solid var(--slate-200);
-    background:var(--slate-800);
+    background:var(--slate-100);
     position:relative; align-self:center;
     box-shadow:var(--shadow-sm);
 }
 .tme-post-thumb img { width:100%; height:100%; object-fit:cover; display:block; transition:transform .2s; }
 .tme-post:hover .tme-post-thumb img { transform:scale(1.06); }
-.tme-post-thumb-ph { width:100%; height:100%; display:flex; align-items:center; justify-content:center; font-size:24px; background:linear-gradient(135deg,#273B4A,#374151); }
+.tme-post-thumb-ph { width:100%; height:100%; display:flex; align-items:center; justify-content:center; font-size:22px; color:var(--slate-400); background:var(--slate-100); }
 .tme-post-thumb-play {
     position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
     background:rgba(0,0,0,.28); opacity:0; transition:opacity .2s; border-radius:inherit;
@@ -1097,8 +1097,8 @@ const TMEData = {
         const cCls=type==='comment'?' tme-metric--amber':'';
         const sCls=type==='share'?' tme-metric--cyan':'';
         const thumbHtml = (thumb&&thumb.startsWith('http'))
-            ? `<div class="tme-post-thumb"><img src="${esc(thumb)}" loading="lazy" onerror="this.parentElement.innerHTML='<div class=\\'tme-post-thumb-ph\\'>🎵</div>'"><div class="tme-post-thumb-play"><i class="ph ph-play-fill"></i></div></div>`
-            : `<div class="tme-post-thumb"><div class="tme-post-thumb-ph">🎵</div></div>`;
+            ? `<div class="tme-post-thumb"><img src="${esc(thumb)}" loading="lazy" onerror="this.parentElement.innerHTML='<div class=\\'tme-post-thumb-ph\\'><i class=\\'ph ph-video-camera\\'></i></div>'"><div class="tme-post-thumb-play"><i class="ph ph-play-fill"></i></div></div>`
+            : `<div class="tme-post-thumb"><div class="tme-post-thumb-ph"><i class="ph ph-video-camera"></i></div></div>`;
         return `<div class="tme-post" data-item="${esc(enc)}">
             <div class="tme-post-rank tme-post-rank${rkCls}">${rank}</div>
             <div class="tme-post-av" style="background:linear-gradient(135deg,${color},${color}99);">${avHtml}</div>
@@ -1135,7 +1135,7 @@ const TMEData = {
             dataLabels: { enabled:true, formatter:v=>numK(v), offsetY:-16, style:{ fontSize:'10px', fontWeight:'800', colors:[color] }, background:{ enabled:false } },
             xaxis: { categories:labels, axisBorder:{show:false}, axisTicks:{show:false}, labels:{ style:{fontSize:'10px',fontWeight:600,colors:'#94A3B8'}, rotate:labels.length>6?-28:0, hideOverlappingLabels:true } },
             yaxis: { labels:{ formatter:v=>numK(v), style:{fontSize:'10px',fontWeight:600,colors:'#94A3B8'} }, axisBorder:{show:false}, axisTicks:{show:false} },
-            grid: { borderColor:'rgba(226,232,240,.55)', strokeDashArray:3, xaxis:{lines:{show:false}}, padding:{top:20,right:8,bottom:0,left:4} },
+            grid: { borderColor:'rgba(226,232,240,.55)', strokeDashArray:3, xaxis:{lines:{show:false}}, padding:{top:20,right:18,bottom:4,left:8} },
             fill: { type:'gradient', gradient:{ type:'vertical', shadeIntensity:0.2, opacityFrom:1, opacityTo:.7, stops:[0,100] } },
             tooltip: { shared:false, intersect:true, style:{fontFamily:'inherit',fontSize:'12px'}, y:{ formatter:v=>numF(v) } },
         };
@@ -1193,7 +1193,7 @@ const TMEData = {
             animationDelay: idx => idx * 80,
             series: [{
                 type: 'pie',
-                radius: ['38%', '62%'],
+                radius: ['28%', '44%'],
                 center: ['50%', '50%'],
                 avoidLabelOverlap: true,
                 selectedMode: false,
@@ -1203,37 +1203,34 @@ const TMEData = {
                     show: true,
                     position: 'outside',
                     alignTo: 'edge',
-                    edgeDistance: 20,
-                    lineHeight: 18,
+                    edgeDistance: 8,
+                    width: 92,
+                    overflow: 'truncate',
+                    ellipsis: '…',
+                    lineHeight: 15,
                     fontSize: 11,
                     fontFamily: 'inherit',
                     color: '#334155',
                     fontWeight: '500',
                     formatter: p => {
-                        const it    = top5[p.dataIndex];
-                        const name  = p.name;
+                        const chars = Array.from(p.name || '');
+                        const name  = chars.length > 12 ? chars.slice(0,11).join('')+'…' : p.name;
                         const val   = p.value;
                         const pct   = p.percent.toFixed(1);
-                        const content = dec((it.content||it.caption||'').replace(/<[^>]*>/g,'').replace(/\s+/g,' ').trim());
-                        const words = content ? content.slice(0,120).split(' ') : [];
-                        const lines = []; let cur='';
-                        words.forEach(w=>{ if((cur+' '+w).trim().length>42){ lines.push(cur.trim()); cur=w; } else { cur=(cur+' '+w).trim(); } });
-                        if(cur) lines.push(cur);
-                        const body = lines.join('\n');
-                        return `{title|${name}}\n${body?body+'\n':''}({val|${numF(val)}} ${metLbl}, {pct|${pct}%})`;
+                        return `{title|${name}}\n{val|${numK(val)}} · {pct|${pct}%}`;
                     },
                     rich: {
-                        title: { fontSize:11, fontWeight:'700', color:'#1e293b', lineHeight:18 },
-                        val:   { fontSize:11, fontWeight:'700', color:'#038047' },
-                        pct:   { fontSize:11, fontWeight:'600', color:'#64748b' },
+                        title: { fontSize:11, fontWeight:'700', color:'#1e293b', lineHeight:15 },
+                        val:   { fontSize:10.5, fontWeight:'700', color:'#038047' },
+                        pct:   { fontSize:10.5, fontWeight:'600', color:'#64748b' },
                     }
                 },
                 labelLine: {
                     show: true,
-                    length: 18,
-                    length2: 24,
+                    length: 8,
+                    length2: 10,
                     smooth: 0.3,
-                    lineStyle: { width:1.5, color:'#94A3B8' }
+                    lineStyle: { width:1.4, color:'#94A3B8' }
                 },
                 emphasis: {
                     scale: false,
@@ -1245,8 +1242,8 @@ const TMEData = {
                 data: pieData,
             }],
             graphic: [
-                { type:'text', left:'center', top:'46%', z:100, style:{ text:numK(total), fill:'#0f172a', font:"800 28px inherit", textAlign:'center' } },
-                { type:'text', left:'center', top:'54%', z:100, style:{ text:'TOTAL '+metLbl.toUpperCase(), fill:'#94a3b8', font:"600 9px inherit", textAlign:'center' } }
+                { type:'text', left:'center', top:'45%', z:100, style:{ text:numK(total), fill:'#0f172a', font:"800 22px inherit", textAlign:'center' } },
+                { type:'text', left:'center', top:'55%', z:100, style:{ text:'TOTAL '+metLbl.toUpperCase(), fill:'#94a3b8', font:"600 8.5px inherit", textAlign:'center' } }
             ]
         };
 
@@ -1337,7 +1334,7 @@ const TMEChart = {
             dataLabels: { enabled:isStack, formatter:v=>v>0?numK(v):'', style:{fontSize:'9px',fontWeight:'700',colors:['#fff']}, background:{enabled:false} },
             xaxis: { categories:labels, axisBorder:{show:false}, axisTicks:{show:false}, labels:{ style:{fontSize:'10px',fontWeight:600,colors:'#94A3B8'}, rotate:labels.length>7?-28:0 } },
             yaxis: { labels:{ formatter:v=>numK(v), style:{fontSize:'10px',fontWeight:600,colors:'#94A3B8'} }, axisBorder:{show:false}, axisTicks:{show:false} },
-            grid: { borderColor:'rgba(226,232,240,.55)', strokeDashArray:3, xaxis:{lines:{show:false}}, padding:{top:10,right:8,bottom:0,left:4} },
+            grid: { borderColor:'rgba(226,232,240,.55)', strokeDashArray:3, xaxis:{lines:{show:false}}, padding:{top:16,right:18,bottom:4,left:8} },
             legend: { position:'bottom', horizontalAlign:'left', fontSize:'11px', fontFamily:'inherit', fontWeight:600, markers:{width:8,height:8,radius:4}, itemMargin:{horizontal:12,vertical:4}, offsetY:4 },
             tooltip: { shared:true, intersect:false, style:{fontFamily:'inherit',fontSize:'12px'}, y:{ formatter:v=>numF(v) } },
         };

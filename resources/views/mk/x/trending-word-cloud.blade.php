@@ -152,7 +152,7 @@
         </div>
     </div>
     <div class="col-sm-6 col-xl">
-        <div class="card h-100 text-white kpi-card-hover" style="background:#4CAF50;animation:fadeUp .38s ease-out .10s both;">
+        <div class="card h-100 text-white kpi-card-hover" style="background:#dc2626;animation:fadeUp .38s ease-out .10s both;">
             <div class="card-body"><div class="d-flex align-items-center"><div class="flex-grow-1">
                 <p class="mb-1 text-white text-opacity-75 f-12">Negative</p>
                 <h3 class="mb-0 text-white f-w-300" id="kpiNeg">—</h3>
@@ -487,7 +487,7 @@ async function loadData() {
             }));
         } else if (j.data?.top_topics && Array.isArray(j.data.top_topics)) {
             raw = j.data.top_topics.map(t => {
-                const name = String(t.name || '').trim();
+                const name = String(t.name || '').replace(/[\u00C2\uFFFD]+$/g, '').trim();
                 return {
                     name,
                     size: t.total_volume || t.appearances || 100,
@@ -630,21 +630,22 @@ const data = raw.map(t => ({
     shape:  'circle',
     left:   'center',
     top:    'center',
-    width:  '98%',
-    height: '98%',
+    width:  '92%',
+    height: '92%',
 
     // ★ Samakan sizeRange dengan Global
-    sizeRange: [16, 72],
+    sizeRange: [14, 58],
 
     // ★ Samakan rotation dengan Global
-    rotationRange: [-45, 45],
-    rotationStep:  45,
+    rotationRange: [-30, 30],
+    rotationStep:  30,
 
     // ★ gridSize kecil agar kata lebih rapat & proporsional (seperti Global)
     gridSize: 8,
 
     drawOutOfBound:  false,
-    layoutAnimation: true,
+    shrinkToFit:     true,
+    layoutAnimation: false,
 
     textStyle: {
         // ★ Samakan font dengan Global
@@ -674,13 +675,18 @@ const data = raw.map(t => ({
 
         if (window._xwcResizeObserver) window._xwcResizeObserver.disconnect();
         if (typeof ResizeObserver !== 'undefined') {
+            let lastW = rect.width, lastH = rect.height, roTimer = null;
             window._xwcResizeObserver = new ResizeObserver(() => {
-                if (wcChart) {
-                    const r = ch.getBoundingClientRect();
-                    if (r.width > 0 && r.height > 0) {
-                        try { wcChart.resize({ width: r.width, height: r.height }); } catch(e) {}
-                    }
-                }
+                if (!wcChart) return;
+                const r = ch.getBoundingClientRect();
+                if (r.width <= 0 || r.height <= 0) return;
+                if (Math.abs(r.width - lastW) < 2 && Math.abs(r.height - lastH) < 2) return;
+                clearTimeout(roTimer);
+                roTimer = setTimeout(() => {
+                    lastW = r.width;
+                    lastH = r.height;
+                    try { wcChart.resize({ width: r.width, height: r.height }); } catch(e) {}
+                }, 250);
             });
             window._xwcResizeObserver.observe(ch.parentElement);
         }

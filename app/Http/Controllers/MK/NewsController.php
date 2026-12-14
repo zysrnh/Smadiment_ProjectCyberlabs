@@ -813,19 +813,19 @@ public function articlesData(Request $request)
                 &$articlesWithValidQuotes, &$quotesFilteredOut,
                 $startDate, $endDate
             ) {
-                $rawTitle = $article['title'] ?? $article['name'] ?? $article['content'] ?? 'Untitled';
-                $cleanTitle = strip_tags((string) $rawTitle);
+                $rawTitle = OfflineDateFallbackService::cleanText((string) ($article['title'] ?? $article['name'] ?? $article['content'] ?? 'Untitled'));
+                $cleanTitle = strip_tags($rawTitle);
                 if (strlen($cleanTitle) > 160) {
                     $cleanTitle = mb_substr($cleanTitle, 0, 160) . '...';
                 }
 
-                $rawPublisher = $article['publisher']
+                $rawPublisher = OfflineDateFallbackService::cleanText((string) ($article['publisher']
                              ?? $article['publisher_name']
                              ?? $article['source_name']
                              ?? $article['hostname']
                              ?? $article['author_name']
                              ?? $article['name']
-                             ?? 'Online News';
+                             ?? 'Online News'));
 
                 $url = $article['url'] ?? $article['link'] ?? $article['original_url'] ?? '';
                 if (empty($url) || in_array(rtrim(strtolower($url), '/'), ['#', 'about:blank'])) {
@@ -865,7 +865,7 @@ public function articlesData(Request $request)
                 $article['url']             = $url;
                 $article['date_created']    = $assignedDt;
                 $article['created_at']      = $assignedDt;
-                $article['content']         = strip_tags((string) ($article['content'] ?? $rawTitle));
+                $article['content']         = OfflineDateFallbackService::cleanText(strip_tags((string) ($article['content'] ?? $rawTitle)));
                 $article['sentiment']       = $sentLabel;
                 $article['sentiment_class'] = $sentClass;
                 $article['class_sentiment'] = $sentCode;
@@ -1073,6 +1073,17 @@ public function articlesData(Request $request)
 
             $mentions = array_map(function ($item) {
                 if (!is_array($item)) return $item;
+
+                foreach (['title', 'content', 'name', 'author_name', 'publisher', 'source_name', 'caption', 'description', 'text'] as $txtKey) {
+                    if (!empty($item[$txtKey]) && is_string($item[$txtKey])) {
+                        $item[$txtKey] = OfflineDateFallbackService::cleanText($item[$txtKey]);
+                    }
+                }
+                foreach (['avatar_url', 'profile_image_url', 'author_image', 'profile_image'] as $avKey) {
+                    if (!empty($item[$avKey]) && (str_starts_with((string) $item[$avKey], '/external') || str_contains((string) $item[$avKey], 'twitteravatar'))) {
+                        $item[$avKey] = '';
+                    }
+                }
 
                 // Sanitize relative image fields
                 $pubHost = (string) ($item['publisher'] ?? $item['hostname'] ?? '');

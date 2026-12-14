@@ -514,6 +514,17 @@
             TpData._updateHeader(rows);
         }
 
+        function rootDomain(domain) {
+            const d = String(domain || '').replace(/^www\./i, '').toLowerCase();
+            const parts = d.split('.').filter(Boolean);
+            if (parts.length <= 2) return d;
+            const sld = parts[parts.length - 2];
+            if (['co', 'or', 'go', 'ac', 'sch', 'web', 'net', 'my', 'biz'].includes(sld) && parts.length >= 3) {
+                return parts.slice(-3).join('.');
+            }
+            return parts.slice(-2).join('.');
+        }
+
         /* ══════════════════════════════════════
            PUBLISHER LIST
         ══════════════════════════════════════ */
@@ -529,7 +540,7 @@
                 const rank = start + i + 1, rkCls = rank <= 3 ? '--' + rank : '';
                 const domain = shortDomain(p.domain || '');
                 const color = DONUT_COLORS[(start + i) % DONUT_COLORS.length];
-                const fav = `https://www.google.com/s2/favicons?sz=64&domain=${domain}`;
+                const fav = `https://www.google.com/s2/favicons?sz=64&domain=${rootDomain(domain)}`;
                 const ini = (domain[0] || 'N').toUpperCase();
                 const pct = Math.max(4, Math.round((p.count / maxCount) * 100));
                 const enc = esc(encodeURIComponent(JSON.stringify({ domain: p.domain, count: p.count, mentions: p.mentions })));
@@ -588,9 +599,9 @@
             EC.bar.setOption({
                 animation: true, animationDuration: 700, animationEasing: 'cubicOut', backgroundColor: 'transparent',
                 tooltip: { trigger: 'axis', backgroundColor: '#1e293b', borderColor: '#334155', borderWidth: 1, padding: [10, 14], textStyle: { color: '#f8fafc', fontFamily: 'inherit', fontSize: 12 }, extraCssText: 'border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.3);', axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(239,68,68,.05)' } }, formatter: p => `<b style="font-size:13px;">${p[0].name}</b><br>${numF(p[0].value)} articles` },
-                grid: { top: 8, right: 72, bottom: 8, left: 8, containLabel: true },
+                grid: { top: 8, right: 64, bottom: 8, left: 16, containLabel: true },
                 xAxis: { type: 'value', axisLine: { show: false }, axisTick: { show: false }, splitLine: { lineStyle: { color: '#f1f5f9', type: 'dashed' } }, axisLabel: { fontFamily: 'inherit', fontSize: 10, color: '#94a3b8', formatter: numK }, max: v => Math.ceil(v.max * 1.18) },
-                yAxis: { type: 'category', data: domains, axisLine: { show: false }, axisTick: { show: false }, axisLabel: { fontFamily: 'inherit', fontSize: 11, fontWeight: '700', color: '#475569', width: 180, overflow: 'truncate', ellipsis: '…' } },
+                yAxis: { type: 'category', data: domains, axisLine: { show: false }, axisTick: { show: false }, axisLabel: { fontFamily: 'inherit', fontSize: 11, fontWeight: '700', color: '#475569', width: 135, margin: 10, overflow: 'truncate', ellipsis: '…' } },
                 series: [{ type: 'bar', data: values.map((v, i) => ({ value: v, itemStyle: { color: DONUT_COLORS[i % DONUT_COLORS.length], borderRadius: [0, 2, 2, 0] } })), barMaxWidth: 20, label: { show: true, position: 'right', fontFamily: 'inherit', fontWeight: '700', fontSize: 11, color: '#475569', formatter: p => numK(p.value) } }]
             });
             hideLd('barLoading');
@@ -615,10 +626,10 @@
             EC.donut = echarts.init(chartEl, null, { renderer: 'canvas' });
             EC.donut.setOption({
                 animation: true, animationDuration: 900, animationEasing: 'cubicOut', backgroundColor: 'transparent', tooltip: { show: false },
-                series: [{ type: 'pie', radius: ['38%', '64%'], center: ['50%', '46%'], avoidLabelOverlap: true, minAngle: 3, itemStyle: { borderColor: '#fff', borderWidth: 3 }, label: { show: true, position: 'outside', lineHeight: 16, fontSize: 10, fontFamily: 'inherit', color: '#475569', fontWeight: '600', distanceToLabelLine: 4, formatter: p => { const n = p.name.length > 16 ? p.name.slice(0, 15) + '…' : p.name; return `{nm|${n}}\n{pc|${p.percent.toFixed(1)}%}`; }, rich: { nm: { fontSize: 10, fontWeight: '700', color: '#1e293b', lineHeight: 15 }, pc: { fontSize: 10, fontWeight: '600', color: '#EF4444', lineHeight: 14 } } }, labelLine: { show: true, showAbove: false, length: 8, length2: 12, smooth: 0.4, minTurnAngle: 80, lineStyle: { width: 1.2, color: '#cbd5e1' } }, labelLayout: { hideOverlap: false }, emphasis: { scale: true, scaleSize: 6, itemStyle: { shadowBlur: 12, shadowColor: 'rgba(0,0,0,.18)', borderWidth: 3, borderColor: '#fff' }, label: { show: true, fontSize: 11, fontWeight: '800' } }, data: pieData }],
+                series: [{ type: 'pie', radius: ['28%', '44%'], center: ['50%', '50%'], avoidLabelOverlap: true, minAngle: 3, itemStyle: { borderColor: '#fff', borderWidth: 3 }, label: { show: true, position: 'outside', alignTo: 'edge', edgeDistance: 8, width: 88, overflow: 'truncate', ellipsis: '…', lineHeight: 15, fontSize: 10, fontFamily: 'inherit', color: '#475569', fontWeight: '600', distanceToLabelLine: 4, formatter: p => { const n = p.name.length > 13 ? p.name.slice(0, 12) + '…' : p.name; return `{nm|${n}}\n{pc|${p.percent.toFixed(1)}%}`; }, rich: { nm: { fontSize: 10, fontWeight: '700', color: '#1e293b', lineHeight: 14 }, pc: { fontSize: 10, fontWeight: '600', color: '#EF4444', lineHeight: 14 } } }, labelLine: { show: true, showAbove: false, length: 7, length2: 8, smooth: 0.4, minTurnAngle: 80, lineStyle: { width: 1.2, color: '#cbd5e1' } }, labelLayout: { hideOverlap: true }, emphasis: { scale: true, scaleSize: 6, itemStyle: { shadowBlur: 12, shadowColor: 'rgba(0,0,0,.18)', borderWidth: 3, borderColor: '#fff' }, label: { show: true, fontSize: 11, fontWeight: '800' } }, data: pieData }],
                 graphic: [
-                    { type: 'text', left: 'center', top: '41%', z: 100, style: { text: numK(total), fill: '#0f172a', font: "800 26px inherit", textAlign: 'center' } },
-                    { type: 'text', left: 'center', top: '49%', z: 100, style: { text: 'TOTAL ARTICLES', fill: '#94a3b8', font: "600 9px inherit", textAlign: 'center' } },
+                    { type: 'text', left: 'center', top: '44%', z: 100, style: { text: numK(total), fill: '#0f172a', font: "800 20px inherit", textAlign: 'center' } },
+                    { type: 'text', left: 'center', top: '54%', z: 100, style: { text: 'TOTAL ARTICLES', fill: '#94a3b8', font: "600 8.5px inherit", textAlign: 'center' } },
                 ]
             });
             let _ttEl = document.getElementById('tpDonutTT');
@@ -843,7 +854,7 @@
                     const artDomain = isOthers
                         ? (() => { try { const u=new URL((a.url||a.link||'').startsWith('http')?(a.url||a.link||''):'https://'+(a.url||a.link||'')); return u.hostname.replace(/^www\./,'').toLowerCase(); } catch { return pub.toLowerCase(); } })()
                         : shortDomain(domain);
-                    const fav = `https://www.google.com/s2/favicons?sz=64&domain=${artDomain}`;
+                    const fav = `https://www.google.com/s2/favicons?sz=64&domain=${rootDomain(artDomain)}`;
                     const title = (a.title || '').trim(), text = (a.content || a.description || a.summary || '').replace(/<[^>]*>/g, '').trim().slice(0, 130);
                     const dt = (a.date_created || a.publish_date || '').split('T')[0];
                     let url = (a.url || a.link || '').trim();
@@ -903,7 +914,7 @@
                     const p = (pub && pub !== 'Unknown' && pub !== 'Online News') ? pub : '';
                     url = t ? `https://www.google.com/search?q=${encodeURIComponent(t + (p ? ' ' + p : ''))}` : (p ? `https://${p.replace(/^https?:\/\//,'')}` : 'https://news.google.com');
                 }
-                const fav = `https://www.google.com/s2/favicons?sz=64&domain=${shortDomain(domain)}`;
+                const fav = `https://www.google.com/s2/favicons?sz=64&domain=${rootDomain(domain)}`;
                 const ini = (shortDomain(domain)[0] || 'N').toUpperCase();
                 const views = parseInt(item.num_views || item.views || 0) || 0;
                 const share = parseInt(item.num_share || item.shares || 0) || 0;

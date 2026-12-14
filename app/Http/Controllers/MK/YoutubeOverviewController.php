@@ -5,11 +5,11 @@ namespace App\Http\Controllers\MK;
 use App\Http\Controllers\Controller;
 use App\Models\ProjectApiSnapshot;
 use App\Services\MediaKernelsClient;
+use App\Services\MK\OfflineDateFallbackService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
-use App\Services\MK\OfflineDateFallbackService;
 
 class YoutubeOverviewController extends Controller
 {
@@ -327,7 +327,12 @@ class YoutubeOverviewController extends Controller
                 return response()->json(['success' => false, 'error' => 'Missing required parameters'], 400);
             }
 
-            $result = $this->client->mostActiveUsers($projectId, $startDate, $endDate);
+            $result = [];
+            try {
+                $result = $this->client->mostActiveUsers($projectId, $startDate, $endDate);
+            } catch (\Throwable $e) {
+                Log::warning('YT mostActiveUsers live API failed: ' . $e->getMessage());
+            }
 
             Log::info('YT mostActiveUsers raw', [
                 'type'   => gettype($result),
@@ -344,7 +349,7 @@ class YoutubeOverviewController extends Controller
                     $media = strtolower($user['media'] ?? '');
                     if ($media && !in_array($media, ['youtube', 'ytb', 'yt', ''])) continue;
 
-                    $username   = $user['name'] ?? $user['author_name'] ?? '';
+                    $username   = OfflineDateFallbackService::cleanText((string) ($user['name'] ?? $user['author_name'] ?? ''));
                     $profileUrl = $user['profile_url'] ?? $user['avatar_url'] ?? '';
                     $likes      = (int) ($user['num_likes']    ?? 0);
                     $comments   = (int) ($user['num_comments'] ?? 0);
@@ -370,7 +375,7 @@ class YoutubeOverviewController extends Controller
                 $fallbackPosts = $this->getFallbackYoutubePosts((int) $projectId, $startDate, $endDate, 60, 'postbyview');
                 $grouped = [];
                 foreach ($fallbackPosts as $post) {
-                    $username = $post['author']['name'] ?? $post['name'] ?? '';
+                    $username = OfflineDateFallbackService::cleanText((string) ($post['author']['name'] ?? $post['name'] ?? ''));
                     if (!$username) continue;
                     $likes    = (int) ($post['likes'] ?? 0);
                     $comments = (int) ($post['comments'] ?? 0);
@@ -475,15 +480,15 @@ class YoutubeOverviewController extends Controller
                 foreach ($items as $item) {
                     if (!is_array($item)) continue;
 
-                    $authorName = $item['author_name'] ?? '';
-                    if (!$authorName) $authorName = $item['author_scr_name'] ?? '';
+                    $authorName = OfflineDateFallbackService::cleanText((string) ($item['author_name'] ?? ''));
+                    if (!$authorName) $authorName = OfflineDateFallbackService::cleanText((string) ($item['author_scr_name'] ?? ''));
                     if (!$authorName || preg_match('/^UC[A-Za-z0-9_-]{20,}$/', $authorName)) {
                         $authorName = 'YouTube Channel';
                     }
 
                     $authorId   = $item['author_id'] ?? $item['author_scr_name'] ?? '';
-                    $videoTitle = $item['title'] ?? $item['name'] ?? '';
-                    $content    = $item['content'] ?? $item['caption'] ?? $videoTitle;
+                    $videoTitle = OfflineDateFallbackService::cleanText((string) ($item['title'] ?? $item['name'] ?? ''));
+                    $content    = OfflineDateFallbackService::cleanText((string) ($item['content'] ?? $item['caption'] ?? $videoTitle));
 
                     $profilePic = $item['profile_url'] ?? $item['avatar_url'] ?? $item['image'] ?? '';
                     if (!$profilePic && $authorName !== 'YouTube Channel') {
@@ -622,15 +627,15 @@ class YoutubeOverviewController extends Controller
                 }
             }
 
-            $authorName = $item['author_name'] ?? $item['name'] ?? '';
-            if (!$authorName) $authorName = $item['author_scr_name'] ?? '';
+            $authorName = OfflineDateFallbackService::cleanText((string) ($item['author_name'] ?? $item['name'] ?? ''));
+            if (!$authorName) $authorName = OfflineDateFallbackService::cleanText((string) ($item['author_scr_name'] ?? ''));
             if (!$authorName || preg_match('/^UC[A-Za-z0-9_-]{20,}$/', $authorName)) {
                 $authorName = 'YouTube Channel';
             }
 
             $authorId   = $item['author_id'] ?? $item['author_scr_name'] ?? '';
-            $videoTitle = $item['title'] ?? $item['name'] ?? '';
-            $content    = $item['content'] ?? $item['caption'] ?? $videoTitle;
+            $videoTitle = OfflineDateFallbackService::cleanText((string) ($item['title'] ?? $item['name'] ?? ''));
+            $content    = OfflineDateFallbackService::cleanText((string) ($item['content'] ?? $item['caption'] ?? $videoTitle));
             $profilePic = $item['profile_url'] ?? $item['avatar_url'] ?? $item['image'] ?? '';
             $likes      = (int) ($item['num_likes'] ?? $item['likes'] ?? 0);
             $comments   = (int) ($item['num_comments'] ?? $item['comments'] ?? 0);
@@ -756,9 +761,9 @@ class YoutubeOverviewController extends Controller
                     if (is_array($rawWc)) {
                         foreach ($rawWc as $item) {
                             if (!is_array($item)) continue;
-                            $name = $item['name'] ?? $item['word'] ?? $item['text'] ?? '';
+                            $name = OfflineDateFallbackService::cleanText((string) ($item['name'] ?? $item['word'] ?? $item['text'] ?? ''));
                             $size = (int) ($item['size'] ?? $item['count'] ?? $item['weight'] ?? 0);
-                            if ($name && $size > 0) {
+                            if ($name && !in_array(strtolower($name), ['numrows', 'data', 'status', 'error'], true) && $size > 0) {
                                 $clean = ltrim($name, '#');
                                 $topics[$clean] = max($topics[$clean] ?? 0, $size);
                             }
@@ -1523,6 +1528,18 @@ public function aiAnalysisData(Request $request)
             $totalVolume = (int) $volumeData['all']['total'];
         }
 
+        // ── Fallback sentiment & volume from real DB totals before counting sample items ──
+        if (($positive + $negative + $neutral) === 0) {
+            $fbSnt = OfflineDateFallbackService::getSentimentTotals((int) $projectId, 'youtube', $startDate, $endDate);
+            $positive = $fbSnt['positive'];
+            $negative = $fbSnt['negative'];
+            $neutral  = $fbSnt['neutral'];
+        }
+        if ($totalVolume === 0) {
+            $fbVol = OfflineDateFallbackService::getVolumeAndChart((int) $projectId, 'youtube', $startDate, $endDate);
+            $totalVolume = $fbVol['total'];
+        }
+
         // ── Extract hashtags from video content/titles ──
         $hashtagCount = [];
         $items = is_array($rawPosts) ? $rawPosts : [];
@@ -1601,8 +1618,10 @@ public function aiAnalysisData(Request $request)
                 if (!$channel || preg_match('/^UC[A-Za-z0-9_-]{20,}$/', $channel)) {
                     $channel = 'YouTube Channel';
                 }
-                $title     = $post['title'] ?? '';
-                $content   = substr(trim(($post['content'] ?? '') ?: $title), 0, 180);
+                $channel   = OfflineDateFallbackService::cleanText((string) $channel);
+                $title     = OfflineDateFallbackService::cleanText((string) ($post['title'] ?? ''));
+                $rawBody   = OfflineDateFallbackService::cleanText(strip_tags((string) (($post['content'] ?? '') ?: $title)));
+                $content   = mb_substr($rawBody, 0, 180, 'UTF-8');
                 $content   = str_replace("\n", ' ', $content);
                 $views     = $post['num_views']    ?? $post['view_cnt'] ?? 0;
                 $likes     = $post['num_likes']    ?? $post['likes']    ?? 0;

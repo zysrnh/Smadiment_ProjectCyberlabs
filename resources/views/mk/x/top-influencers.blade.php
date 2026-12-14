@@ -316,8 +316,8 @@ const esc  = s => (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/
 const totalEng = u => curSub==='rt_all'
     ? parseInt(u.retweets||u.total||0)
     : parseInt(u.total||(parseInt(u.retweets||0)+parseInt(u.replies||0))||0);
-const _getInit = n => { if(!n||n==='Unknown')return'?'; const p=n.trim().split(/\s+/); return p.length===1?p[0].substring(0,2).toUpperCase():(p[0][0]+p[p.length-1][0]).toUpperCase(); };
-const _avUrl   = u => { const a=u.profile_image||u.profile_image_url||''; if(a)return a; const h=u.screen_name||u.username||''; return h?`https://unavatar.io/twitter/${h}`:''; };
+const _getInit = n => { if(!n||n==='Unknown')return'?'; const s=String(n).replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{FE0F}]/gu,'').trim()||String(n).trim(); const p=s.split(/\s+/); return p.length===1?Array.from(p[0]).slice(0,2).join('').toUpperCase():(Array.from(p[0])[0]+Array.from(p[p.length-1])[0]).toUpperCase(); };
+const _avUrl   = u => { const a=u.profile_image||u.profile_image_url||''; const h=u.screen_name||u.username||''; if(a && !a.startsWith('/external') && !a.includes('twitteravatar') && !a.includes('pbs.twimg.com') && !a.includes('unavatar.io/x/')) return a; return h?`https://unavatar.io/twitter/${h}`:''; };
 
 // NEW: Helper pembersih nama (Emoji & Channel ID)
 const _cleanName = (n, h) => {
@@ -419,24 +419,24 @@ donutInst = echarts.init(ch, null, { renderer:'svg' });
                 <div style="display:flex;justify-content:space-between;gap:16px;margin-top:2px"><span style="color:#94a3b8">Share</span><span style="font-weight:700;color:#038047">${total?(p.value/total*100).toFixed(1):'0'}%</span></div>`
         },
         series:[{
-            type:'pie', radius:['46%','68%'], center:['50%','50%'],
+            type:'pie', radius:['28%','44%'], center:['50%','50%'],
             avoidLabelOverlap:true, minAngle:8,
             label:{
-                show:true, position:'outside', fontFamily:'inherit', fontSize:11, color:'#475569',
-               formatter: p => { const n=p.name.length>12?p.name.slice(0,11)+'…':p.name; const pct=total?(p.value/total*100).toFixed(1):'0'; return `{n|${n}}\n{v|${numK(p.value)}} {pct|${pct}%}`; },
+                show:true, position:'outside', alignTo:'edge', edgeDistance:8, width:92, overflow:'truncate', ellipsis:'…', fontFamily:'inherit', fontSize:11, color:'#475569',
+               formatter: p => { const chars=Array.from(p.name||''); const n=chars.length>12?chars.slice(0,11).join('')+'…':p.name; const pct=total?(p.value/total*100).toFixed(1):'0'; return `{n|${n}}\n{v|${numK(p.value)}} {pct|${pct}%}`; },
 rich:{
-    n:{fontWeight:700,fontSize:11.5,color:'#1e293b',lineHeight:18},
-    v:{fontWeight:700,fontSize:10.5,color:'#038047',lineHeight:16,backgroundColor:'rgba(3,128,71,.08)',borderRadius:3,padding:[1,4]},
-    pct:{fontWeight:600,fontSize:10,color:'#64748b',lineHeight:16}
+    n:{fontWeight:700,fontSize:11,color:'#1e293b',lineHeight:16},
+    v:{fontWeight:700,fontSize:10,color:'#038047',lineHeight:15,backgroundColor:'rgba(3,128,71,.08)',borderRadius:3,padding:[1,4]},
+    pct:{fontWeight:600,fontSize:10,color:'#64748b',lineHeight:15}
 },
             },
-            labelLine:{show:true,length:14,length2:18,smooth:.3,lineStyle:{color:'#c4cdd8',width:1.2}},
+            labelLine:{show:true,length:8,length2:10,smooth:.3,lineStyle:{color:'#c4cdd8',width:1.2}},
             emphasis:{scale:true,scaleSize:4,itemStyle:{shadowBlur:8,shadowColor:'rgba(0,0,0,.1)'}},
             data
         }],
         graphic:[
-            {type:'text',left:'center',top:'46%',z:100,style:{text:numK(total),fill:'#0f172a',font:"700 24px inherit",textAlign:'center'}},
-            {type:'text',left:'center',top:'54%',z:100,style:{text:'TOTAL',fill:'#94a3b8',font:"600 9px inherit",textAlign:'center'}}
+            {type:'text',left:'center',top:'45%',z:100,style:{text:numK(total),fill:'#0f172a',font:"700 20px inherit",textAlign:'center'}},
+            {type:'text',left:'center',top:'55%',z:100,style:{text:'TOTAL',fill:'#94a3b8',font:"600 9px inherit",textAlign:'center'}}
         ]
     });
     donutInst.on('click', p => {
@@ -446,7 +446,7 @@ rich:{
         }
     });
     window.addEventListener('resize', ()=>{ try{ donutInst.resize(); }catch(e){} });
-    lg.innerHTML = top5.map((u,i)=>`<span class="donut-leg-item" onclick="Panel.open(Store[${i}])"><span class="donut-dot" style="background:${DONUT_COLORS[i]}"></span>${esc(_cleanName(Store[i].name, Store[i].screen_name).substring(0,15))}</span>`).join('');
+    lg.innerHTML = top5.map((u,i)=>`<span class="donut-leg-item" onclick="Panel.open(Store[${i}])"><span class="donut-dot" style="background:${DONUT_COLORS[i]}"></span>${esc(Array.from(_cleanName(Store[i].name, Store[i].screen_name)).slice(0,15).join(''))}</span>`).join('');
 }
 
 /* ══ USER LIST ══ */
@@ -466,7 +466,7 @@ function renderList() {
         const name=_cleanName(u.name, uname);
         const src=_avUrl(u), init=_getInit(name);
         const avH = src
-            ? `<img src="${esc(src)}" onerror="this.src='/assets/images/user/dummy.jpg'" alt="">`
+            ? `<img src="${esc(src)}" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'" alt=""><div style="width:100%;height:100%;display:none;align-items:center;justify-content:center;background:var(--primary-lt);color:var(--primary);font-weight:700;font-size:11px;">${esc(init)}</div>`
             : `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;background:var(--primary-lt);color:var(--primary);font-weight:700;font-size:11px;">${esc(init)}</div>`;
         h+=`<div class="ht-item" onclick="Panel.open(Store[${start+i}])">
             <div class="ht-rank${rc}">${rk}</div>

@@ -2002,7 +2002,7 @@
                 legend: { show: false },
                 series: [{
                     type: 'pie',
-                    radius: ['32%', '48%'],
+                    radius: ['28%', '44%'],
                     center: ['50%', '50%'],
                     avoidLabelOverlap: true,
                     minAngle: 6,
@@ -2010,20 +2010,23 @@
                     label: {
                         show: true,
                         fontFamily: 'inherit',
-                        alignTo: 'none',
-                        distanceToLabelLine: 6,
-                        overflow: 'none',
+                        alignTo: 'edge',
+                        edgeDistance: 8,
+                        width: 85,
+                        overflow: 'truncate',
+                        ellipsis: '…',
+                        distanceToLabelLine: 4,
                         formatter: function(p){
                             var pc = totalAll > 0 ? (p.value / totalAll * 100) : 0;
                             return '{name|' + p.name + '}\n{pct|' + Math.round(pc) + '%}';
                         },
                         rich: {
-                            name: { fontWeight: '700', fontSize: 10, color: '#374151', lineHeight: 17, overflow: 'none' },
+                            name: { fontWeight: '700', fontSize: 10, color: '#374151', lineHeight: 16 },
                             pct: { fontWeight: '800', fontSize: 11, color: primary, lineHeight: 15, backgroundColor: '#f0faf5', borderRadius: 4, padding: [1, 5] }
                         }
                     },
                     labelLine: {
-                        show: true, length: 10, length2: 14, smooth: false,
+                        show: true, length: 8, length2: 10, smooth: false,
                         lineStyle: { color: '#CBD5E1', width: 1.2 }
                     },
                     emphasis: {
@@ -2130,8 +2133,8 @@
                          * Donut kecil + center geser ke kanan sedikit
                          * → sisi kiri punya ruang lebih lebar untuk label yang bergerombol
                          */
-                        radius:['28%','42%'],
-                        center:['52%','50%'],
+                        radius:['26%','40%'],
+                        center:['50%','50%'],
                         avoidLabelOverlap:true,
                         minAngle:8,
                         padAngle:1.5,
@@ -2139,29 +2142,26 @@
                         label:{
                             show:true,
                             fontFamily:'inherit',
-                            /*
-                             * alignTo:'edge' → semua label dikumpulkan ke tepi kiri/kanan
-                             * container, lalu disambung garis panjang.
-                             * Hasilnya label tidak berdempet meski slicenya kecil.
-                             */
                             alignTo:'edge',
-                            edgeDistance:'8%',
+                            edgeDistance:8,
+                            width:85,
+                            overflow:'truncate',
+                            ellipsis:'…',
                             distanceToLabelLine:4,
-                            overflow: 'none',
                             formatter:function(p){
                                 var pc=totalAll>0?(p.value/totalAll*100):0;
                                 return '{name|'+dispName(p.name)+'}\n{pct|'+Math.round(pc)+'%}';
                             },
                             rich:{
-                                name:{fontWeight:'700',fontSize:10,color:'#374151',lineHeight:16, overflow:'none'},
+                                name:{fontWeight:'700',fontSize:10,color:'#374151',lineHeight:15},
                                 pct:{fontWeight:'800',fontSize:11,color:primary,lineHeight:14,
                                     backgroundColor:'#f0faf5',borderRadius:4,padding:[1,5]}
                             }
                         },
                         labelLine:{
                             show:true,
-                            length:14,
-                            length2:20,
+                            length:8,
+                            length2:10,
                             smooth:true,
                             lineStyle:{color:'#CBD5E1',width:1.2}
                         },
@@ -2172,8 +2172,10 @@
                                 show:true,
                                 fontFamily:'inherit',
                                 alignTo:'edge',
-                                edgeDistance:'8%',
-                                overflow:'none',
+                                edgeDistance:8,
+                                width:85,
+                                overflow:'truncate',
+                                ellipsis:'…',
                                 formatter:function(p){
                                     var pc=totalAll>0?(p.value/totalAll*100):0;
                                     return '{n|'+dispName(p.name)+'}\n{v|'+numK(p.value)+'}\n{p|'+pc.toFixed(1)+'%}';

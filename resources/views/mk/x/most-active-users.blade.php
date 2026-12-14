@@ -663,7 +663,7 @@ const eng   = u => parseInt(u.engagement || (parseInt(u.mentions||0)+parseInt(u.
 const esc   = s => (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 const escA  = s => (s||'').replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/"/g,'&quot;');
 const escH  = s => (s||'').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
-const getInit = n => { if(!n||n==='Unknown')return'?'; const p=n.trim().split(/\s+/); return p.length===1?p[0].substring(0,2).toUpperCase():(p[0][0]+p[p.length-1][0]).toUpperCase(); };
+const getInit = n => { if(!n||n==='Unknown')return'?'; const s=String(n).replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{FE0F}]/gu,'').trim()||String(n).trim(); const p=s.split(/\s+/); return p.length===1?Array.from(p[0]).slice(0,2).join('').toUpperCase():(Array.from(p[0])[0]+Array.from(p[p.length-1])[0]).toUpperCase(); };
 const avUrl   = u => { const a=u.profile_image_url||u.profile_image||u.avatar||''; if(a&&!a.startsWith('/external'))return a; const h=u.username||u.screen_name||''; return h?`https://unavatar.io/twitter/${h}`:''; };
 
 /* ══════════════════════════════════════════════════════
@@ -677,7 +677,7 @@ const MSDp = (() => {
     const si=$('hSD'),ei=$('hED');
     ds=si?.value?new Date(si.value):(()=>{const d=new Date();d.setDate(d.getDate()-6);return d;})();
     de=ei?.value?new Date(ei.value):new Date();
-    m1=new Date(ds);m2=new Date(ds);m2.setMonth(m2.getMonth()+1);render();
+        m1=new Date(ds.getFullYear(),ds.getMonth(),1);m2=new Date(ds.getFullYear(),ds.getMonth()+1,1);render();
     document.getElementById('msDpTrigger').addEventListener('click',open);
     document.querySelectorAll('.date-preset').forEach(b=>b.addEventListener('click',onPreset));
     document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('msDpModal')?.classList.contains('show'))close();});
@@ -689,7 +689,7 @@ const MSDp = (() => {
     $('msDpDisplay').textContent=_d(ds)+' – '+_d(de);
     close();document.getElementById('filterForm').submit();
   }
-  function nav(dir){m1.setMonth(m1.getMonth()+dir);m2.setMonth(m2.getMonth()+dir);render();}
+  function nav(dir){m1=new Date(m1.getFullYear(),m1.getMonth()+dir,1);m2=new Date(m1.getFullYear(),m1.getMonth()+1,1);render();}
   function onPreset(e){
     document.querySelectorAll('.date-preset').forEach(b=>b.classList.remove('active'));e.target.classList.add('active');
     const t=new Date();t.setHours(0,0,0,0);
@@ -701,7 +701,7 @@ const MSDp = (() => {
       case 'thismonth': ds=new Date(t.getFullYear(),t.getMonth(),1);de=new Date(t);break;
       case 'lastmonth': ds=new Date(t.getFullYear(),t.getMonth()-1,1);de=new Date(t.getFullYear(),t.getMonth(),0);break;
     }
-    if(e.target.dataset.p!=='custom'){m1=new Date(ds);m2=new Date(ds);m2.setMonth(m2.getMonth()+1);}
+    if(e.target.dataset.p!=='custom'){m1=new Date(ds.getFullYear(),ds.getMonth(),1);m2=new Date(ds.getFullYear(),ds.getMonth()+1,1);}
     upd();render();
   }
   function render(){_cal('msDpCal1',m1);_cal('msDpCal2',m2);upd();}
@@ -843,27 +843,28 @@ donutInst = echarts.init(ch, null, { renderer:'svg' });
           <div style="display:flex;justify-content:space-between;gap:20px;margin-top:3px;"><span style="color:#94a3b8;">Share</span><span style="font-weight:700;color:#038047;">${total?(p.value/total*100).toFixed(1):'0'}%</span></div>`,
     },
     series:[{
-      type:'pie', radius:['46%','64%'], center:['50%','52%'],
+      type:'pie', radius:['28%','44%'], center:['50%','50%'],
       avoidLabelOverlap:true, minAngle:8,
       label:{
-        show:true, position:'outside', fontFamily:"'DM Sans',sans-serif", fontSize:11.5, color:'#475569',
+        show:true, position:'outside', alignTo:'edge', edgeDistance:8, width:92, overflow:'truncate', ellipsis:'…', fontFamily:"'DM Sans',sans-serif", fontSize:11, color:'#475569',
         formatter: p => {
-          const n = p.name.length>13?p.name.slice(0,12)+'…':p.name;
+          const chars = Array.from(p.name||'');
+          const n = chars.length>12?chars.slice(0,11).join('')+'…':p.name;
           const pct = total?(p.value/total*100).toFixed(1):'0';
           return `{n|${n}}\n{v|${numK(p.value)}} {pct|${pct}%}`;
         },
         rich:{
-          n:  { fontWeight:700, fontSize:12, color:'#1e293b', lineHeight:20 },
-          v:  { fontWeight:700, fontSize:11, color:'#038047', lineHeight:17, backgroundColor:'rgba(3,128,71,.08)', borderRadius:3, padding:[1,4] },
-          pct:{ fontWeight:600, fontSize:10, color:'#64748b', lineHeight:17 },
+          n:  { fontWeight:700, fontSize:11, color:'#1e293b', lineHeight:16 },
+          v:  { fontWeight:700, fontSize:10, color:'#038047', lineHeight:15, backgroundColor:'rgba(3,128,71,.08)', borderRadius:3, padding:[1,4] },
+          pct:{ fontWeight:600, fontSize:10, color:'#64748b', lineHeight:15 },
         },
       },
-      labelLine:{ show:true, length:14, length2:18, smooth:.3, lineStyle:{color:'#c4cdd8',width:1.2} },
+      labelLine:{ show:true, length:8, length2:10, smooth:.3, lineStyle:{color:'#c4cdd8',width:1.2} },
       emphasis:{ scale:true, scaleSize:4, itemStyle:{shadowBlur:8,shadowColor:'rgba(0,0,0,.1)'} },
       data,
     }],
     graphic:[
-      { type:'text', left:'center', top:'47%', z:100, style:{ text:numK(total), fill:'#0f172a', font:"700 24px 'DM Sans',sans-serif", textAlign:'center' } },
+      { type:'text', left:'center', top:'45%', z:100, style:{ text:numK(total), fill:'#0f172a', font:"700 20px 'DM Sans',sans-serif", textAlign:'center' } },
       { type:'text', left:'center', top:'55%', z:100, style:{ text:'TOTAL', fill:'#94a3b8', font:"600 9px 'DM Sans',sans-serif", textAlign:'center', letterSpacing:2 } },
     ],
   });
@@ -874,7 +875,7 @@ donutInst = echarts.init(ch, null, { renderer:'svg' });
     }
   });
   window.addEventListener('resize', ()=>{ try{ donutInst.resize(); }catch(e){} });
-  lg.innerHTML = top5.map((u,i)=>`<span class="donut-leg-item" onclick="Panel.open(allData[${i}])"><span class="donut-dot" style="background:${DONUT_COLORS[i]}"></span>${esc((u.name||u.username||'').substring(0,15))}</span>`).join('');
+  lg.innerHTML = top5.map((u,i)=>`<span class="donut-leg-item" onclick="Panel.open(allData[${i}])"><span class="donut-dot" style="background:${DONUT_COLORS[i]}"></span>${esc(Array.from(u.name||u.username||'').slice(0,15).join(''))}</span>`).join('');
 }
 
 /* ══════════════════════════════════════════════════════

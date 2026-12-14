@@ -532,6 +532,18 @@ const _extractYtId = v => {
     return '';
 };
 
+const _decHtml = s => {
+    if (!s) return '';
+    let t = String(s);
+    if (/[&][a-zA-Z0-9#]+;/.test(t)) {
+        const ta = document.createElement('textarea');
+        ta.innerHTML = t;
+        t = ta.value;
+    }
+    try { const f = decodeURIComponent(escape(t)); if (!f.includes('\uFFFD') && f !== t) t = f; } catch(e) {}
+    return t;
+};
+
 /* ── Normalise item ── */
 function _normItem(item, platform) {
     let cj={};
@@ -541,11 +553,12 @@ function _normItem(item, platform) {
         }
     } catch(e){cj={};}
     const ao=item.author_object ? (typeof item.author_object==='string'?JSON.parse(item.author_object):item.author_object) : (cj.user||{});
-    const rawName=(ao.name||item.author_name||item.name||item.from_name||item.page_name||item.channel_title||item.author_nickname||item.publisher||item.source_name||'').replace(/<[^>]*>/g,'').trim()||'Unknown';
+    const rawName=_decHtml((ao.name||item.author_name||item.name||item.from_name||item.page_name||item.channel_title||item.author_nickname||item.publisher||item.source_name||'').replace(/<[^>]*>/g,'').trim())||'Unknown';
     const name = /^\d{12,}$/.test(rawName) ? `User ${rawName.slice(-4)}` : rawName;
     const handle=(item.author_scr_name||item.screen_name||ao.scr_name||item.username||'').trim();
-    const av=(item.avatar_url||item.profile_image_url||item.author_image||ao.image||item.thumbnail||item.image_url||item.media_url||item.picture||item.profile_image||'').trim();
-    const content=(item.content||item.caption||item.description||item.title||item.text||'').replace(/<[^>]*>/g,'').trim();
+    const rawAv=(item.avatar_url||item.profile_image_url||item.author_image||ao.image||item.thumbnail||item.image_url||item.media_url||item.picture||item.profile_image||'').trim();
+    const av=(rawAv.startsWith('/external')||rawAv.includes('twitteravatar'))?'':rawAv;
+    const content=_decHtml((item.content||item.caption||item.description||item.title||item.text||'').replace(/<[^>]*>/g,'').trim());
     let url = item.url || item.link || item.post_url || item.article_url || item.source_url || item.permalink || item.news_url || item.web_url || item.original_url || '';
     if(!url&&platform==='twit'){const scr=(handle||ao.scr_name||'').replace(/^@/,'');let tid=item.sub_id||'';if(!tid&&item.docid){const m=String(item.docid).match(/^tw-(.+)$/);if(m)tid=m[1];}if(!tid&&cj.rt_status&&cj.rt_status.id)tid=String(cj.rt_status.id);url=(scr&&tid)?'https://twitter.com/'+scr+'/status/'+tid:(scr?'https://twitter.com/'+scr:'');}
     return {_platform:platform,_raw:item,name,handle,avatar:av,content,url,sentiment:_normSent(item),date:item.date_created||item.created_at||'',
@@ -893,12 +906,13 @@ const MTData={
         const ld = _$('barLoading');
         
         const all = Store.all;
-        const pos = all.filter(m => m.sentiment === 'pos').length;
-        const neg = all.filter(m => m.sentiment === 'neg').length;
-        const neu = all.length - pos - neg;
+        const useOfficialDoc = (_activeTab === 'all' || _activeTab === 'doc') && this._docSnt && (this._docSnt.pos + this._docSnt.neg + this._docSnt.neu) > 0;
+        const pos = useOfficialDoc ? this._docSnt.pos : all.filter(m => m.sentiment === 'pos').length;
+        const neg = useOfficialDoc ? this._docSnt.neg : all.filter(m => m.sentiment === 'neg').length;
+        const neu = useOfficialDoc ? this._docSnt.neu : (all.length - pos - neg);
         const tot = pos + neg + neu;
 
-        if(!all.length){ if(ld)ld.classList.add('hidden'); return; }
+        if(!tot){ if(ld)ld.classList.add('hidden'); return; }
 
         const el = _$('barChart');
         if (!el) return;
@@ -921,14 +935,17 @@ const MTData={
             legend: { show: false },
             series: [{
                 type: 'pie',
-                radius: ['36%', '54%'], center: ['50%', '40%'],
+                radius: ['28%', '44%'], center: ['50%', '48%'],
                 avoidLabelOverlap: true, minAngle: 8,
                 itemStyle: { borderColor: '#fff', borderWidth: 3, borderRadius: 5 },
                 label: {
                     show: true,
                     alignTo: 'edge',
-                    edgeDistance: 12,
-                    lineHeight: 20,
+                    edgeDistance: 8,
+                    width: 88,
+                    overflow: 'truncate',
+                    ellipsis: '…',
+                    lineHeight: 16,
                     fontFamily: "'Poppins',sans-serif", fontSize: 11, color: '#374151',
                     formatter: p => {
                         const pc = tot > 0 ? (p.value/tot*100) : 0;
@@ -936,11 +953,11 @@ const MTData={
                         return `{name|${p.name}}\n{pct|${pc.toFixed(1)}%}`;
                     },
                     rich: {
-                        name: { fontWeight: '700', fontSize: 11, color: '#1a202c', lineHeight: 20 },
-                        pct:  { fontWeight: '700', fontSize: 10, color: '#038047', lineHeight: 17, backgroundColor: '#edf7f3', borderRadius: 4, padding: [2, 6] },
+                        name: { fontWeight: '700', fontSize: 11, color: '#1a202c', lineHeight: 16 },
+                        pct:  { fontWeight: '700', fontSize: 10, color: '#038047', lineHeight: 15, backgroundColor: '#edf7f3', borderRadius: 4, padding: [2, 6] },
                     }
                 },
-                labelLine: { show: true, length: 16, length2: 20, smooth: .3, lineStyle: { color: '#c4cdd8', width: 1.2 } },
+                labelLine: { show: true, length: 8, length2: 10, smooth: .3, lineStyle: { color: '#c4cdd8', width: 1.2 } },
                 emphasis: { scale: true, scaleSize: 5, itemStyle: { shadowBlur: 10, shadowColor: 'rgba(0,0,0,.12)' } },
                 // Urutan: Positive → Negative → Neutral
                 data: [
@@ -950,8 +967,8 @@ const MTData={
                 ].filter(d => d.value > 0)
             }],
             graphic: [
-                { type: 'text', left: 'center', top: '33%', z: 100, style: { text: numK(MTData._trendTotal > 0 ? MTData._trendTotal : tot), fill: '#0f172a', font: "800 17px 'Poppins',sans-serif", textAlign: 'center' } },
-                { type: 'text', left: 'center', top: '43%', z: 100, style: { text: 'TOTAL', fill: '#94a3b8', font: "600 8px 'Poppins',sans-serif", textAlign: 'center', letterSpacing: 2 } },
+                { type: 'text', left: 'center', top: '42%', z: 100, style: { text: numK(MTData._trendTotal > 0 ? MTData._trendTotal : tot), fill: '#0f172a', font: "800 17px 'Poppins',sans-serif", textAlign: 'center' } },
+                { type: 'text', left: 'center', top: '51%', z: 100, style: { text: 'TOTAL', fill: '#94a3b8', font: "600 8px 'Poppins',sans-serif", textAlign: 'center', letterSpacing: 2 } },
             ]
         });
 

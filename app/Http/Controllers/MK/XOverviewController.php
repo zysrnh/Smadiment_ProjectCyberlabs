@@ -619,8 +619,10 @@
                         if (!$accountName) {
                             $accountName = trim(preg_replace('/@\w+/', '', $user['name'] ?? ''));
                         }
+                        $accountName = OfflineDateFallbackService::cleanText((string) $accountName);
 
                         $profileUrl = $user['profile_url'] ?? $user['contentJson']['profile_image_url_https'] ?? '';
+                        if (str_starts_with((string) $profileUrl, '/external') || str_contains((string) $profileUrl, 'twitteravatar')) $profileUrl = '';
                         $profileUrl = str_replace('_normal', '_bigger', $profileUrl);
 
                         $followers = (int)($user['followers'] ?? $user['contentJson']['followers_count'] ?? 0);
@@ -786,6 +788,7 @@
                     foreach ($result as $item) {
                         if (!is_array($item)) continue;
                         $avatar = $item['avatar_url'] ?? $item['author']['image'] ?? '';
+                        if (str_starts_with((string) $avatar, '/external') || str_contains((string) $avatar, 'twitteravatar')) $avatar = '';
                         $avatar = str_replace('_normal.', '.', $avatar);
                         $scr    = ltrim((string) ($item['author']['scr_name'] ?? $item['author_scr_name'] ?? $item['name'] ?? ''), '@');
                         $sid    = (string) ($item['sub_id'] ?? '');
@@ -806,15 +809,15 @@
                             'id'             => $item['id']             ?? '',
                             'sub_id'         => str_starts_with($sid, '1839') ? '' : $sid,
                             'url'            => $rawUrl,
-                            'name'           => $item['name']           ?? '',
-                            'content'        => $item['content']        ?? '',
+                            'name'           => OfflineDateFallbackService::cleanText((string) ($item['name'] ?? '')),
+                            'content'        => OfflineDateFallbackService::cleanText((string) ($item['content'] ?? '')),
                             'freq'           => (int) ($item['freq']    ?? $item['rt'] ?? 0),
                             'sentiment_str'  => $item['sentiment_str']  ?? 'Neutral',
                             'sentiment_freq' => $item['sentiment_freq'] ?? 0,
                             'date_created'   => $item['date_created']   ?? '',
                             'avatar_url'     => $avatar,
                             'author'         => [
-                                'name'     => $item['author']['name']     ?? $item['name'] ?? '',
+                                'name'     => OfflineDateFallbackService::cleanText((string) ($item['author']['name'] ?? $item['name'] ?? '')),
                                 'scr_name' => $item['author']['scr_name'] ?? $item['name'] ?? '',
                                 'image'    => $item['author']['image']    ?? $avatar,
                             ],
@@ -832,6 +835,7 @@
                         $existingTexts[] = substr($content, 0, 50);
 
                         $avatar = $item['avatar_url'] ?? '';
+                        if (str_starts_with((string) $avatar, '/external') || str_contains((string) $avatar, 'twitteravatar')) $avatar = '';
                         $scr    = ltrim((string) ($item['author']['scr_name'] ?? $item['author_scr_name'] ?? $item['name'] ?? ''), '@');
                         $sid    = (string) ($item['sub_id'] ?? '');
                         $url    = trim((string) ($item['url'] ?? ($scr !== '' ? "https://x.com/{$scr}" : '')));
@@ -839,15 +843,15 @@
                             'id'             => $item['id']             ?? '',
                             'sub_id'         => str_starts_with($sid, '1839') ? '' : $sid,
                             'url'            => $url,
-                            'name'           => $item['author']['name'] ?? $item['name'] ?? '',
-                            'content'        => $content,
+                            'name'           => OfflineDateFallbackService::cleanText((string) ($item['author']['name'] ?? $item['name'] ?? '')),
+                            'content'        => OfflineDateFallbackService::cleanText((string) $content),
                             'freq'           => (int) ($item['rt'] ?? $item['freq'] ?? 0),
                             'sentiment_str'  => $item['sentiment_str']  ?? 'Neutral',
                             'sentiment_freq' => 0,
                             'date_created'   => $item['date_created']   ?? '',
                             'avatar_url'     => $avatar,
                             'author'         => [
-                                'name'     => $item['author']['name']     ?? '',
+                                'name'     => OfflineDateFallbackService::cleanText((string) ($item['author']['name'] ?? '')),
                                 'scr_name' => $item['author']['scr_name'] ?? '',
                                 'image'    => $avatar,
                             ],
@@ -1408,7 +1412,9 @@
                     1800
                 );
 
-                if (empty($result) || empty($result['country']['rows'] ?? $result['data'] ?? [])) {
+                if (empty($result) || (empty($result['country']['rows'] ?? $result['data'] ?? []) && !isset($result[0]))) {
+                    $result = $this->generateGeoUserFallback($projectId, $startDate, $endDate, false);
+                } elseif (isset($result[0])) {
                     $result = $this->generateGeoUserFallback($projectId, $startDate, $endDate, false);
                 }
 
@@ -1485,13 +1491,31 @@
                 );
 
                 if (empty($locations) || count($locations) <= 1) {
-                    $geo = $this->generateGeoUserFallback($projectId, $startDate, $endDate);
+                    $geo = $this->generateGeoUserFallback($projectId, $startDate, $endDate, false);
                     $locations = [];
-                    foreach (($geo['country']['rows'][0]['detail'] ?? []) as $name => $count) {
-                        $locations[] = [
-                            'name'  => $name,
-                            'count' => (int) $count,
-                        ];
+                    if (!empty($geo['country']['rows'][0]['detail']) && is_array($geo['country']['rows'][0]['detail'])) {
+                        foreach ($geo['country']['rows'][0]['detail'] as $name => $count) {
+                            $cnt = is_array($count) ? (int) ($count['count'] ?? 0) : (int) $count;
+                            if ($cnt > 0) {
+                                $locations[] = ['name' => (string) $name, 'count' => $cnt];
+                            }
+                        }
+                    } elseif (!empty($geo['administrative_area_level_1']['rows'])) {
+                        foreach ($geo['administrative_area_level_1']['rows'] as $row) {
+                            if (!is_array($row)) continue;
+                            $cnt = (int) ($row['count'] ?? 0);
+                            if ($cnt > 0 && !empty($row['name'])) {
+                                $locations[] = ['name' => (string) $row['name'], 'count' => $cnt];
+                            }
+                        }
+                    } elseif (!empty($geo['locality']['rows']) || !empty($geo['rows'])) {
+                        foreach (($geo['locality']['rows'] ?? $geo['rows'] ?? []) as $row) {
+                            if (!is_array($row)) continue;
+                            $cnt = (int) ($row['count'] ?? 0);
+                            if ($cnt > 0 && !empty($row['name'])) {
+                                $locations[] = ['name' => (string) $row['name'], 'count' => $cnt];
+                            }
+                        }
                     }
                     usort($locations, fn($a, $b) => $b['count'] - $a['count']);
                 }
@@ -1504,11 +1528,8 @@
         }
 
         /**
-         * Geo user/sentiment fallback from DB snapshot.
-         * Uses exact date-scoped snapshot first; when a period has real volume > 0
-         * (e.g. June, August, September) but no archived geo snapshot, scales the
-         * nearest real archived geo distribution proportionally to the period's real volume & sentiment.
-         * Empty periods (total volume === 0) always return empty.
+         * Geo user/sentiment fallback strictly from authentic date-scoped DB snapshots.
+         * Never scales or fabricates geographic distributions from other periods.
          */
         private function generateGeoUserFallback(int $projectId, string $startDate, string $endDate, bool $withSentiment = false): array
         {
@@ -1533,102 +1554,55 @@
                 }
             }
 
-            // 1. Exact/overlapping snapshot for the requested date range
             if ($withSentiment) {
                 $snap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'twit', 'geo_sentiment', $startDate, $endDate);
-            } else {
-                $snap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'twit', 'geo_users', $startDate, $endDate)
+                if (!empty($snap) && is_array($snap) && !empty($snap['country']['rows'] ?? $snap['rows'] ?? $snap['data'] ?? [])) {
+                    return $snap;
+                }
+                return $empty;
+            }
+
+            $userSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'twit', 'geo_users', $startDate, $endDate)
                      ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'geo_users', $startDate, $endDate)
                      ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'twit', 'geo_user', $startDate, $endDate);
-            }
 
-            if (!empty($snap) && is_array($snap) && !empty($snap['country']['rows'] ?? $snap['rows'] ?? $snap['data'] ?? [])) {
-                return $snap;
-            }
-
-            // 2. Period has real volume > 0 but no geo snapshot: scale nearest real geo archive proportionally
-            $tplModel = $withSentiment
-                ? (ProjectApiSnapshot::findLatestSnapshot($projectId, 'twit', 'geo_sentiment')
-                   ?? ProjectApiSnapshot::findLatestSnapshot($projectId, 'twit', 'geo_users'))
-                : (ProjectApiSnapshot::findLatestSnapshot($projectId, 'twit', 'geo_users')
-                   ?? ProjectApiSnapshot::findLatestSnapshot($projectId, 'all', 'geo_users'));
-
-            if (!$tplModel || empty($tplModel->payload)) {
-                return $empty;
-            }
-
-            $tpl = json_decode($tplModel->payload, true);
-            if (!is_array($tpl) || empty($tpl['country']['rows'])) {
-                return $empty;
-            }
-
-            $tplStart = $tplModel->start_date ? $tplModel->start_date->format('Y-m-d') : '';
-            $tplEnd   = $tplModel->end_date   ? $tplModel->end_date->format('Y-m-d')   : '';
-            $baseVol  = 0;
-            if ($tplStart && $tplEnd) {
-                $baseCheck = OfflineDateFallbackService::getVolumeAndChart($projectId, 'twitter', $tplStart, $tplEnd);
-                $baseVol   = (int) ($baseCheck['total'] ?? 0);
-            }
-            if ($baseVol <= 0) {
-                $baseVol = 219389;
-            }
-
-            $scale = max(0.05, min(3.0, $volTotal / $baseVol));
-
-            // Real sentiment ratios for target period
-            $sntTarget = OfflineDateFallbackService::getSentimentTotals($projectId, 'twitter', $startDate, $endDate);
-            $sntSum    = (int) ($sntTarget['positive'] ?? 0) + (int) ($sntTarget['negative'] ?? 0) + (int) ($sntTarget['neutral'] ?? 0);
-            $posRatio  = $sntSum > 0 ? ($sntTarget['positive'] / $sntSum) : 0.50;
-            $negRatio  = $sntSum > 0 ? ($sntTarget['negative'] / $sntSum) : 0.40;
-
-            $scaled = [];
-            foreach (['country', 'administrative_area_level_1', 'locality'] as $level) {
-                if (empty($tpl[$level]['rows']) || !is_array($tpl[$level]['rows'])) {
-                    $scaled[$level] = ['rows' => [], 'total' => 0];
-                    continue;
+            if (!empty($userSnap) && is_array($userSnap)) {
+                // Full structured Drone Emprit geo response
+                if (!empty($userSnap['country']['rows'] ?? $userSnap['rows'] ?? $userSnap['data'] ?? [])) {
+                    return $userSnap;
                 }
 
-                $newRows = [];
-                $levelTotal = 0;
-                foreach ($tpl[$level]['rows'] as $row) {
-                    if (!is_array($row)) continue;
-                    $cnt = (int) round(((int) ($row['count'] ?? 0)) * $scale);
-                    if ($cnt <= 0) continue;
-
-                    $r = $row;
-                    $r['count'] = $cnt;
-
-                    if (!empty($r['detail']) && is_array($r['detail'])) {
-                        $newDetail = [];
-                        foreach ($r['detail'] as $dk => $dv) {
-                            $scv = (int) round(((int) $dv) * $scale);
-                            if ($scv > 0) {
-                                $newDetail[$dk] = $scv;
-                            }
-                        }
-                        $r['detail'] = $newDetail;
+                // Real city-list snapshot [{name, latitude, longitude, count, localities}, ...]
+                if (isset($userSnap[0]) && is_array($userSnap[0])) {
+                    $cityTotal = array_sum(array_map(fn($r) => (int) ($r['count'] ?? 0), $userSnap));
+                    $sentSnap  = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'twit', 'geo_sentiment', $startDate, $endDate);
+                    if (!empty($sentSnap) && is_array($sentSnap) && !empty($sentSnap['country']['rows'])) {
+                        return [
+                            'country'                     => $sentSnap['country'],
+                            'administrative_area_level_1' => $sentSnap['administrative_area_level_1'] ?? ['rows' => [], 'total' => 0],
+                            'locality'                    => ['rows' => $userSnap, 'total' => $cityTotal],
+                            'rows'                        => $userSnap,
+                            'total'                       => $cityTotal,
+                        ];
                     }
 
-                    if ($withSentiment || isset($r['pos']) || isset($r['neg']) || isset($r['net'])) {
-                        $p = (int) round($cnt * $posRatio);
-                        $n = (int) round($cnt * $negRatio);
-                        $u = max(0, $cnt - $p - $n);
-                        $r['pos'] = $p;
-                        $r['neg'] = $n;
-                        $r['net'] = $u;
-                    }
-
-                    $newRows[] = $r;
-                    $levelTotal += $cnt;
+                    return [
+                        'country'                     => ['rows' => [], 'total' => $cityTotal],
+                        'administrative_area_level_1' => ['rows' => [], 'total' => 0],
+                        'locality'                    => ['rows' => $userSnap, 'total' => $cityTotal],
+                        'rows'                        => $userSnap,
+                        'total'                       => $cityTotal,
+                    ];
                 }
-
-                $scaled[$level] = [
-                    'rows'  => $newRows,
-                    'total' => $levelTotal,
-                ];
             }
 
-            return $scaled;
+            // Fallback to authentic same-period geo_sentiment if geo_users snapshot was absent
+            $sentSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'twit', 'geo_sentiment', $startDate, $endDate);
+            if (!empty($sentSnap) && is_array($sentSnap) && !empty($sentSnap['country']['rows'])) {
+                return $sentSnap;
+            }
+
+            return $empty;
         }
 
         // ==========================================
@@ -1802,6 +1776,7 @@
                     $fallbackPosts = $this->getFallbackXPosts((int)$projectId, $startDate, $endDate, 100);
                     foreach ($fallbackPosts as $item) {
                         $avatar = $item['avatar_url'] ?? '';
+                        if (str_starts_with((string) $avatar, '/external') || str_contains((string) $avatar, 'twitteravatar')) $avatar = '';
                         $posts[] = [
                             'id'             => $item['id']             ?? '',
                             'sub_id'         => $item['sub_id']         ?? '',
@@ -2445,16 +2420,19 @@
                         }
 
                         $profileImg = $item['profile_image'] ?? '';
-                        if (!$profileImg || str_contains($profileImg, 'dummy') || str_contains($profileImg, '.com')) {
-                            $profileImg = "https://unavatar.io/x/{$cleanScr}";
+                        if (!$profileImg || str_contains($profileImg, 'dummy') || str_contains($profileImg, 'pbs.twimg.com') || str_contains($profileImg, '/external') || str_contains($profileImg, 'twitteravatar') || str_contains($profileImg, 'unavatar.io/x/')) {
+                            $profileImg = "https://unavatar.io/twitter/{$cleanScr}";
                         }
+
+                        $cleanName = OfflineDateFallbackService::cleanText((string) ($item['name'] ?? ('@' . $cleanScr)));
+                        $cleanDesc = OfflineDateFallbackService::cleanText((string) ($item['description'] ?? ("Official account of " . $cleanName)));
 
                         $influencers[] = [
                             'author_id'        => (string) ($item['author_id'] ?? uniqid()),
                             'total'            => $total,
                             'retweets'         => $retweets,
                             'replies'          => $replies,
-                            'name'             => $item['name'] ?? ('@' . $cleanScr),
+                            'name'             => $cleanName ?: ('@' . $cleanScr),
                             'screen_name'      => $cleanScr,
                             'followers_count'  => $followers,
                             'friends_count'    => (int) ($item['friends_count'] ?? 250),
@@ -2463,7 +2441,7 @@
                             'listed_count'     => (int) ($item['listed_count'] ?? 800),
                             'verified'         => !empty($item['verified']) || $followers > 500000,
                             'verified_type'    => $item['verified_type'] ?? ($followers > 1000000 ? 'blue' : ''),
-                            'description'      => $item['description'] ?? ("Official account of " . ($item['name'] ?? $cleanScr)),
+                            'description'      => $cleanDesc,
                             'location'         => $item['location'] ?? 'Indonesia',
                             'profile_image'    => $profileImg,
                             'profile_banner'   => $item['profile_banner'] ?? '',
@@ -2507,7 +2485,7 @@
                     $cleanScreenName = strtolower(str_replace(['.', ' ', '-'], '', $screenName));
 
                     // Display name
-                    $rawDisplayName = $info['name'] ?? $item['name'] ?? '';
+                    $rawDisplayName = OfflineDateFallbackService::cleanText((string) ($info['name'] ?? $item['name'] ?? ''));
                     if (preg_match('/^UC[A-Za-z0-9_-]{20,}$/', $rawDisplayName)) {
                         $rawDisplayName = '';
                     }
@@ -2534,8 +2512,8 @@
                     $favs         = (int) ($info['favourites_count'] ?? 1500);
                     $listed       = (int) ($info['listed_count']     ?? 800);
                     $profileImage = $info['profile_image_url_https'] ?? $info['profile_image_url'] ?? '';
-                    if (!$profileImage) {
-                        $profileImage = "https://unavatar.io/x/{$cleanScreenName}";
+                    if (!$profileImage || str_contains($profileImage, 'pbs.twimg.com') || str_contains($profileImage, '/external') || str_contains($profileImage, 'twitteravatar') || str_contains($profileImage, 'dummy')) {
+                        $profileImage = "https://unavatar.io/twitter/{$cleanScreenName}";
                     }
 
                     $verifiedType = $info['verified_type'] ?? ($followers > 1000000 ? 'blue' : '');
@@ -2555,7 +2533,7 @@
                         'listed_count'     => $listed,
                         'verified'         => $verified,
                         'verified_type'    => $verifiedType,
-                        'description'      => $info['description']      ?? ("Official account of {$displayName}"),
+                        'description'      => OfflineDateFallbackService::cleanText((string) ($info['description'] ?? ("Official account of {$displayName}"))),
                         'location'         => $info['location']         ?? 'Indonesia',
                         'profile_image'    => $profileImage,
                         'profile_banner'   => $info['profile_banner_url'] ?? '',
@@ -2575,12 +2553,15 @@
                     foreach ($userList as $u) {
                         $scr = ltrim($u['username'] ?? $u['screen_name'] ?? $u['author']['scr_name'] ?? $u['name'] ?? '', '@');
                         if (!$scr) continue;
-                        $displayName = $u['name'] ?? $u['author']['name'] ?? $scr;
+                        $displayName = OfflineDateFallbackService::cleanText((string) ($u['name'] ?? $u['author']['name'] ?? $scr)) ?: $scr;
                         $followers   = (int)($u['followers'] ?? $u['followers_count'] ?? $u['author']['flw_cnt'] ?? 0);
                         $retweets    = (int)($u['retweets'] ?? $u['rt'] ?? 0);
                         $replies     = (int)($u['replies'] ?? $u['reply_cnt'] ?? 0);
                         $total       = (int)($u['engagement'] ?? ($retweets + $replies));
-                        $profileImg  = $u['profile_image_url'] ?? $u['avatar_url'] ?? "https://unavatar.io/x/{$scr}";
+                        $profileImg  = $u['profile_image_url'] ?? $u['avatar_url'] ?? '';
+                        if (!$profileImg || str_contains($profileImg, 'pbs.twimg.com') || str_contains($profileImg, '/external') || str_contains($profileImg, 'twitteravatar')) {
+                            $profileImg = "https://unavatar.io/twitter/{$scr}";
+                        }
 
                         $influencers[] = [
                             'author_id'        => (string)($u['id'] ?? uniqid()),
@@ -2596,7 +2577,7 @@
                             'listed_count'     => (int)($u['listed_count'] ?? 0),
                             'verified'         => $followers > 500000,
                             'verified_type'    => $followers > 1000000 ? 'blue' : '',
-                            'description'      => $u['description'] ?? "Official account of {$displayName}",
+                            'description'      => OfflineDateFallbackService::cleanText((string) ($u['description'] ?? "Official account of {$displayName}")),
                             'location'         => $u['location'] ?? 'Indonesia',
                             'profile_image'    => $profileImg,
                             'profile_banner'   => '',
@@ -2726,8 +2707,23 @@
         // ── 0. Cek snapshot emotion_analysis (exact date range match only) ──
         $existingSnapshot = ProjectApiSnapshot::getSnapshot((int)$projectId, 'twit', 'emotion_analysis', $startDate, $endDate);
         if (!empty($existingSnapshot) && is_array($existingSnapshot) && !empty($existingSnapshot['emotions'])) {
-            $snapTotal = (int) ($existingSnapshot['summary']['total_posts'] ?? 0);
-            if ($snapTotal > 1000) {
+            $snapTotal   = (int) ($existingSnapshot['summary']['total_posts'] ?? 0);
+            $trendArr    = $existingSnapshot['trend'] ?? [];
+            $trendSum    = array_sum(array_map(fn($t) => (int) ($t['count'] ?? 0), $trendArr));
+            $maxTrendDay = !empty($trendArr) ? max(array_map(fn($t) => (int) ($t['count'] ?? 0), $trendArr)) : 0;
+            $validDates  = !empty($trendArr);
+            foreach ($trendArr as $t) {
+                $td = $t['date'] ?? '';
+                if ($td === '' || $td < $startDate || $td > $endDate) {
+                    $validDates = false;
+                    break;
+                }
+            }
+            $topEng    = 0;
+            foreach (array_slice($existingSnapshot['tweets'] ?? [], 0, 10) as $tw) {
+                $topEng += (int) ($tw['likes'] ?? 0) + (int) ($tw['retweets'] ?? 0) + (int) ($tw['replies'] ?? 0);
+            }
+            if ($snapTotal > 1000 && $trendSum > 100 && $maxTrendDay >= 10 && $validDates && $topEng > 0) {
                 return response()->json([
                     'success' => true,
                     'data'    => $existingSnapshot,
@@ -2866,14 +2862,14 @@
                     }
                 }
                 $processedTweets[] = [
-                    'text'        => strip_tags($item['content'] ?? ''),
+                    'text'        => OfflineDateFallbackService::cleanText(strip_tags($item['content'] ?? '')),
                     'emotion'     => $this->_distributedEmotion($bucket),
                     'sentiment'   => $bucket,
                     'author'      => $twScr,
-                    'author_name' => $item['author_name'] ?? $item['author']['name'] ?? $item['name'] ?? '',
+                    'author_name' => OfflineDateFallbackService::cleanText((string) ($item['author_name'] ?? $item['author']['name'] ?? $item['name'] ?? '')),
                     'timestamp'   => $item['date_created'] ?? '',
                     'likes'       => (int) ($item['fav_count'] ?? $item['likes'] ?? $item['fav'] ?? 0),
-                    'retweets'    => (int) ($item['rt_count'] ?? $item['rt'] ?? $item['num_shares'] ?? 0),
+                    'retweets'    => (int) ($item['rt_count'] ?? $item['rt'] ?? $item['freq'] ?? $item['num_shares'] ?? 0),
                     'replies'     => (int) ($item['reply_count'] ?? $item['replies'] ?? $item['num_comments'] ?? 0),
                     'url'         => $twUrl,
                 ];
@@ -2899,10 +2895,25 @@
             }
 
             // ─── 4. Build Trend array using real daily X volumes ──────────────────
-            $trendArray = [];
-            $chartDates  = $volData['chart']['dates']  ?? [];
-            $chartValues = $volData['chart']['values'] ?? [];
-            $dailySum    = array_sum($chartValues);
+            $trendArray  = [];
+            $chartDates  = [];
+            $chartValues = [];
+            $rawChart    = $volData['chart'] ?? [];
+            if (isset($rawChart['dates'], $rawChart['values']) && is_array($rawChart['dates']) && is_array($rawChart['values'])) {
+                $chartDates  = $rawChart['dates'];
+                $chartValues = array_map('intval', $rawChart['values']);
+            } elseif (is_array($rawChart)) {
+                foreach ($rawChart as $pt) {
+                    if (is_array($pt) && isset($pt['date'])) {
+                        $d = (string) $pt['date'];
+                        if ($d >= $startDate && $d <= $endDate) {
+                            $chartDates[]  = $d;
+                            $chartValues[] = (int) ($pt['count'] ?? $pt['total'] ?? 0);
+                        }
+                    }
+                }
+            }
+            $dailySum = array_sum($chartValues);
 
             if ($dailySum > 0 && count($chartDates) === count($chartValues)) {
                 foreach ($chartDates as $idx => $date) {
@@ -3473,8 +3484,8 @@ public function mostEngagementData(Request $request)
             $posts[] = [
                 'name'          => $author,
                 'content'       => substr(strip_tags($content), 0, 150),
-                'view_cnt'      => (int) ($item['view_cnt'] ?? $item['freq'] ?? 0),
-                'rt'            => (int) ($item['rt'] ?? 0),
+                'view_cnt'      => (int) ($item['view_cnt'] ?? $item['views'] ?? 0),
+                'rt'            => (int) ($item['rt'] ?? $item['rt_count'] ?? $item['freq'] ?? 0),
                 'sentiment_str' => $item['sentiment_str'] ?? 'Neutral',
                 'date_created'  => substr($item['date_created'] ?? '', 0, 10),
             ];
@@ -3533,7 +3544,10 @@ public function mostEngagementData(Request $request)
         if (!empty($posts)) {
             $lines[] = "\n--- MOST VIEWED POSTS (" . count($posts) . " posts) ---";
             foreach (array_slice($posts, 0, 20) as $i => $post) {
-                $lines[] = "[P" . ($i + 1) . "] @{$post['name']} ({$post['view_cnt']} views, {$post['rt']} RT) | {$post['date_created']} | {$post['sentiment_str']}";
+                $statLabel = $post['view_cnt'] > 0
+                    ? "{$post['view_cnt']} views, {$post['rt']} RT"
+                    : "{$post['rt']} RT";
+                $lines[] = "[P" . ($i + 1) . "] @{$post['name']} ({$statLabel}) | {$post['date_created']} | {$post['sentiment_str']}";
                 if ($post['content']) $lines[] = "   \"{$post['content']}\"";
             }
         }

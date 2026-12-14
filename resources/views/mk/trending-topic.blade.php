@@ -95,6 +95,9 @@
     border-radius:var(--radius); box-shadow:var(--shadow-sm);
     display:flex; flex-direction:column; max-height:700px;
 }
+@media(min-width:1200px) {
+    .tt-column { flex:0 0 calc((100% - 48px) / 4); min-width:255px; }
+}
 
 /* ══ Column Header — three-zone layout ══ */
 .tt-col-header {
@@ -112,13 +115,13 @@
 /* Centre text block */
 .tt-col-header-center {
     flex:1;
-    text-align:center;
+    text-align:left;
     min-width:0;
 }
 .tt-col-ago {
-    font-size:11px; font-weight:700; color:var(--primary);
+    font-size:10.5px; font-weight:700; color:var(--primary);
     margin-bottom:2px;
-    white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+    white-space:normal; line-height:1.25;
 }
 .tt-col-date {
     font-size:12px; font-weight:600; color:var(--slate-700);
@@ -206,8 +209,7 @@
 
 /* Left spacer — mirrors the right export group for symmetric centering */
 .tt-col-header-spacer {
-    width: 60px; /* approx width of 2 icon buttons + gap */
-    flex-shrink: 0;
+    display: none;
 }
 
 /* ══ Column Body / Footer ══ */
@@ -408,9 +410,9 @@
 </div>
 
 {{-- ══ KPI Cards ══ --}}
-<div class="row">
+<div class="row mb-3 g-3">
     <div class="col-md-6 col-xl-4">
-        <div class="card bg-primary text-white kpi-card-hover" style="animation:fadeUp .38s ease-out both;">
+        <div class="card h-100 bg-primary text-white kpi-card-hover" style="animation:fadeUp .38s ease-out both;">
             <div class="card-body">
                 <div class="d-flex align-items-center">
                     <div class="flex-grow-1">
@@ -430,7 +432,7 @@
         </div>
     </div>
     <div class="col-md-6 col-xl-4">
-        <div class="card bg-success text-white kpi-card-hover" style="animation:fadeUp .38s ease-out .05s both;">
+        <div class="card h-100 bg-success text-white kpi-card-hover" style="animation:fadeUp .38s ease-out .05s both;">
             <div class="card-body">
                 <div class="d-flex align-items-center">
                     <div class="flex-grow-1">
@@ -450,12 +452,12 @@
         </div>
     </div>
     <div class="col-md-6 col-xl-4">
-        <div class="card bg-warning text-white kpi-card-hover" style="animation:fadeUp .38s ease-out .10s both;">
+        <div class="card h-100 bg-warning text-white kpi-card-hover" style="animation:fadeUp .38s ease-out .10s both;">
             <div class="card-body">
                 <div class="d-flex align-items-center">
                     <div class="flex-grow-1">
                         <p class="mb-1 text-white text-opacity-75 f-12">Top Topic</p>
-                        <h3 class="mb-0 text-white f-w-300" id="kpiTopTopic" style="font-size:16px;">
+                        <h3 class="mb-0 text-white f-w-300" id="kpiTopTopic" style="font-size:16px;min-height:29px;display:flex;align-items:center;">
                             <div class="sk-block" style="height:28px;width:90px;border-radius:4px;background:rgba(255,255,255,.2);"></div>
                         </h3>
                         <p class="mb-0 mt-2 text-white text-opacity-75 f-12">

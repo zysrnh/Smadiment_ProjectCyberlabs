@@ -5,6 +5,7 @@ namespace App\Http\Controllers\MK;
 use App\Http\Controllers\Controller;
 use App\Models\ProjectApiSnapshot;
 use App\Services\MediaKernelsClient;
+use App\Services\MK\OfflineDateFallbackService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 
@@ -66,6 +67,34 @@ class TrendingTopicController extends Controller
                     } else {
                         $result = $this->formatFlatTopicsToPeriods($snapData, $startDate, $endDate);
                     }
+                }
+            }
+
+            // Filter periode agar tetap strictly di dalam rentang start_date..end_date (hindari 2026-02-01 masuk ke Januari)
+            if (is_array($result) && !empty($result)) {
+                $filteredPeriods = [];
+                foreach ($result as $pKey => $pVal) {
+                    if (!is_array($pVal)) continue;
+                    $rawDt = (string) ($pVal['date'] ?? $pKey);
+                    $dOnly = substr($rawDt, 0, 10);
+                    if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $dOnly) && ($dOnly < $startDate || $dOnly > $endDate)) {
+                        continue;
+                    }
+                    if (!empty($pVal['str_datetime_ago']) && is_string($pVal['str_datetime_ago'])) {
+                        $pVal['str_datetime_ago'] = OfflineDateFallbackService::cleanText($pVal['str_datetime_ago']);
+                    }
+                    if (!empty($pVal['data']) && is_array($pVal['data'])) {
+                        foreach ($pVal['data'] as &$tItem) {
+                            if (is_array($tItem) && !empty($tItem['name'])) {
+                                $tItem['name'] = OfflineDateFallbackService::cleanText((string) $tItem['name']);
+                            }
+                        }
+                        unset($tItem);
+                    }
+                    $filteredPeriods[$pKey] = $pVal;
+                }
+                if (!empty($filteredPeriods)) {
+                    $result = $filteredPeriods;
                 }
             }
 

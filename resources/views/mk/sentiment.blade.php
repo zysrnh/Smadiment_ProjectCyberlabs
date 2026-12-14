@@ -495,7 +495,7 @@
         <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
           <div class="d-flex align-items-center gap-2">
             <div class="avtar avtar-xs bg-light-primary rounded"><i class="ph ph-clock f-18 text-primary"></i></div>
-            <div><h6 class="mb-0">Sentiments by Hour</h6><small class="text-muted">Distribusi per jam (00–23)</small></div>
+            <div><h6 class="mb-0">Sentiments by Hour</h6><small class="text-muted">Distribusi 1.200 sampel mention per jam (00–23 WIB)</small></div>
           </div>
           <div class="d-flex align-items-center gap-2">
             <span class="badge bg-light-primary text-primary">24 Jam</span>

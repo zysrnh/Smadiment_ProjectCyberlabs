@@ -662,7 +662,7 @@ const IMEData={
             dataLabels:{enabled:true,formatter:v=>numK(v),offsetY:-16,style:{fontSize:'10px',fontWeight:'800',colors:[color]},background:{enabled:false}},
             xaxis:{categories:labels,axisBorder:{show:false},axisTicks:{show:false},labels:{style:{fontSize:'10px',fontWeight:600,colors:'#94A3B8'},rotate:labels.length>6?-28:0,hideOverlappingLabels:true}},
             yaxis:{labels:{formatter:v=>numK(v),style:{fontSize:'10px',fontWeight:600,colors:'#94A3B8'}},axisBorder:{show:false},axisTicks:{show:false}},
-            grid:{borderColor:'rgba(226,232,240,.55)',strokeDashArray:3,xaxis:{lines:{show:false}},padding:{top:20,right:8,bottom:0,left:4}},
+            grid:{borderColor:'rgba(226,232,240,.55)',strokeDashArray:3,xaxis:{lines:{show:false}},padding:{top:20,right:18,bottom:4,left:8}},
             fill:{type:'gradient',gradient:{type:'vertical',shadeIntensity:0.2,opacityFrom:1,opacityTo:.7,stops:[0,100]}},
             tooltip:{shared:false,intersect:true,style:{fontFamily:'inherit',fontSize:'12px'},y:{formatter:v=>numF(v)}},
         });
@@ -680,13 +680,13 @@ const IMEData={
         const pieData=top5.map((it,i)=>{const name=this._getName(it),val=this._metric(it,type);const content=dec((it.content||'').replace(/<[^>]*>/g,'').replace(/\s+/g,' ').trim());return{name,value:val,_content:content,itemStyle:{color:DONUT_COLORS[i]}};});
         chart.setOption({
             backgroundColor:'transparent',tooltip:{show:false},animation:true,animationDuration:1000,animationEasing:'cubicOut',animationDelay:idx=>idx*80,
-            series:[{type:'pie',radius:['40%','65%'],center:['50%','50%'],avoidLabelOverlap:true,selectedMode:false,minAngle:8,itemStyle:{borderColor:'#fff',borderWidth:3},
-                label:{show:true,position:'outside',alignTo:'edge',edgeDistance:20,lineHeight:18,fontSize:11,fontFamily:'inherit',color:'#334155',fontWeight:'500',
-                    formatter:p=>{const it=top5[p.dataIndex];const content=dec((it.content||'').replace(/<[^>]*>/g,'').replace(/\s+/g,' ').trim());const words=content?content.slice(0,120).split(' '):[];const lines=[];let cur='';words.forEach(w=>{if((cur+' '+w).trim().length>42){lines.push(cur.trim());cur=w;}else{cur=(cur+' '+w).trim();}});if(cur)lines.push(cur);const body=lines.join('\n');return`{title|${p.name}}\n${body?body+'\n':''}({val|${numF(p.value)}} ${metLbl}, {pct|${p.percent.toFixed(1)}%})`;},
-                    rich:{title:{fontSize:11,fontWeight:'700',color:'#1e293b',lineHeight:18},val:{fontSize:11,fontWeight:'700',color:'#038047'},pct:{fontSize:11,fontWeight:'600',color:'#64748b'}}
-                },labelLine:{show:true,length:18,length2:24,smooth:0.3,lineStyle:{width:1.5,color:'#94A3B8'}},emphasis:{scale:false,itemStyle:{borderWidth:3,borderColor:'#fff'},label:{show:true}},select:{disabled:true},data:pieData,
+            series:[{type:'pie',radius:['28%','44%'],center:['50%','50%'],avoidLabelOverlap:true,selectedMode:false,minAngle:8,itemStyle:{borderColor:'#fff',borderWidth:3},
+                label:{show:true,position:'outside',alignTo:'edge',edgeDistance:8,width:92,overflow:'truncate',ellipsis:'…',lineHeight:15,fontSize:11,fontFamily:'inherit',color:'#334155',fontWeight:'500',
+                    formatter:p=>{const nm=p.name.length>12?p.name.slice(0,11)+'…':p.name;return`{title|${nm}}\n{val|${numK(p.value)}} · {pct|${p.percent.toFixed(1)}%}`;},
+                    rich:{title:{fontSize:11,fontWeight:'700',color:'#1e293b',lineHeight:15},val:{fontSize:10.5,fontWeight:'700',color:'#038047'},pct:{fontSize:10.5,fontWeight:'600',color:'#64748b'}}
+                },labelLine:{show:true,length:8,length2:10,smooth:0.3,lineStyle:{width:1.4,color:'#94A3B8'}},emphasis:{scale:false,itemStyle:{borderWidth:3,borderColor:'#fff'},label:{show:true}},select:{disabled:true},data:pieData,
             }],
-            graphic:[{type:'text',left:'center',top:'44%',z:100,style:{text:numK(total),fill:'#0f172a',font:"800 28px inherit",textAlign:'center'}},{type:'text',left:'center',top:'53%',z:100,style:{text:'TOTAL '+metLbl.toUpperCase(),fill:'#94a3b8',font:"600 9px inherit",textAlign:'center'}}]
+            graphic:[{type:'text',left:'center',top:'45%',z:100,style:{text:numK(total),fill:'#0f172a',font:"800 22px inherit",textAlign:'center'}},{type:'text',left:'center',top:'55%',z:100,style:{text:'TOTAL '+metLbl.toUpperCase(),fill:'#94a3b8',font:"600 8.5px inherit",textAlign:'center'}}]
         });
         chart.on('click',p=>{const item=top5[p.dataIndex];if(item){IMEPanel.open(Store[type].length?Store[type]:top5,type,'Instagram');IMEDetail.open(item,type);}});
         let _ttEl=document.getElementById('donutCustomTT');if(!_ttEl){_ttEl=document.createElement('div');_ttEl.id='donutCustomTT';_ttEl.style.cssText=`position:fixed;z-index:9999;pointer-events:none;background:#1e293b;color:#fff;border:1px solid #334155;border-radius:6px;padding:10px 14px;max-width:280px;font-size:12px;line-height:1.5;display:none;box-shadow:0 8px 24px rgba(0,0,0,.32);font-family:inherit;opacity:0;transform:translateY(6px) scale(.97);transition:opacity .18s ease,transform .18s ease;`;document.body.appendChild(_ttEl);}
@@ -712,7 +712,7 @@ const IMEChart={
             dataLabels:{enabled:isStack,formatter:v=>v>0?numK(v):'',style:{fontSize:'9px',fontWeight:'700',colors:['#fff']},background:{enabled:false}},
             xaxis:{categories:labels,axisBorder:{show:false},axisTicks:{show:false},labels:{style:{fontSize:'10px',fontWeight:600,colors:'#94A3B8'},rotate:labels.length>7?-28:0}},
             yaxis:{labels:{formatter:v=>numK(v),style:{fontSize:'10px',fontWeight:600,colors:'#94A3B8'}},axisBorder:{show:false},axisTicks:{show:false}},
-            grid:{borderColor:'rgba(226,232,240,.55)',strokeDashArray:3,xaxis:{lines:{show:false}},padding:{top:10,right:8,bottom:0,left:4}},
+            grid:{borderColor:'rgba(226,232,240,.55)',strokeDashArray:3,xaxis:{lines:{show:false}},padding:{top:16,right:18,bottom:4,left:8}},
             legend:{position:'bottom',horizontalAlign:'left',fontSize:'11px',fontFamily:'inherit',fontWeight:600,markers:{width:8,height:8,radius:4},itemMargin:{horizontal:12,vertical:4},offsetY:4},
             tooltip:{shared:true,intersect:false,style:{fontFamily:'inherit',fontSize:'12px'},y:{formatter:v=>numF(v)}},
         });

@@ -153,7 +153,7 @@
         </div>
     </div>
     <div class="col-sm-6 col-xl">
-        <div class="card h-100 text-white kpi-card-hover" style="background:#4CAF50;animation:fadeUp .38s ease-out .10s both;">
+        <div class="card h-100 text-white kpi-card-hover" style="background:#dc2626;animation:fadeUp .38s ease-out .10s both;">
             <div class="card-body"><div class="d-flex align-items-center"><div class="flex-grow-1">
                 <p class="mb-1 text-white text-opacity-75 f-12">Negative</p>
                 <h3 class="mb-0 text-white f-w-300" id="kpiNeg">-</h3>
@@ -510,7 +510,7 @@ function buildTopics(data, mode) {
     _$('wcSubtitle').textContent = mode==='keyword'
         ? 'Keyword dari judul video — klik untuk cari di YouTube'
         : 'Klik hashtag untuk cari di YouTube';
-    allTopics = data.map(t=>({name:String(t.name||''),size:t.size,sent:getSent(String(t.name||''))})).filter(t=>t.name);
+    allTopics = data.map(t=>{const n=String(t.name||'').replace(/[\u00C2\uFFFD]+$/g,'').trim();return {name:n,size:t.size,sent:getSent(n)};}).filter(t=>t.name);
     if (!allTopics.length) { showEmpty(); return; }
     applyFilter();
 }
@@ -612,14 +612,15 @@ function renderWC() {
                 shape:'circle',
                 left:'center',
                 top:'center',
-                width:'98%',
-                height:'98%',
-                sizeRange:[16,72],
-                rotationRange:[-45,45],
-                rotationStep:45,
+                width:'92%',
+                height:'92%',
+                sizeRange:[14,58],
+                rotationRange:[-30,30],
+                rotationStep:30,
                 gridSize:8,
                 drawOutOfBound:false,
-                layoutAnimation:true,
+                shrinkToFit:true,
+                layoutAnimation:false,
                 textStyle: {
                     fontFamily: 'Poppins, Inter, sans-serif',
                     fontWeight: 'bold',
@@ -637,10 +638,14 @@ function renderWC() {
         wcChart.on('click',p=>window.open(`https://www.youtube.com/results?search_query=${encodeURIComponent(p.name)}`,'_blank','noopener,noreferrer'));
         if(window._ytwcRO){try{window._ytwcRO.disconnect();}catch(e){}}
         if(typeof ResizeObserver!=='undefined'){
+            let lastW=rect.width,lastH=rect.height,roTimer=null;
             window._ytwcRO=new ResizeObserver(()=>{
                 if(!wcChart)return;
                 const r=ch.getBoundingClientRect();
-                if(r.width>0&&r.height>0){try{wcChart.resize({width:r.width,height:r.height});}catch(e){}}
+                if(r.width<=0||r.height<=0)return;
+                if(Math.abs(r.width-lastW)<2&&Math.abs(r.height-lastH)<2)return;
+                clearTimeout(roTimer);
+                roTimer=setTimeout(()=>{lastW=r.width;lastH=r.height;try{wcChart.resize({width:r.width,height:r.height});}catch(e){}},250);
             });
             window._ytwcRO.observe(ch.parentElement);
         }

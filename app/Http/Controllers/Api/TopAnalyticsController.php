@@ -117,18 +117,13 @@ class TopAnalyticsController extends Controller
                 'project_id' => $request->query('project_id')
             ]);
 
-            $hashtags = [
-                ['name' => 'PrabowoSubianto', 'size' => 45200],
-                ['name' => 'IndonesiaMaju', 'size' => 38100],
-                ['name' => 'Pilpres2024', 'size' => 29400],
-                ['name' => 'PrabowoGibran', 'size' => 24100],
-                ['name' => 'Gerindra', 'size' => 18500],
-                ['name' => 'MenhanRI', 'size' => 14200],
-                ['name' => 'KabinetIndonesia', 'size' => 11800],
-                ['name' => 'KemhanRI', 'size' => 9500],
-                ['name' => 'PresidenRI', 'size' => 7400],
-                ['name' => 'TransformasiBangsa', 'size' => 6200],
-            ];
+            $pid = (int) $request->query('project_id');
+            $sDate = $request->query('start_date', '2026-06-01');
+            $eDate = $request->query('end_date', '2026-09-26');
+            $snap = $pid ? (\App\Models\ProjectApiSnapshot::findSnapshotForQuery($pid, 'all', 'top_hashtags', $sDate, $eDate)
+                ?? \App\Models\ProjectApiSnapshot::findSnapshotForQuery($pid, 'twit', 'top_hashtags', $sDate, $eDate)) : null;
+            $hashtags = is_array($snap) ? ($snap['data'] ?? $snap) : [];
+            if (!is_array($hashtags)) $hashtags = [];
             $chartData = $this->transformHashtagsForChart($hashtags);
 
             return response()->json([
@@ -215,18 +210,23 @@ class TopAnalyticsController extends Controller
                 'project_id' => $request->query('project_id')
             ]);
 
-            $locations = [
-                ['location' => 'DKI Jakarta', 'count' => 4520],
-                ['location' => 'Jawa Barat', 'count' => 3810],
-                ['location' => 'Jawa Timur', 'count' => 2940],
-                ['location' => 'Jawa Tengah', 'count' => 2410],
-                ['location' => 'Banten', 'count' => 1250],
-                ['location' => 'Sumatera Utara', 'count' => 980],
-                ['location' => 'Sulawesi Selatan', 'count' => 840],
-                ['location' => 'Bali', 'count' => 620],
-                ['location' => 'DI Yogyakarta', 'count' => 590],
-                ['location' => 'Lampung', 'count' => 430],
-            ];
+            $pid = (int) $request->query('project_id');
+            $sDate = $request->query('start_date', '2026-06-01');
+            $eDate = $request->query('end_date', '2026-09-26');
+            $snap = $pid ? (\App\Models\ProjectApiSnapshot::findSnapshotForQuery($pid, 'twit', 'geo_users', $sDate, $eDate)
+                ?? \App\Models\ProjectApiSnapshot::findSnapshotForQuery($pid, 'all', 'geo_users', $sDate, $eDate)) : null;
+            $locations = [];
+            if (is_array($snap)) {
+                $rows = $snap['country']['rows'] ?? $snap['data'] ?? (isset($snap[0]) ? $snap : []);
+                foreach ($rows as $row) {
+                    if (!is_array($row)) continue;
+                    $cnt = (int) ($row['count'] ?? $row['total'] ?? 0);
+                    $loc = $row['name'] ?? $row['location'] ?? '';
+                    if ($loc !== '' && $cnt > 0) {
+                        $locations[] = ['location' => $loc, 'count' => $cnt];
+                    }
+                }
+            }
             $chartData = $this->transformLocationsForChart($locations);
 
             return response()->json([
@@ -333,16 +333,13 @@ class TopAnalyticsController extends Controller
                 'project_id' => $request->query('project_id')
             ]);
 
-            $influencers = [
-                ['name' => '@prabowo', 'followers' => 6820000, 'post_count' => 142],
-                ['name' => '@gerindra', 'followers' => 1250000, 'post_count' => 285],
-                ['name' => '@kemhan_ri', 'followers' => 980000, 'post_count' => 110],
-                ['name' => '@katadatacoid', 'followers' => 840000, 'post_count' => 88],
-                ['name' => '@detikcom', 'followers' => 19500000, 'post_count' => 340],
-                ['name' => '@kompascom', 'followers' => 14200000, 'post_count' => 290],
-                ['name' => '@tempodotco', 'followers' => 8900000, 'post_count' => 175],
-                ['name' => '@cnnindonesia', 'followers' => 11200000, 'post_count' => 220],
-            ];
+            $pid = (int) $request->query('project_id');
+            $sDate = $request->query('start_date', '2026-06-01');
+            $eDate = $request->query('end_date', '2026-09-26');
+            $snap = $pid ? (\App\Models\ProjectApiSnapshot::findSnapshotForQuery($pid, 'twit', 'top_influencers', $sDate, $eDate)
+                ?? \App\Models\ProjectApiSnapshot::findSnapshotForQuery($pid, 'all', 'top_influencers', $sDate, $eDate)) : null;
+            $influencers = is_array($snap) ? ($snap['data'] ?? $snap) : [];
+            if (!is_array($influencers)) $influencers = [];
             $chartData = $this->transformInfluencersForChart($influencers);
 
             return response()->json([

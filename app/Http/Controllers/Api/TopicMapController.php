@@ -136,11 +136,28 @@ class TopicMapController extends Controller
             $topics = [];
 
             // Case A: Vault returned phrase dict { "Word": count } or array [ { "name": "...", "count": ... } ]
-            if (!empty($rawResult)) {
-                if (is_array($rawResult)) {
-                    $isAssoc = array_keys($rawResult) !== range(0, count($rawResult) - 1);
+            // Ignore raw API envelope metadata keys (numrows, data, status, error, etc.) so metadata never renders as words.
+            $reservedMetaKeys = ['numrows', 'data', 'status', 'phrases', 'sites', 'error', 'message', 'success', 'total', 'code'];
+            if (!empty($rawResult) && is_array($rawResult)) {
+                $candidate = $rawResult;
+                if (isset($rawResult['data']['phrases']) && is_array($rawResult['data']['phrases'])) {
+                    $candidate = $rawResult['data']['phrases'];
+                } elseif (isset($rawResult['phrases']) && is_array($rawResult['phrases'])) {
+                    $candidate = $rawResult['phrases'];
+                } elseif (isset($rawResult['data']) && is_array($rawResult['data'])) {
+                    $candidate = $rawResult['data'];
+                }
+
+                if (is_array($candidate) && !empty($candidate)) {
+                    $isAssoc = array_keys($candidate) !== range(0, count($candidate) - 1);
                     if ($isAssoc) {
-                        foreach ($rawResult as $phrase => $count) {
+                        foreach ($candidate as $phrase => $count) {
+                            if (in_array(strtolower((string) $phrase), $reservedMetaKeys, true)) {
+                                continue;
+                            }
+                            if (!is_numeric($count) || (int) $count <= 0) {
+                                continue;
+                            }
                             $clean = $this->cleanTopicWord((string) $phrase);
                             if (!empty($clean)) {
                                 $topics[] = [
@@ -150,24 +167,29 @@ class TopicMapController extends Controller
                             }
                         }
                     } else {
-                        foreach ($rawResult as $item) {
-                            if (isset($item['name']) && isset($item['count'])) {
-                                $clean = $this->cleanTopicWord((string) $item['name']);
-                                if (!empty($clean)) {
-                                    $topics[] = [
-                                        'name'  => $clean,
-                                        'count' => (int) $item['count'],
-                                    ];
-                                }
+                        foreach ($candidate as $item) {
+                            if (!is_array($item)) continue;
+                            $rawName = $item['name'] ?? $item['phrase'] ?? $item['word'] ?? '';
+                            $rawCnt  = (int) ($item['count'] ?? $item['size'] ?? $item['freq'] ?? 0);
+                            if ($rawName === '' || $rawCnt <= 0) continue;
+                            if (in_array(strtolower((string) $rawName), $reservedMetaKeys, true)) continue;
+                            $clean = $this->cleanTopicWord((string) $rawName);
+                            if (!empty($clean)) {
+                                $topics[] = [
+                                    'name'  => $clean,
+                                    'count' => $rawCnt,
+                                ];
                             }
                         }
                     }
                 }
             }
 
-            // Case B: Fallback from database snapshots (top_hashtags, news_mentions, and curated topics)
+            // Case B: Fallback strictly from real DB snapshots (news_word_cloud_2 / top_hashtags, unscaled)
+            $usedFallback = false;
             if (empty($topics)) {
                 $topics = $this->generateTopicMapFallback($projectId, $startDate, $endDate);
+                $usedFallback = true;
             }
 
             // Deduplicate and merge counts for same words (case-insensitive)
@@ -189,8 +211,8 @@ class TopicMapController extends Controller
             // Sort by count descending
             usort($topics, fn($a, $b) => $b['count'] - $a['count']);
 
-            // Auto-persist snapshot to database for offline vault durability
-            if (!empty($topics)) {
+            // Auto-persist only genuine live/parsed word_cloud phrases (do not overwrite with fallback aggregations)
+            if (!$usedFallback && !empty($topics)) {
                 try {
                     $phrasesDict = [];
                     foreach ($topics as $tp) {
@@ -246,96 +268,55 @@ class TopicMapController extends Controller
     }
 
     /**
-     * Generate authentic topic frequencies from database snapshots.
+     * Generate authentic topic frequencies strictly from real database snapshots (no scaling or hardcoded words).
      */
     private function generateTopicMapFallback(int $projectId, string $startDate, string $endDate): array
     {
         $topics = [];
 
-        // 1. Extract from top_hashtags snapshot if available
-        $hashtagSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'top_hashtags', $startDate, $endDate);
-        if ($hashtagSnap) {
-            $hashtags = is_array($hashtagSnap) ? ($hashtagSnap['data'] ?? $hashtagSnap) : [];
-            foreach ($hashtags as $h) {
-                if (!is_array($h)) continue;
-                $rawTag = $h['hashtag'] ?? $h['tag'] ?? $h['name'] ?? '';
-                $count  = (int) ($h['mention'] ?? $h['count'] ?? $h['size'] ?? 0);
-
-                $clean = $this->cleanTopicWord($rawTag);
-                if (!empty($clean) && $count > 0) {
-                    // Format common compound tags into human readable names
-                    $clean = $this->humanizeHashtag($clean);
-                    $topics[] = [
-                        'name'  => $clean,
-                        'count' => $count * 3, // scale proportionally
-                    ];
+        // 1. Real Drone Emprit news word_cloud phrases (e.g. news_word_cloud_2 / news_word_cloud_1 / news_word_cloud_0)
+        $newsWcSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'news', 'news_word_cloud_2', $startDate, $endDate)
+                   ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'news', 'news_word_cloud_0', $startDate, $endDate)
+                   ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'news', 'news_word_cloud_1', $startDate, $endDate);
+        if (is_array($newsWcSnap) && !empty($newsWcSnap)) {
+            $phrases = $newsWcSnap['data']['phrases'] ?? $newsWcSnap['phrases'] ?? $newsWcSnap['data'] ?? $newsWcSnap;
+            if (is_array($phrases)) {
+                foreach ($phrases as $phrase => $count) {
+                    if (is_array($count)) {
+                        $phrase = $count['name'] ?? $count['phrase'] ?? '';
+                        $count  = $count['count'] ?? $count['size'] ?? 0;
+                    }
+                    if (!is_numeric($count) || (int) $count <= 0) continue;
+                    $clean = $this->cleanTopicWord((string) $phrase);
+                    if ($clean !== '') {
+                        $topics[] = [
+                            'name'  => $clean,
+                            'count' => (int) $count,
+                        ];
+                    }
                 }
             }
         }
 
-        // 2. Extract from news mentions articles in database
-        $mentionsSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_1200', $startDate, $endDate)
-                     ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_500', $startDate, $endDate)
-                     ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'doc', 'articles_doc_all_0', $startDate, $endDate);
+        // 2. Real Drone Emprit top_hashtags counts (exact unscaled mention counts)
+        $hashtagSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'top_hashtags', $startDate, $endDate)
+                    ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'twit', 'top_hashtags', $startDate, $endDate);
+        if (is_array($hashtagSnap)) {
+            $hashtags = $hashtagSnap['data'] ?? $hashtagSnap;
+            if (is_array($hashtags)) {
+                foreach ($hashtags as $h) {
+                    if (!is_array($h)) continue;
+                    $rawTag = $h['hashtag'] ?? $h['tag'] ?? $h['name'] ?? '';
+                    $count  = (int) ($h['mention'] ?? $h['count'] ?? $h['size'] ?? 0);
 
-        if ($mentionsSnap) {
-            $articles = is_array($mentionsSnap) ? ($mentionsSnap['data'] ?? $mentionsSnap) : [];
-            $keywordCounts = [];
-            $dictionary = [
-                'Prabowo Subianto'              => ['prabowo', 'subianto'],
-                'Presiden RI'                   => ['presiden', 'kepala negara'],
-                'Kabinet Merah Putih'           => ['kabinet', 'menteri', 'perpres'],
-                'Makan Bergizi Gratis'          => ['makan bergizi', 'mbg', 'gizi', 'nutrisi'],
-                'Swasembada Pangan'             => ['pangan', 'kementan', 'panen', 'petani', 'beras', 'amran'],
-                'Ketahanan Energi'              => ['energi', 'pln', 'pertamina', 'migas', 'bahlil'],
-                'Hilirisasi Industri'           => ['hilirisasi', 'industri', 'nikel', 'tambang', 'smelter'],
-                'Diplomasi Internasional'       => ['diplomasi', 'luar negeri', 'ktt', 'bilateral', 'putin', 'brics'],
-                'Pertahanan Nasional'           => ['pertahanan', 'tni', 'kemhan', 'alutsista', 'kedaulatan'],
-                'IKN Nusantara'                 => ['ikn', 'nusantara', 'ibu kota', 'oikn'],
-                'Pertumbuhan Ekonomi 8%'        => ['ekonomi', 'fiskal', 'investasi', 'apbn', 'pajak', 'sri mulyani'],
-                'Koperasi Merah Putih'          => ['koperasi', 'desa', 'subsidi', 'koperasi desa', 'budi arie'],
-                'BUMN & Infrastruktur'          => ['bumn', 'infrastruktur', 'konstruksi', 'erick thohir'],
-                'Pengentasan Kemiskinan'        => ['kemiskinan', 'bansos', 'kesejahteraan'],
-                'Transformasi Digital'          => ['digital', 'teknologi', 'ai', 'kominfo'],
-                'Stabilitas Politik & Hukum'    => ['politik', 'dpr', 'koalisi', 'hukum', 'kejaksaan', 'mahkamah'],
-                'Pemberantasan Korupsi'         => ['korupsi', 'kpk', 'transparansi', 'integritas'],
-                'Pendidikan Berkualitas'        => ['pendidikan', 'beasiswa', 'sekolah', 'kampus', 'guru'],
-                'Layanan Kesehatan Nasional'    => ['kesehatan', 'bpjs', 'rsud', 'puskesmas', 'dokter'],
-                'Kedaulatan Maritim'            => ['maritim', 'kelautan', 'nelayan', 'kkp', 'pesisir'],
-                'Industri Tekstil Nasional'     => ['tekstil', 'garmen', 'manufaktur', 'pabrik', 'sritex'],
-                'Kementerian Pertanian'         => ['kementan', 'pupuk', 'irigasi', 'swasembada'],
-                'Kementerian Keuangan'          => ['kemenkeu', 'fiskal', 'anggaran', 'cukai', 'bea cukai'],
-                'Kementerian Luar Negeri'       => ['kemlu', 'duta besar', 'asean', 'diplomat'],
-                'Polri & Keamanan Dalam Negeri' => ['polri', 'kapolri', 'kamtibmas', 'polda', 'polres'],
-                'Pilkada Serentak'              => ['pilkada', 'kpu', 'bawaslu', 'calon', 'gubernur', 'bupati'],
-                'Gerakan Indonesia Raya'        => ['gerindra', 'partai gerindra', 'fraksi gerindra'],
-                'Partai Demokrat'               => ['demokrat', 'ahy', 'agus harimurti yudhoyono'],
-                'Golkar'                        => ['golkar', 'bahlil lahadalia', 'partai golkar'],
-                'PDI Perjuangan'                => ['pdip', 'megawati', 'puan maharani'],
-                'Partai NasDem'                 => ['nasdem', 'surya paloh'],
-                'Partai Kebangkitan Bangsa'     => ['pkb', 'muhaimin', 'cak imin'],
-                'Partai Keadilan Sejahtera'     => ['pks', 'ahmad syaikhu'],
-                'Partai Amanat Nasional'        => ['pan', 'zulkifli hasan'],
-            ];
-
-            foreach ($articles as $art) {
-                if (!is_array($art)) continue;
-                $text = mb_strtolower(($art['title'] ?? '') . ' ' . ($art['content'] ?? ''), 'UTF-8');
-                foreach ($dictionary as $label => $patterns) {
-                    foreach ($patterns as $pattern) {
-                        if (str_contains($text, $pattern)) {
-                            $keywordCounts[$label] = ($keywordCounts[$label] ?? 0) + 1;
-                            break;
-                        }
+                    $clean = $this->cleanTopicWord((string) $rawTag);
+                    if ($clean !== '' && $count > 0) {
+                        $topics[] = [
+                            'name'  => $this->humanizeHashtag($clean),
+                            'count' => $count,
+                        ];
                     }
                 }
-            }
-
-            foreach ($keywordCounts as $name => $count) {
-                $topics[] = [
-                    'name'  => $name,
-                    'count' => $count * 15, // Scale to represent entire national mentions
-                ];
             }
         }
 

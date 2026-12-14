@@ -264,7 +264,7 @@
             [0, 'kpiSurprise',     'Surprise',     '#038047', 'ph-smiley-wink',   'Ekspresi terkejut'],
             [1, 'kpiSadness',      'Sadness',      '#06B6D4', 'ph-smiley-sad',    'Rasa sedih & kecewa'],
             [1, 'kpiDisgust',      'Disgust',      '#F59E0B', 'ph-smiley-meh',    'Ketidaksukaan/jijik'],
-            [1, 'kpiAnger',        'Anger',        '#4CAF50', 'ph-smiley-x-eyes', 'Ekspresi amarah'],
+            [1, 'kpiAnger',        'Anger',        '#dc2626', 'ph-smiley-x-eyes', 'Ekspresi amarah'],
             [1, 'kpiAnticipation', 'Anticipation', '#038047', 'ph-smiley-blank',  'Ekspektasi & harap'],
         ];
         @endphp
@@ -860,7 +860,7 @@ const FEAChart = {
                 labels:{ formatter:v=>numK(v), style:{fontSize:'10px',fontWeight:600,colors:'#94A3B8'} },
                 axisBorder:{show:false}, axisTicks:{show:false}
             },
-            grid:{ borderColor:'rgba(226,232,240,.55)', strokeDashArray:3, xaxis:{lines:{show:false}}, padding:{top:26,right:8,bottom:0,left:4} },
+            grid:{ borderColor:'rgba(226,232,240,.55)', strokeDashArray:3, xaxis:{lines:{show:false}}, padding:{top:26,right:18,bottom:4,left:8} },
             tooltip:{
                 shared:false, intersect:true,
                 style:{fontFamily:'inherit',fontSize:'12px'},
@@ -896,7 +896,7 @@ const FEAChart = {
             },
             radar:{
                 indicator:EMOTIONS.map(e=>({name:e.charAt(0).toUpperCase()+e.slice(1),max})),
-                shape:'polygon', radius:'62%', center:['50%','50%'],
+                shape:'polygon', radius:'54%', center:['50%','50%'],
                 axisName:{ fontFamily:'inherit', fontSize:11, fontWeight:'700', color:'#475569' },
                 splitLine:{ lineStyle:{color:'#e2e8f0'} },
                 axisLine:{ lineStyle:{color:'#e2e8f0'} },
@@ -944,20 +944,21 @@ const FEAChart = {
         chart.setOption({
             backgroundColor:'transparent', animation:true, animationDuration:1000,
             series:[{
-                type:'pie', radius:['38%','62%'], center:['50%','50%'],
+                type:'pie', radius:['28%','44%'], center:['50%','50%'],
                 avoidLabelOverlap:true, minAngle:8,
                 itemStyle:{ borderColor:'#fff', borderWidth:3 },
                 label:{
-                    show:true, position:'outside', alignTo:'edge', edgeDistance:20,
-                    lineHeight:18, fontSize:11, fontFamily:'inherit', color:'#334155', fontWeight:'500',
-                    formatter: p => `{title|${p.name}}\n({val|${numF(p.value)}} tweets, {pct|${p.percent.toFixed(1)}%})`,
+                    show:true, position:'outside', alignTo:'edge', edgeDistance:8,
+                    width:92, overflow:'truncate', ellipsis:'…',
+                    lineHeight:15, fontSize:11, fontFamily:'inherit', color:'#334155', fontWeight:'500',
+                    formatter: p => `{title|${p.name}}\n{val|${numF(p.value)}} · {pct|${p.percent.toFixed(1)}%}`,
                     rich:{
-                        title:{ fontSize:11, fontWeight:'700', color:'#1e293b', lineHeight:18 },
-                        val:{ fontSize:11, fontWeight:'700', color:'#038047' },
-                        pct:{ fontSize:11, fontWeight:'600', color:'#64748b' }
+                        title:{ fontSize:11, fontWeight:'700', color:'#1e293b', lineHeight:15 },
+                        val:{ fontSize:10.5, fontWeight:'700', color:'#038047' },
+                        pct:{ fontSize:10.5, fontWeight:'600', color:'#64748b' }
                     }
                 },
-                labelLine:{ show:true, length:18, length2:24, smooth:.3, lineStyle:{width:1.5,color:'#94A3B8'} },
+                labelLine:{ show:true, length:8, length2:10, smooth:.3, lineStyle:{width:1.4,color:'#94A3B8'} },
                 emphasis:{ scale:false, itemStyle:{borderWidth:3,borderColor:'#fff'} },
                 data:top5.map((x,i)=>({
                     name:x.emo.charAt(0).toUpperCase()+x.emo.slice(1),
@@ -966,8 +967,8 @@ const FEAChart = {
                 }))
             }],
             graphic:[
-                {type:'text',left:'center',top:'46%',z:100,style:{text:numK(total),fill:'#0f172a',font:'800 28px inherit',textAlign:'center'}},
-                {type:'text',left:'center',top:'54%',z:100,style:{text:'TOTAL TWEETS',fill:'#94a3b8',font:'600 9px inherit',textAlign:'center'}}
+                {type:'text',left:'center',top:'45%',z:100,style:{text:numK(total),fill:'#0f172a',font:'800 22px inherit',textAlign:'center'}},
+                {type:'text',left:'center',top:'55%',z:100,style:{text:'TOTAL TWEETS',fill:'#94a3b8',font:'600 8.5px inherit',textAlign:'center'}}
             ]
         });
         /* hover tooltip */
@@ -1213,7 +1214,7 @@ const FEAChart = {
                 borderColor: 'rgba(226,232,240,.55)',
                 strokeDashArray: 3,
                 xaxis: { lines: { show: false } },
-                padding: { top: 10, right: 8, bottom: 0, left: 4 }
+                padding: { top: 14, right: 18, bottom: 4, left: 8 }
             },
             legend: {
                 position: 'bottom',

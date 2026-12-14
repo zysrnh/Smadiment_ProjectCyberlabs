@@ -207,13 +207,13 @@
     width:120px; height:68px; border-radius:var(--radius-sm);
     flex-shrink:0; overflow:hidden;
     border:1.5px solid var(--slate-200);
-    background:var(--slate-800);
+    background:var(--slate-100);
     position:relative; align-self:center;
     box-shadow:var(--shadow-sm);
 }
 .fea-post-thumb img { width:100%; height:100%; object-fit:cover; display:block; transition:transform .2s; }
 .fea-post:hover .fea-post-thumb img { transform:scale(1.06); }
-.fea-post-thumb-ph { width:100%; height:100%; display:flex; align-items:center; justify-content:center; font-size:24px; background:linear-gradient(135deg,#273B4A,#374151); }
+.fea-post-thumb-ph { width:100%; height:100%; display:flex; align-items:center; justify-content:center; font-size:22px; color:var(--slate-400); background:var(--slate-100); }
 .fea-post-thumb-play {
     position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
     background:rgba(0,0,0,.28); opacity:0; transition:opacity .2s; border-radius:inherit;
@@ -568,7 +568,7 @@ $rotCards=[
     [0,'kpiSurprise',    'Surprise',     '#038047','ph-smiley-wink',  'Ekspresi terkejut'],
     [1,'kpiSadness',     'Sadness',      '#06B6D4','ph-smiley-sad',   'Rasa sedih & kecewa'],
     [1,'kpiDisgust',     'Disgust',      '#F59E0B','ph-smiley-meh',   'Ketidaksukaan/jijik'],
-    [1,'kpiAnger',       'Anger',        '#4CAF50','ph-smiley-x-eyes','Ekspresi amarah'],
+    [1,'kpiAnger',       'Anger',        '#dc2626','ph-smiley-x-eyes','Ekspresi amarah'],
     [1,'kpiAnticipation','Anticipation', '#038047','ph-smiley-blank', 'Ekspektasi & harap'],
 ];
 @endphp
@@ -995,7 +995,7 @@ function getTotalPosts() {
 
 /* ══ FIELD HELPERS — YouTube specific ══ */
 function getName(item) {
-    let n = (item.author_name || item.name || item.author?.name || item.author_scr_name || '').replace(/<[^>]*>/g, '').trim();
+    let n = dec(item.author_name || item.name || item.author?.name || item.author_scr_name || '').replace(/<[^>]*>/g, '').trim();
     if (!n || n === 'YouTube Channel' || /^UC[A-Za-z0-9_-]{20,}$/.test(n)) n = '';
     return n || 'YouTube Channel';
 }
@@ -1168,7 +1168,7 @@ const FEAData = {
         const color   = getColor(post);
         const thumb   = getThumbnail(post);
         const sent    = normSent(post);
-        const title   = (post.title || '').trim();
+        const title   = dec((post.title || '').trim());
         const content = dec((post.content || post.caption || title).replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim()).slice(0, 200);
         const dt      = (post.date_created || '').split('T')[0];
         const url     = post.url || post.link || '';
@@ -1180,8 +1180,8 @@ const FEAData = {
         const enc     = encodeURIComponent(JSON.stringify(post));
 
         const thumbHtml = (thumb && thumb.startsWith('http'))
-            ? `<div class="fea-post-thumb"><img src="${esc(thumb)}" loading="lazy" onerror="this.parentElement.innerHTML='<div class=\\'fea-post-thumb-ph\\'>▶</div>'"><div class="fea-post-thumb-play"><i class="ph ph-play-fill"></i></div></div>`
-            : `<div class="fea-post-thumb"><div class="fea-post-thumb-ph">▶</div></div>`;
+            ? `<div class="fea-post-thumb"><img src="${esc(thumb)}" loading="lazy" onerror="this.parentElement.innerHTML='<div class=\\'fea-post-thumb-ph\\'><i class=\\'ph ph-video-camera\\'></i></div>'"><div class="fea-post-thumb-play"><i class="ph ph-play-fill"></i></div></div>`
+            : `<div class="fea-post-thumb"><div class="fea-post-thumb-ph"><i class="ph ph-video-camera"></i></div></div>`;
 
         return `<div class="fea-post" data-item="${esc(enc)}">
             <div class="fea-post-rank fea-post-rank${rkCls}">${rank}</div>
@@ -1317,7 +1317,7 @@ const FEAChart = {
             },
             radar: {
                 indicator : EMOTIONS.map(e => ({ name: e.charAt(0).toUpperCase() + e.slice(1), max })),
-                shape     : 'polygon', radius: '62%', center: ['50%', '50%'],
+                shape     : 'polygon', radius: '54%', center: ['50%', '50%'],
                 axisName  : { fontFamily: 'inherit', fontSize: 11, fontWeight: '700', color: '#475569' },
                 splitLine : { lineStyle: { color: '#e2e8f0' } },
                 axisLine  : { lineStyle: { color: '#e2e8f0' } },
@@ -1383,28 +1383,29 @@ const FEAChart = {
             backgroundColor : 'transparent', animation: true, animationDuration: 1000,
             series: [{
                 type              : 'pie',
-                radius            : ['38%', '62%'],
+                radius            : ['28%', '44%'],
                 center            : ['50%', '50%'],
                 avoidLabelOverlap : true,
                 minAngle          : 8,
                 itemStyle         : { borderColor: '#fff', borderWidth: 3 },
                 label: {
-                    show         : true, position: 'outside', alignTo: 'edge', edgeDistance: 20,
-                    lineHeight   : 18, fontSize: 11, fontFamily: 'inherit', color: '#334155', fontWeight: '500',
-                    formatter    : p => `{title|${p.name}}\n({val|${numF(p.value)}} posts, {pct|${p.percent.toFixed(1)}%})`,
+                    show         : true, position: 'outside', alignTo: 'edge', edgeDistance: 8,
+                    width        : 92, overflow: 'truncate', ellipsis: '…',
+                    lineHeight   : 15, fontSize: 11, fontFamily: 'inherit', color: '#334155', fontWeight: '500',
+                    formatter    : p => `{title|${p.name}}\n{val|${numF(p.value)}} · {pct|${p.percent.toFixed(1)}%}`,
                     rich         : {
-                        title : { fontSize: 11, fontWeight: '700', color: '#1e293b', lineHeight: 18 },
-                        val   : { fontSize: 11, fontWeight: '700', color: '#038047' },
-                        pct   : { fontSize: 11, fontWeight: '600', color: '#64748b' }
+                        title : { fontSize: 11, fontWeight: '700', color: '#1e293b', lineHeight: 15 },
+                        val   : { fontSize: 10.5, fontWeight: '700', color: '#038047' },
+                        pct   : { fontSize: 10.5, fontWeight: '600', color: '#64748b' }
                     }
                 },
-                labelLine : { show: true, length: 18, length2: 24, smooth: .3, lineStyle: { width: 1.5, color: '#94A3B8' } },
+                labelLine : { show: true, length: 8, length2: 10, smooth: .3, lineStyle: { width: 1.4, color: '#94A3B8' } },
                 emphasis  : { scale: false, itemStyle: { borderWidth: 3, borderColor: '#fff' }, label: { show: true } },
                 data      : pieData,
             }],
             graphic: [
-                { type: 'text', left: 'center', top: '46%', z: 100, style: { text: numK(total), fill: '#0f172a', font: '800 28px inherit', textAlign: 'center' } },
-                { type: 'text', left: 'center', top: '54%', z: 100, style: { text: 'TOTAL POSTS', fill: '#94a3b8', font: '600 9px inherit', textAlign: 'center' } }
+                { type: 'text', left: 'center', top: '45%', z: 100, style: { text: numK(total), fill: '#0f172a', font: '800 22px inherit', textAlign: 'center' } },
+                { type: 'text', left: 'center', top: '55%', z: 100, style: { text: 'TOTAL POSTS', fill: '#94a3b8', font: '600 8.5px inherit', textAlign: 'center' } }
             ]
         });
 
@@ -1527,7 +1528,7 @@ const FEAChart = {
             stroke: { curve: 'smooth', width: 2 },
             fill: type === 'area' ? { type: 'gradient', gradient: { opacityFrom: .35, opacityTo: .05, shadeIntensity: .1 } } : { type: 'solid', opacity: 1 },
             markers: { size: 4, strokeWidth: 2, strokeColors: '#fff', hover: { size: 7 } },
-            grid: { borderColor: 'rgba(226,232,240,.55)', strokeDashArray: 3, xaxis: { lines: { show: false } }, padding: { top: 10, right: 8, bottom: 0, left: 4 } },
+            grid: { borderColor: 'rgba(226,232,240,.55)', strokeDashArray: 3, xaxis: { lines: { show: false } }, padding: { top: 14, right: 18, bottom: 4, left: 8 } },
             legend: { position: 'bottom', horizontalAlign: 'left', fontSize: '11px', fontFamily: 'inherit', fontWeight: 600, markers: { width: 8, height: 8, radius: 4 }, itemMargin: { horizontal: 12, vertical: 4 }, offsetY: 4 },
             tooltip: { shared: false, intersect: true, style: { fontFamily: 'inherit', fontSize: '12px' }, x: { show: true }, y: { formatter: v => numF(v) + ' posts' } },
         });

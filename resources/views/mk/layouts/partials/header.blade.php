@@ -508,7 +508,7 @@ var GDPicker = (function () {
     }
 
     function clamp(d) {
-        var maxDate = today > new Date(2026, 8, 26) ? today : new Date(2026, 8, 26);
+        var maxDate = new Date(today.getFullYear(), today.getMonth(), today.getDate());
         return (d && d > maxDate) ? new Date(maxDate) : d;
     }
 
@@ -521,8 +521,8 @@ var GDPicker = (function () {
         }
         var params = new URLSearchParams(window.location.search);
         var us = params.get('start_date'), ue = params.get('end_date');
-        var defaultStart = new Date(2026, 5, 1);
-        var defaultEnd   = new Date(2026, 8, 26);
+        var defaultStart = new Date(today.getFullYear(), today.getMonth(), 1);
+        var defaultEnd   = new Date(today.getFullYear(), today.getMonth(), today.getDate());
         if (us && ue) {
             startDate = parseLocal(us) || defaultStart;
             endDate   = parseLocal(ue) || defaultEnd;

@@ -93,6 +93,36 @@ class InstagramOverviewController extends Controller
     // STATS APIs (Overview)
     // ─────────────────────────────────────────────────────
 
+    private function resolveAuthorCount(string $projectId, string $startDate, string $endDate): int
+    {
+        $total = 0;
+        try {
+            $result = $this->client->totalAuthors($projectId, 'instagram', $startDate, $endDate);
+            if (isset($result['bymedia']['ig'])) {
+                $total = (int) $result['bymedia']['ig'];
+            } elseif (isset($result['bymedia']['instagram'])) {
+                $total = (int) $result['bymedia']['instagram'];
+            } elseif (isset($result['bymedia']['ig_post'])) {
+                $total = (int) $result['bymedia']['ig_post'];
+            } elseif (isset($result['all']) && !isset($result['bymedia'])) {
+                $total = (int) $result['all'];
+            }
+        } catch (\Throwable $e) {
+            Log::warning('Instagram author count live API failed: ' . $e->getMessage());
+        }
+
+        if ($total === 0) {
+            $authorsSnap = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'instagram', 'total_authors', $startDate, $endDate)
+                ?? ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'ig', 'total_authors', $startDate, $endDate)
+                ?? ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'all', 'total_authors', $startDate, $endDate);
+            if (!empty($authorsSnap)) {
+                $total = (int) ($authorsSnap['bymedia']['ig'] ?? $authorsSnap['bymedia']['instagram'] ?? $authorsSnap['bymedia']['ig_post'] ?? 0);
+            }
+        }
+
+        return $total;
+    }
+
     public function totalUsers(Request $request)
     {
         try {
@@ -104,25 +134,10 @@ class InstagramOverviewController extends Controller
                 return response()->json(['success' => false, 'error' => 'Missing required parameters'], 400);
             }
 
-            $total = 0;
-            $chartData = [];
-            try {
-                $result = $this->client->totalAuthors($projectId, 'instagram', $startDate, $endDate);
-                if (isset($result['bymedia']['ig'])) {
-                    $total = (int) $result['bymedia']['ig'];
-                } elseif (isset($result['bymedia']['instagram'])) {
-                    $total = (int) $result['bymedia']['instagram'];
-                } elseif (isset($result['bymedia']['ig_post'])) {
-                    $total = (int) $result['bymedia']['ig_post'];
-                } elseif (isset($result['all'])) {
-                    $total = (int) $result['all'];
-                }
-            } catch (\Throwable $e) {
-                Log::warning('Instagram totalUsers live API failed: ' . $e->getMessage());
-            }
-
-            return response()->json(['success' => true, 'data' => ['total' => $total]]);
-
+            return response()->json([
+                'success' => true,
+                'data'    => ['total' => $this->resolveAuthorCount((string) $projectId, (string) $startDate, (string) $endDate)],
+            ]);
         } catch (\Exception $e) {
             Log::error('Instagram totalUsers API error', ['error' => $e->getMessage()]);
             return response()->json(['success' => false, 'error' => $e->getMessage()], 500);
@@ -140,25 +155,10 @@ class InstagramOverviewController extends Controller
                 return response()->json(['success' => false, 'error' => 'Missing required parameters'], 400);
             }
 
-            $total = 0;
-            $chartData = [];
-            try {
-                $result = $this->client->totalAuthors($projectId, 'instagram', $startDate, $endDate);
-                if (isset($result['bymedia']['ig'])) {
-                    $total = (int) $result['bymedia']['ig'];
-                } elseif (isset($result['bymedia']['instagram'])) {
-                    $total = (int) $result['bymedia']['instagram'];
-                } elseif (isset($result['bymedia']['ig_post'])) {
-                    $total = (int) $result['bymedia']['ig_post'];
-                } elseif (isset($result['all'])) {
-                    $total = (int) $result['all'];
-                }
-            } catch (\Throwable $e) {
-                Log::warning('Instagram totalAuthors live API failed: ' . $e->getMessage());
-            }
-
-            return response()->json(['success' => true, 'data' => ['total' => $total]]);
-
+            return response()->json([
+                'success' => true,
+                'data'    => ['total' => $this->resolveAuthorCount((string) $projectId, (string) $startDate, (string) $endDate)],
+            ]);
         } catch (\Exception $e) {
             Log::error('Instagram totalAuthors API error', ['error' => $e->getMessage()]);
             return response()->json(['success' => false, 'error' => $e->getMessage()], 500);
@@ -288,7 +288,12 @@ class InstagramOverviewController extends Controller
                 return response()->json(['success' => false, 'error' => 'Missing required parameters'], 400);
             }
 
-            $result = $this->client->mostActiveUsers($projectId, $startDate, $endDate);
+            $result = [];
+            try {
+                $result = $this->client->mostActiveUsers($projectId, $startDate, $endDate);
+            } catch (\Throwable $e) {
+                Log::warning('Instagram mostActiveUsers live API failed: ' . $e->getMessage());
+            }
 
             $users = [];
 
@@ -297,7 +302,7 @@ class InstagramOverviewController extends Controller
                     $media = strtolower($user['media'] ?? '');
                     if ($media && !in_array($media, ['ig', 'instagram', 'ig_post', ''])) continue;
 
-                    $username   = $user['name'] ?? $user['author_name'] ?? '';
+                    $username   = OfflineDateFallbackService::cleanText((string) ($user['name'] ?? $user['author_name'] ?? ''));
                     $profileUrl = $user['profile_url'] ?? $user['avatar_url'] ?? '';
                     $likes      = (int) ($user['num_likes']    ?? 0);
                     $comments   = (int) ($user['num_comments'] ?? 0);
@@ -323,7 +328,14 @@ class InstagramOverviewController extends Controller
                 $fallbackPosts = $this->getFallbackInstagramPosts((int) $projectId, $startDate, $endDate, 70, 'postbylike');
                 $grouped = [];
                 foreach ($fallbackPosts as $post) {
-                    $username = $post['author']['name'] ?? $post['name'] ?? '';
+                    $username = OfflineDateFallbackService::cleanText(trim((string) ($post['author']['name'] ?? $post['name'] ?? '')));
+                    if ($username !== '' && str_contains($username, ':')) {
+                        $colonPos = strpos($username, ':');
+                        $cleanHandle = trim(substr($username, 0, $colonPos));
+                        if ($cleanHandle !== '') {
+                            $username = $cleanHandle;
+                        }
+                    }
                     if (!$username) continue;
                     $likes    = (int) ($post['likes'] ?? 0);
                     $comments = (int) ($post['comments'] ?? 0);
@@ -437,7 +449,24 @@ class InstagramOverviewController extends Controller
                     if ($startDate && $d !== '' && $d < $startDate) continue;
                     if ($endDate && $d !== '' && $d > $endDate) continue;
 
-                    $authorName = $item['author_name'] ?? $item['author']['name'] ?? $item['name'] ?? 'Instagram User';
+                    $rawName    = (string) ($item['name'] ?? '');
+                    $docid      = (string) ($item['docid'] ?? $item['id'] ?? '');
+                    $docHandle  = '';
+                    if (str_starts_with($docid, 'in-')) {
+                        $rest = substr($docid, 3);
+                        $pos  = strrpos($rest, '_');
+                        $docHandle = ltrim($pos !== false ? substr($rest, 0, $pos) : $rest, '@');
+                    }
+                    $authorName = OfflineDateFallbackService::cleanText(trim((string) ($item['author_name'] ?? $item['author']['name'] ?? '')));
+                    if ($authorName === '' && $rawName !== '') {
+                        $colonPos   = strpos($rawName, ':');
+                        $authorName = OfflineDateFallbackService::cleanText($colonPos !== false ? trim(substr($rawName, 0, $colonPos)) : trim($rawName));
+                    }
+                    if ($authorName === '') {
+                        $authorName = $docHandle !== '' ? $docHandle : 'Instagram User';
+                    }
+                    $scrName = OfflineDateFallbackService::cleanText(trim((string) ($item['author_scr_name'] ?? $item['author']['scr_name'] ?? ''))) ?: ($docHandle ?: $authorName);
+                    $cleanContent = OfflineDateFallbackService::cleanText((string) ($item['content'] ?? $item['caption'] ?? ''));
                     $likes      = (int) ($item['num_likes'] ?? $item['likes'] ?? 0);
                     $comments   = (int) ($item['num_comments'] ?? $item['comments'] ?? 0);
                     $posts[] = [
@@ -445,8 +474,8 @@ class InstagramOverviewController extends Controller
                         'sub_id'          => $item['sub_id'] ?? $item['docid'] ?? $item['id'] ?? '',
                         'name'            => $authorName,
                         'author_name'     => $authorName,
-                        'author_scr_name' => $item['author_scr_name'] ?? $item['author']['scr_name'] ?? $authorName,
-                        'content'         => $item['content'] ?? $item['caption'] ?? '',
+                        'author_scr_name' => $scrName,
+                        'content'         => $cleanContent,
                         'likes'           => $likes,
                         'num_likes'       => $likes,
                         'comments'        => $comments,
@@ -496,14 +525,16 @@ class InstagramOverviewController extends Controller
                                 $igUserFromDoc = ltrim($rest, '@');
                             }
                         }
-                        $author = trim((string) ($item['author_name'] ?? ''))
-                               ?: trim((string) ($item['author_scr_name'] ?? ''))
-                               ?: trim((string) ($item['name'] ?? ''))
-                               ?: $igUserFromDoc
-                               ?: 'Instagram User';
+                        $author = OfflineDateFallbackService::cleanText((string) (
+                               trim((string) ($item['author_name'] ?? ''))
+                            ?: trim((string) ($item['author_scr_name'] ?? ''))
+                            ?: trim((string) ($item['name'] ?? ''))
+                            ?: $igUserFromDoc
+                            ?: 'Instagram User'
+                        ));
                         $scr = trim((string) ($item['author_scr_name'] ?? '')) ?: $igUserFromDoc ?: preg_replace('/[^a-zA-Z0-9._]/', '', strtolower($author));
                         $scr = trim((string) $scr, '@');
-                        $content = trim(strip_tags($item['content'] ?? $item['caption'] ?? $item['title'] ?? ''));
+                        $content = OfflineDateFallbackService::cleanText(trim(strip_tags($item['content'] ?? $item['caption'] ?? $item['title'] ?? '')));
                         $likes = (int)($item['num_likes'] ?? $item['likes'] ?? 0);
                         $comments = (int)($item['num_comments'] ?? $item['comments'] ?? 0);
                         $rawUrl = trim((string) ($item['url'] ?? $item['link'] ?? ''));
@@ -599,11 +630,11 @@ class InstagramOverviewController extends Controller
 
                     $rawName    = $item['name'] ?? '';
                     $authorId   = $item['author_id'] ?? $item['author_scr_name'] ?? '';
-                    $authorName = $item['author_scr_name'] ?? $item['author_id'] ?? '';
+                    $authorName = OfflineDateFallbackService::cleanText((string) ($item['author_scr_name'] ?? $item['author_id'] ?? ''));
 
                     if (!$authorName && $rawName) {
                         $colonPos   = strpos($rawName, ':');
-                        $authorName = $colonPos !== false ? trim(substr($rawName, 0, $colonPos)) : '';
+                        $authorName = $colonPos !== false ? OfflineDateFallbackService::cleanText(trim(substr($rawName, 0, $colonPos))) : '';
                     }
 
                     if (!$authorName) $authorName = 'Instagram User';
@@ -640,11 +671,11 @@ class InstagramOverviewController extends Controller
                         $handleSlug = preg_replace('/[^a-zA-Z0-9._]/', '', ltrim((string) ($item['author_scr_name'] ?? $authorId ?? ''), '@'));
                         $postUrl = $handleSlug !== '' ? "https://www.instagram.com/{$handleSlug}/" : 'https://www.instagram.com/';
                     }
-                    $content  = $item['content'] ?? $item['caption'] ?? '';
+                    $content  = OfflineDateFallbackService::cleanText((string) ($item['content'] ?? $item['caption'] ?? ''));
 
                     if (!$content && $rawName) {
                         $colonPos = strpos($rawName, ':');
-                        $content  = $colonPos !== false ? trim(substr($rawName, $colonPos + 1)) : $rawName;
+                        $content  = OfflineDateFallbackService::cleanText($colonPos !== false ? trim(substr($rawName, $colonPos + 1)) : $rawName);
                     }
 
                     $posts[] = [
@@ -805,28 +836,63 @@ class InstagramOverviewController extends Controller
                 $result = $this->client->topHashtags($projectId, 'ig', $startDate, $endDate);
                 if (isset($result['data']['hashtags']) && is_array($result['data']['hashtags'])) {
                     $rawItems = $result['data']['hashtags'];
-                } elseif (isset($result['data']) && is_array($result['data'])) {
+                } elseif (isset($result['data']) && is_array($result['data']) && (!isset($result['status']) || $result['status'] !== 'error')) {
                     $rawItems = $result['data'];
                 } elseif (is_array($result)) {
                     $firstVal = reset($result);
-                    if (is_array($firstVal) && isset($firstVal['name'])) {
+                    if (is_array($firstVal) && (isset($firstVal['name']) || isset($firstVal['hashtag']))) {
                         $rawItems = $result;
                     } elseif (isset($result['ig']) && is_array($result['ig'])) {
                         $rawItems = $result['ig'];
                     } elseif (isset($result['instagram']) && is_array($result['instagram'])) {
                         $rawItems = $result['instagram'];
-                    } else {
-                        $rawItems = $result;
                     }
                 }
             } catch (\Throwable $e) {
                 Log::warning('IG topHashtags live API failed: ' . $e->getMessage());
             }
 
-            // Fallback 1: Database Snapshot
+            // Filter out envelope metadata/wrapper keys so non-hashtag arrays never block DB fallback
+            $rawItems = array_values(array_filter(is_array($rawItems) ? $rawItems : [], function ($item) {
+                return is_array($item) && (!empty($item['name']) || !empty($item['hashtag']) || !empty($item['tag']));
+            }));
+
+            // Fallback 1: Database Snapshot (ig|top_hashtags) -> Extract #hashtags from real DB IG posts -> all|top_hashtags
             if (empty($rawItems)) {
-                $snap = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'ig', 'top_hashtags', $startDate, $endDate)
-                     ?? ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'all', 'top_hashtags', $startDate, $endDate);
+                $igSnap = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'ig', 'top_hashtags', $startDate, $endDate);
+                if (!empty($igSnap) && is_array($igSnap)) {
+                    $candidate = $igSnap['data']['hashtags'] ?? $igSnap['hashtags'] ?? $igSnap;
+                    if (is_array($candidate)) {
+                        $rawItems = array_values(array_filter($candidate, function ($item) {
+                            return is_array($item) && (!empty($item['name']) || !empty($item['hashtag']) || !empty($item['tag']));
+                        }));
+                    }
+                }
+
+                if (empty($rawItems)) {
+                    $igPosts = $this->getFallbackInstagramPosts((int)$projectId, $startDate, $endDate, 100);
+                    $tagCounts = [];
+                    foreach ($igPosts as $post) {
+                        $txt = (string) ($post['content'] ?? $post['caption'] ?? $post['text'] ?? $post['description'] ?? '');
+                        if ($txt !== '' && preg_match_all('/#([\p{L}\p{N}_]{2,})/u', $txt, $matches)) {
+                            foreach ($matches[1] as $tag) {
+                                $key = mb_strtolower($tag, 'UTF-8');
+                                if (!isset($tagCounts[$key])) {
+                                    $tagCounts[$key] = ['name' => $tag, 'size' => 0];
+                                }
+                                $tagCounts[$key]['size']++;
+                            }
+                        }
+                    }
+                    if (!empty($tagCounts)) {
+                        usort($tagCounts, fn($a, $b) => $b['size'] <=> $a['size']);
+                        $rawItems = array_values($tagCounts);
+                    }
+                }
+
+                $snap = empty($rawItems)
+                    ? ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'all', 'top_hashtags', $startDate, $endDate)
+                    : null;
                 if (!empty($snap) && is_array($snap)) {
                     $rawItems = $snap['data']['hashtags'] ?? $snap['hashtags'] ?? $snap;
                 }
@@ -1199,12 +1265,14 @@ class InstagramOverviewController extends Controller
      */
     private function getInitials(string $name): string
     {
-        $name  = trim($name);
-        $parts = preg_split('/[\s_\-]+/', $name);
+        $clean = trim((string) preg_replace('/[^\p{L}\p{N}\s_-]/u', '', $name));
+        if ($clean === '') $clean = trim($name);
+        $parts = preg_split('/[\s_\-]+/u', $clean, -1, PREG_SPLIT_NO_EMPTY);
+        if (!$parts) return 'IG';
         if (count($parts) === 1) {
-            return strtoupper(substr($parts[0], 0, 2));
+            return mb_strtoupper(mb_substr($parts[0], 0, 2, 'UTF-8'), 'UTF-8');
         }
-        return strtoupper(substr($parts[0], 0, 1) . substr(end($parts), 0, 1));
+        return mb_strtoupper(mb_substr($parts[0], 0, 1, 'UTF-8') . mb_substr(end($parts), 0, 1, 'UTF-8'), 'UTF-8');
     }
     public function emotionAnalysisPage(Request $request)
     {
@@ -1430,9 +1498,22 @@ class InstagramOverviewController extends Controller
             }
 
             // Fetch posts (by likes) + hashtags dari post content + sentiment + volume
-            $postsRaw     = $this->client->igTopStatus($projectId, $startDate, $endDate, 0, 23, 50, 'postbylike');
-            $sentimentRaw = $this->client->getSentiment($projectId, 'instagram', $startDate, $endDate);
-            $volumeRaw    = $this->client->volumeTotal($projectId, 'instagram', $startDate, $endDate);
+            $postsRaw = []; $sentimentRaw = []; $volumeRaw = [];
+            try {
+                $postsRaw = $this->client->igTopStatus($projectId, $startDate, $endDate, 0, 23, 50, 'postbylike');
+            } catch (\Throwable $e) {
+                Log::warning('IG aiAnalysisData igTopStatus failed: ' . $e->getMessage());
+            }
+            try {
+                $sentimentRaw = $this->client->getSentiment($projectId, 'instagram', $startDate, $endDate);
+            } catch (\Throwable $e) {
+                Log::warning('IG aiAnalysisData getSentiment failed: ' . $e->getMessage());
+            }
+            try {
+                $volumeRaw = $this->client->volumeTotal($projectId, 'instagram', $startDate, $endDate);
+            } catch (\Throwable $e) {
+                Log::warning('IG aiAnalysisData volumeTotal failed: ' . $e->getMessage());
+            }
 
             // ── Parse sentiment ──
             $positive = 0; $negative = 0; $neutral = 0;
@@ -1455,6 +1536,12 @@ class InstagramOverviewController extends Controller
                 $negative = (int) ($d['neg'] ?? 0);
                 $neutral  = (int) ($d['net'] ?? 0);
             }
+            if (($positive + $negative + $neutral) === 0) {
+                $fbSnt = OfflineDateFallbackService::getSentimentTotals((int)$projectId, 'instagram', $startDate, $endDate);
+                $positive = $fbSnt['positive'];
+                $negative = $fbSnt['negative'];
+                $neutral  = $fbSnt['neutral'];
+            }
 
             // ── Parse volume ──
             $volume = 0;
@@ -1475,7 +1562,10 @@ class InstagramOverviewController extends Controller
             // ── Parse posts & extract hashtags dari content ──
             $posts        = [];
             $hashtagCount = [];
-            $items        = is_array($postsRaw) ? $postsRaw : ($postsRaw['data'] ?? []);
+            $items        = is_array($postsRaw) ? ($postsRaw['data'] ?? $postsRaw) : [];
+            if (!is_array($items) || empty($items) || isset($items['status'])) {
+                $items = $this->getFallbackInstagramPosts((int)$projectId, $startDate, $endDate, 50, 'postbylike');
+            }
 
             foreach ($items as $item) {
                 if (!is_array($item)) continue;
@@ -1510,13 +1600,15 @@ class InstagramOverviewController extends Controller
                 $likes    = (int) ($item['num_likes']    ?? $item['likes']    ?? 0);
                 $comments = (int) ($item['num_comments'] ?? $item['comments'] ?? 0);
 
+                $contentClean = OfflineDateFallbackService::cleanText(strip_tags((string) $content));
+                $nameClean    = OfflineDateFallbackService::cleanText((string) $authorName);
                 $posts[] = [
-                    'name'          => $authorName,
-                    'content'       => substr(strip_tags($content), 0, 150),
+                    'name'          => $nameClean,
+                    'content'       => mb_substr($contentClean, 0, 150, 'UTF-8'),
                     'likes'         => $likes,
                     'comments'      => $comments,
                     'sentiment_str' => $item['sentiment_str'] ?? 'Neutral',
-                    'date_created'  => substr($item['date_created'] ?? '', 0, 10),
+                    'date_created'  => substr((string) ($item['date_created'] ?? ''), 0, 10),
                     'mention_type'  => $item['mention_type'] ?? 'image',
                 ];
             }

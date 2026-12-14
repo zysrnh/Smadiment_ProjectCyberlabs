@@ -20,8 +20,8 @@
     --do-slate-700      : #334155;
     --do-slate-800      : #1E293B;
     --do-slate-900      : #0F172A;
-    --do-radius         : 0px;
-    --do-radius-sm      : 0px;
+    --do-radius         : 12px;
+    --do-radius-sm      : 8px;
     --do-shadow-sm      : 0 1px 3px rgba(15, 23, 42, 0),0 1px 2px rgba(15,23,42,.04);
     --do-shadow-md      : 0 4px 14px rgba(15, 23, 42, 0);
     --do-shadow-lg      : 0 10px 30px rgba(15, 23, 42, 0);
@@ -324,8 +324,8 @@
                 <span id="doDpRangeText">{{ $startDate }} – {{ $endDate }}</span>
             </div>
             <div class="do-dp-footer">
-                <button type="button" class="do-dp-cancel" onclick="DPicker.close()">Batal</button>
-                <button type="button" class="do-dp-apply"  onclick="DPicker.apply()">Terapkan</button>
+                <button type="button" class="do-dp-cancel" onclick="DPicker.close()">Cancel</button>
+                <button type="button" class="do-dp-apply"  onclick="DPicker.apply()">Apply</button>
             </div>
         </div>
     </div>
@@ -394,7 +394,7 @@ const DPicker = (()=>{
         const dd = _dpEl('doDateDisplay');
         if(dd) dd.textContent = fmt(ds) + ' – ' + fmt(de);
 
-        m1=new Date(ds); m2=new Date(ds); m2.setMonth(m2.getMonth()+1);
+        m1=new Date(ds.getFullYear(), ds.getMonth(), 1); m2=new Date(ds.getFullYear(), ds.getMonth()+1, 1);
         render();
         _dpEl('doDateTrigger')?.addEventListener('click',open);
         document.querySelectorAll('.do-dp-preset').forEach(b=>b.addEventListener('click',onPreset));
@@ -420,7 +420,7 @@ const DPicker = (()=>{
         close();
         _dpEl('doFilterForm').submit();
     }
-    function nav(dir){m1.setMonth(m1.getMonth()+dir);m2.setMonth(m2.getMonth()+dir);render();}
+    function nav(dir){m1=new Date(m1.getFullYear(),m1.getMonth()+dir,1);m2=new Date(m1.getFullYear(),m1.getMonth()+1,1);render();}
     function onPreset(e){
         const p=e.target.dataset.p;
         setActivePreset(p);
@@ -433,7 +433,7 @@ const DPicker = (()=>{
             case 'thismonth': {const tm=thisMonthRange();ds=tm.s;de=tm.e;break;}
             case 'lastmonth': ds=new Date(today.getFullYear(),today.getMonth()-1,1);de=new Date(today.getFullYear(),today.getMonth(),0);break;
         }
-        if(p!=='custom'){m1=new Date(ds);m2=new Date(ds);m2.setMonth(m2.getMonth()+1);}
+        if(p!=='custom'){m1=new Date(ds.getFullYear(),ds.getMonth(),1);m2=new Date(ds.getFullYear(),ds.getMonth()+1,1);}
         updDisp();render();
     }
     function render(){renderCal('doCal1',m1);renderCal('doCal2',m2);updDisp();}

@@ -439,7 +439,15 @@ const PP = 10;
 
 const _getName  = it => it.author?.name  || it.name || 'X User';
 const _getScr   = it => it.author?.scr_name || it.name || '';
-const _getAvatar = it => (it.avatar_url || it.author?.image || '').replace(/_normal\./g, '.').trim();
+const _getAvatar = it => {
+    const av = (it.avatar_url || it.author?.image || '').replace(/_normal\./g, '.').trim();
+    if (!av || av.startsWith('/external') || av.includes('twitteravatar')) return '';
+    return av;
+};
+const _getInit = nm => {
+    const parts = String(nm || 'X').trim().split(/\s+/).filter(Boolean);
+    return parts.length >= 2 ? (parts[0][0] + parts[parts.length - 1][0]).toUpperCase() : (parts[0]?.slice(0, 2) || 'XU').toUpperCase();
+};
 const _getColor = it => {
     const s = it.sub_id || it.id || _getName(it);
     const p = ['#038047','#273B4A','#F59E0B','#06B6D4','#8b5cf6','#ec4899','#f97316','#14b8a6'];
@@ -448,8 +456,10 @@ const _getColor = it => {
     return p[Math.abs(h) % p.length];
 };
 const _avHtml = it => {
-    const av = _getAvatar(it), d = '/assets/images/user/dummy.jpg';
-    return av ? `<img src="${esc(av)}" onerror="this.src='${d}'">` : `<img src="${d}">`;
+    const av = _getAvatar(it), ini = _getInit(_getName(it));
+    return av
+        ? `<img src="${esc(av)}" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"><span style="display:none;width:100%;height:100%;align-items:center;justify-content:center;font-weight:700;font-size:12px;">${esc(ini)}</span>`
+        : `<span style="display:flex;width:100%;height:100%;align-items:center;justify-content:center;font-weight:700;font-size:12px;">${esc(ini)}</span>`;
 };
 const _normSent = it => {
     const r = String(it.sentiment_str || it.sentiment || '').toLowerCase();
@@ -608,7 +618,7 @@ function renderDonut() {
         tooltip: { show: false },
         series: [{
             type: 'pie',
-            radius: ['40%', '65%'],
+            radius: ['28%', '44%'],
             center: ['50%', '50%'],
             avoidLabelOverlap: true,
             selectedMode: false,
@@ -618,26 +628,33 @@ function renderDonut() {
                 show: true,
                 position: 'outside',
                 alignTo: 'edge',
-                edgeDistance: 15,
-                lineHeight: 16,
+                edgeDistance: 8,
+                width: 92,
+                overflow: 'truncate',
+                ellipsis: '…',
+                lineHeight: 15,
                 fontSize: 11,
                 fontFamily: 'inherit',
                 color: '#334155',
                 fontWeight: '500',
-                formatter: p => `{title|${p.name}}\n{val|${numF(p.value)}} RT ({pct|${p.percent.toFixed(1)}%})`,
+                formatter: p => {
+                    const chars = Array.from(p.name || '');
+                    const nm = chars.length > 12 ? chars.slice(0, 11).join('') + '…' : p.name;
+                    return `{title|${nm}}\n{val|${numK(p.value)}} · {pct|${p.percent.toFixed(1)}%}`;
+                },
                 rich: {
-                    title: { fontSize: 11, fontWeight: '700', color: '#1e293b', lineHeight: 16 },
-                    val:   { fontSize: 11, fontWeight: '700', color: '#1D9BF0' },
-                    pct:   { fontSize: 11, fontWeight: '600', color: '#64748b' }
+                    title: { fontSize: 11, fontWeight: '700', color: '#1e293b', lineHeight: 15 },
+                    val:   { fontSize: 10.5, fontWeight: '700', color: '#1D9BF0' },
+                    pct:   { fontSize: 10.5, fontWeight: '600', color: '#64748b' }
                 }
             },
-            labelLine: { show: true, length: 15, length2: 20, smooth: 0.3, lineStyle: { width: 1.5, color: '#94A3B8' } },
+            labelLine: { show: true, length: 8, length2: 10, smooth: 0.3, lineStyle: { width: 1.4, color: '#94A3B8' } },
             emphasis: { scale: false, itemStyle: { shadowBlur: 0, borderWidth: 3, borderColor: '#fff' }, label: { show: true } },
             data: pd
         }],
         graphic: [
-            { type: 'text', left: 'center', top: '44%', z: 100, style: { text: numK(total), fill: '#0f172a', font: "800 24px inherit", textAlign: 'center' } },
-            { type: 'text', left: 'center', top: '53%', z: 100, style: { text: 'TOTAL RT',  fill: '#94a3b8', font: "600 9px inherit",  textAlign: 'center' } }
+            { type: 'text', left: 'center', top: '45%', z: 100, style: { text: numK(total), fill: '#0f172a', font: "800 20px inherit", textAlign: 'center' } },
+            { type: 'text', left: 'center', top: '55%', z: 100, style: { text: 'TOTAL RT',  fill: '#94a3b8', font: "600 8.5px inherit",  textAlign: 'center' } }
         ]
     });
     chart.on('click', p => {
