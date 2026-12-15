@@ -606,39 +606,30 @@ async function _mtFetchOne(platform,pid,sd,ed){
     const twitFallback='/mk/api/news/mentions?'+q;
     const eps={doc:'/mk/api/news/articles?'+q+'&media=doc',twit:'/mk/api/x/most-status?'+q+'&media=all&mention_type=view_all',fb:'/mk/api/news/fb-top-status?'+q+'&sub=fblike',tiktok:'/mk/api/news/tiktok-top-status?'+q+'&sub=postbylike'};
     const url=eps[platform];if(!url)return[];
-    const ctrl=new AbortController(),tid=setTimeout(()=>ctrl.abort(),30000);
-    try{
-        const r=await fetch(url,{signal:ctrl.signal});clearTimeout(tid);
-        if(!r.ok){
-            if(platform==='twit') throw new Error('Twitter fail');
-            return [];
-        }
-        const d=await r.json();
-        let items=[];
-        if(Array.isArray(d?.data?.data))items=d.data.data;
-        else if(Array.isArray(d?.data))items=d.data;
-        else if(Array.isArray(d?.statuses))items=d.statuses;
-        else if(Array.isArray(d?.results))items=d.results;
-        else if(Array.isArray(d?.posts))items=d.posts;
-        else if(Array.isArray(d))items=d;
-        
-        if(platform==='twit' && items.length===0){
-            try{
-                const r2=await fetch(twitFallback);
-                const d2=await r2.json();
-                let fb=Array.isArray(d2?.data?.data)?d2.data.data:Array.isArray(d2?.data)?d2.data:Array.isArray(d2)?d2:[];
-                items=fb.filter(m=>{
-                    const tc=String(m.tcode||'').toLowerCase(), mt=String(m.media_type||'').toLowerCase();
-                    const id=String(m.id||m.docid||'').toLowerCase(), url2=String(m.url||'').toLowerCase();
-                    return tc==='twit'||tc==='rt'||mt==='twit'||mt==='twitter'||mt==='x'
-                        ||id.startsWith('tw-')||url2.includes('twitter.com')||url2.includes('x.com');
-                });
-            }catch(e2){}
-        }
+    const d=await window.MKPanelFetch.fetchJson(url,{timeoutMs:45000});
+    let items=[];
+    if(Array.isArray(d?.data?.data))items=d.data.data;
+    else if(Array.isArray(d?.data))items=d.data;
+    else if(Array.isArray(d?.statuses))items=d.statuses;
+    else if(Array.isArray(d?.results))items=d.results;
+    else if(Array.isArray(d?.posts))items=d.posts;
+    else if(Array.isArray(d))items=d;
 
-        items=items.map(i=>{i._platform=platform;return i;});
-        _mtCache[cKey]=items;return items;
-    }catch(e){clearTimeout(tid);return[];}
+    if(platform==='twit' && items.length===0){
+        try{
+            const d2=await window.MKPanelFetch.fetchJson(twitFallback,{timeoutMs:45000});
+            let fb=Array.isArray(d2?.data?.data)?d2.data.data:Array.isArray(d2?.data)?d2.data:Array.isArray(d2)?d2:[];
+            items=fb.filter(m=>{
+                const tc=String(m.tcode||'').toLowerCase(), mt=String(m.media_type||'').toLowerCase();
+                const id=String(m.id||m.docid||'').toLowerCase(), url2=String(m.url||'').toLowerCase();
+                return tc==='twit'||tc==='rt'||mt==='twit'||mt==='twitter'||mt==='x'
+                    ||id.startsWith('tw-')||url2.includes('twitter.com')||url2.includes('x.com');
+            });
+        }catch(e2){}
+    }
+
+    items=items.map(i=>{i._platform=platform;return i;});
+    _mtCache[cKey]=items;return items;
 }
 
 /* ════ DATA MODULE ════ */
@@ -668,7 +659,13 @@ const MTData={
         } catch(e) { console.warn("Trend fetch failed", e); }
 
         // 2. Fetch News Mentions dari Online News
-        const newsItems = await _mtFetchOne('doc', MTCfg.pid, MTCfg.sd, MTCfg.ed);
+        let newsItems = [];
+        try {
+            newsItems = await _mtFetchOne('doc', MTCfg.pid, MTCfg.sd, MTCfg.ed);
+        } catch (err) {
+            if (ctn) ctn.innerHTML = window.MKPanelFetch.errorHtml(err, 'MTData.reload()');
+            return;
+        }
         Store.doc = newsItems.map(it => _normItem(it, 'doc'));
         Store.all = Store.doc; // Sync all to doc
         
@@ -1113,7 +1110,7 @@ const MTPanelNew=(() => {
         
         const html=chunk.map(item=>{
             const plat=PLAT[item._platform]||PLAT.doc;
-            const avHtml=(item.avatar&&item.avatar.indexOf('http')===0)?'<img src="'+esc(item.avatar)+'" onerror="this.src=\''+dummy+'\'">':'<img src="'+dummy+'">';
+            const avHtml=(item.avatar&&item.avatar.indexOf('http')===0)?'<img src="'+esc(item.avatar)+'" loading="lazy" decoding="async" onerror="this.src=\''+dummy+'\'">':'<img src="'+dummy+'">';
             const sentLbl={pos:'Pos',neg:'Neg',neu:'Neu'}[item.sentiment];
             const dt=(item.date||'').split('T')[0];
             const enc=encodeURIComponent(JSON.stringify(item));

@@ -1336,7 +1336,7 @@ async function loadWeekHour(){
    SLIDE PANEL — Dual-Stream & Index Lookup
 ══════════════════════════════════════════════════════ */
 const MSPanel = (() => {
-  let _cache = {}, _allItems = [], _renderedItems = [], _curPlat = null, _curSent = 'all';
+  let _cache = {}, _allItems = [], _renderedItems = [], _curPlat = null, _curSent = 'all', _reqCtrl = null, _lastMode = 'plat';
 
   const SENT_MAP = {
     '1':'pos','positive':'pos','positif':'pos','pos':'pos',
@@ -1367,6 +1367,11 @@ const MSPanel = (() => {
 
   /* ── Buka panel dari klik KPI Sentiment ── */
   async function openSentiment(type) {
+    if (_reqCtrl) { try { _reqCtrl.abort(); } catch (e) {} }
+    const myCtrl = new AbortController();
+    _reqCtrl = myCtrl;
+    _lastMode = 'sent';
+
     const sentKey    = type; // 'all' | 'pos' | 'neg' | 'neu'
     const sentColors = { all:'#038047', pos:'#10B981', neg:'#EF4444', neu:'#F59E0B' };
     const sentLabels = { all:'Total Mentions', pos:'Positive Mentions', neg:'Negative Mentions', neu:'Neutral Mentions' };
@@ -1388,12 +1393,14 @@ const MSPanel = (() => {
 
     try {
       const cacheKey = `${MSCfg.pid}_all_${MSCfg.sd}_${MSCfg.ed}`;
-      if (!_cache[cacheKey]) _cache[cacheKey] = await _fetchProjectData(MSCfg.pid, 'all', MSCfg.sd, MSCfg.ed);
+      if (!_cache[cacheKey]) _cache[cacheKey] = await _fetchProjectData(MSCfg.pid, 'all', MSCfg.sd, MSCfg.ed, myCtrl.signal);
+      if (myCtrl.signal.aborted) return;
       _allItems = _cache[cacheKey];
       const filtered = _curSent === 'all' ? _allItems : _allItems.filter(i => _ns(i) === sentKey);
       _render(list, filtered, 'all', sentColors[sentKey] || '#4361EE');
     } catch(err) {
-      list.innerHTML = `<div class="do-panel-loading" style="color:#94a3b8;"><i class="ph ph-warning-circle" style="font-size:28px;"></i>Gagal memuat data</div>`;
+      if (myCtrl.signal.aborted || err?.isSuperseded) return;
+      list.innerHTML = window.MKPanelFetch.errorHtml(err, 'MSPanel.refresh()');
     }
   }
 
@@ -1414,6 +1421,11 @@ const MSPanel = (() => {
   }
 
   async function open(platform, x, y) {
+    if (_reqCtrl) { try { _reqCtrl.abort(); } catch (e) {} }
+    const myCtrl = new AbortController();
+    _reqCtrl = myCtrl;
+    _lastMode = 'plat';
+
     _curPlat = platform;
     _curSent = 'all';
     _syncTabs('all');
@@ -1433,11 +1445,23 @@ const MSPanel = (() => {
 
     try {
       const key = `${MSCfg.pid}_${platform}_${MSCfg.sd}_${MSCfg.ed}`;
-      if (!_cache[key]) _cache[key] = await _fetchProjectData(MSCfg.pid, platform, MSCfg.sd, MSCfg.ed);
+      if (!_cache[key]) _cache[key] = await _fetchProjectData(MSCfg.pid, platform, MSCfg.sd, MSCfg.ed, myCtrl.signal);
+      if (myCtrl.signal.aborted) return;
       _allItems = _cache[key];
       _render(list, _allItems, platform, meta.color);
     } catch(err) {
-      list.innerHTML = `<div class="do-panel-loading" style="color:#94a3b8;"><i class="ph ph-warning-circle" style="font-size:28px;"></i>Gagal memuat data</div>`;
+      if (myCtrl.signal.aborted || err?.isSuperseded) return;
+      list.innerHTML = window.MKPanelFetch.errorHtml(err, 'MSPanel.refresh()');
+    }
+  }
+
+  function refresh() {
+    if (_lastMode === 'sent') {
+      delete _cache[`${MSCfg.pid}_all_${MSCfg.sd}_${MSCfg.ed}`];
+      openSentiment(_curSent);
+    } else if (_curPlat) {
+      delete _cache[`${MSCfg.pid}_${_curPlat}_${MSCfg.sd}_${MSCfg.ed}`];
+      open(_curPlat);
     }
   }
 
@@ -1508,181 +1532,86 @@ const MSPanel = (() => {
     };
   }
 
-  async function _fetchProjectData(pid, platform, sd, ed) {
+  async function _fetchTopWithMentionsFallback(topUrl, pid, sd, ed, platKey, matchFn, opts) {
+    const json = await window.MKPanelFetch.fetchJson(topUrl, opts);
+    const list = (json && Array.isArray(json.data)) ? json.data : [];
+    if (list.length) return list.map(it => _normItem(it, platKey));
+    const jsonM = await window.MKPanelFetch.fetchJson(`/mk/api/news/mentions?project_id=${pid}&start_date=${sd}&end_date=${ed}&rows=1200`, opts);
+    const rawArr = (jsonM && (jsonM.data || jsonM.posts || jsonM.mentions || []));
+    return (Array.isArray(rawArr) ? rawArr : []).filter(matchFn).map(it => _normItem(it, platKey));
+  }
+
+  async function _fetchProjectData(pid, platform, sd, ed, signal) {
+    const opts = { timeoutMs: 45000, signal };
     const promises = [];
 
     if (platform === 'doc') {
       promises.push((async () => {
-        const ctrl = new AbortController(), tid = setTimeout(() => ctrl.abort(), 25000);
-        try {
-          const res = await fetch(`/mk/api/news/articles?project_id=${pid}&start_date=${sd}&end_date=${ed}&media=doc&rows=300`, { signal: ctrl.signal });
-          clearTimeout(tid);
-          if (!res.ok) return [];
-          const json = await res.json();
-          const rawArr = (json && (json.data || json.docs || json.rows || (Array.isArray(json) ? json : []))) || [];
-          const rawList = Array.isArray(rawArr) ? rawArr : (rawArr.data || []);
-          return rawList.map(it => _normItem(it, 'doc'));
-        } catch (e) {
-          clearTimeout(tid);
-          return [];
-        }
+        const json = await window.MKPanelFetch.fetchJson(`/mk/api/news/articles?project_id=${pid}&start_date=${sd}&end_date=${ed}&media=doc&rows=300`, opts);
+        const rawArr = (json && (json.data || json.docs || json.rows || (Array.isArray(json) ? json : []))) || [];
+        const rawList = Array.isArray(rawArr) ? rawArr : (rawArr.data || []);
+        return rawList.map(it => _normItem(it, 'doc'));
       })());
     } else if (platform === 'tiktok') {
-      promises.push((async () => {
-        const ctrl = new AbortController(), tid = setTimeout(() => ctrl.abort(), 25000);
-        try {
-          const res = await fetch(`/mk/api/news/tiktok-top-status?project_id=${pid}&start_date=${sd}&end_date=${ed}&sub=postbylike&rows=300`, { signal: ctrl.signal });
-          clearTimeout(tid);
-          if (!res.ok) return [];
-          const json = await res.json();
-          const list = (json && Array.isArray(json.data)) ? json.data : [];
-          if (list.length) return list.map(it => _normItem(it, 'tiktok'));
-          const resM = await fetch(`/mk/api/news/mentions?project_id=${pid}&start_date=${sd}&end_date=${ed}&rows=1200`);
-          const jsonM = await resM.json();
-          const rawArr = (jsonM && (jsonM.data || jsonM.posts || jsonM.mentions || []));
-          return (Array.isArray(rawArr) ? rawArr : []).filter(it => {
-            const mt = String(it.media_type || it.type || it.tcode || '').toLowerCase();
-            return mt.includes('tiktok') || mt.includes('tt') || String(it.docid||it.id||'').startsWith('tt-');
-          }).map(it => _normItem(it, 'tiktok'));
-        } catch (e) {
-          clearTimeout(tid);
-          return [];
-        }
-      })());
+      promises.push(_fetchTopWithMentionsFallback(`/mk/api/news/tiktok-top-status?project_id=${pid}&start_date=${sd}&end_date=${ed}&sub=postbylike&rows=300`, pid, sd, ed, 'tiktok', it => {
+        const mt = String(it.media_type || it.type || it.tcode || '').toLowerCase();
+        return mt.includes('tiktok') || mt.includes('tt') || String(it.docid||it.id||'').startsWith('tt-');
+      }, opts));
     } else if (platform === 'yt' || platform === 'youtube') {
-      promises.push((async () => {
-        const ctrl = new AbortController(), tid = setTimeout(() => ctrl.abort(), 25000);
-        try {
-          const res = await fetch(`/mk/api/news/ytb-top-status?project_id=${pid}&start_date=${sd}&end_date=${ed}&rows=300`, { signal: ctrl.signal });
-          clearTimeout(tid);
-          if (!res.ok) return [];
-          const json = await res.json();
-          const list = (json && Array.isArray(json.data)) ? json.data : [];
-          if (list.length) return list.map(it => _normItem(it, 'yt'));
-          const resM = await fetch(`/mk/api/news/mentions?project_id=${pid}&start_date=${sd}&end_date=${ed}&rows=1200`);
-          const jsonM = await resM.json();
-          const rawArr = (jsonM && (jsonM.data || jsonM.posts || jsonM.mentions || []));
-          return (Array.isArray(rawArr) ? rawArr : []).filter(it => {
-            const mt = String(it.media_type || it.type || it.tcode || '').toLowerCase();
-            return mt.includes('yt') || mt.includes('youtube') || String(it.docid||it.id||'').startsWith('yt-');
-          }).map(it => _normItem(it, 'yt'));
-        } catch (e) {
-          clearTimeout(tid);
-          return [];
-        }
-      })());
+      promises.push(_fetchTopWithMentionsFallback(`/mk/api/news/ytb-top-status?project_id=${pid}&start_date=${sd}&end_date=${ed}&rows=300`, pid, sd, ed, 'yt', it => {
+        const mt = String(it.media_type || it.type || it.tcode || '').toLowerCase();
+        return mt.includes('yt') || mt.includes('youtube') || String(it.docid||it.id||'').startsWith('yt-');
+      }, opts));
     } else if (platform === 'ig' || platform === 'instagram') {
-      promises.push((async () => {
-        const ctrl = new AbortController(), tid = setTimeout(() => ctrl.abort(), 25000);
-        try {
-          const res = await fetch(`/mk/api/news/ig-top-status?project_id=${pid}&start_date=${sd}&end_date=${ed}&sub=postbylike&rows=300`, { signal: ctrl.signal });
-          clearTimeout(tid);
-          if (!res.ok) return [];
-          const json = await res.json();
-          const list = (json && Array.isArray(json.data)) ? json.data : [];
-          if (list.length) return list.map(it => _normItem(it, 'ig'));
-          const resM = await fetch(`/mk/api/news/mentions?project_id=${pid}&start_date=${sd}&end_date=${ed}&rows=1200`);
-          const jsonM = await resM.json();
-          const rawArr = (jsonM && (jsonM.data || jsonM.posts || jsonM.mentions || []));
-          return (Array.isArray(rawArr) ? rawArr : []).filter(it => {
-            const mt = String(it.media_type || it.type || it.tcode || '').toLowerCase();
-            return mt.includes('ig') || mt.includes('instagram') || String(it.docid||it.id||'').startsWith('ig-');
-          }).map(it => _normItem(it, 'ig'));
-        } catch (e) {
-          clearTimeout(tid);
-          return [];
-        }
-      })());
+      promises.push(_fetchTopWithMentionsFallback(`/mk/api/news/ig-top-status?project_id=${pid}&start_date=${sd}&end_date=${ed}&sub=postbylike&rows=300`, pid, sd, ed, 'ig', it => {
+        const mt = String(it.media_type || it.type || it.tcode || '').toLowerCase();
+        return mt.includes('ig') || mt.includes('instagram') || String(it.docid||it.id||'').startsWith('ig-');
+      }, opts));
     } else if (platform === 'fb' || platform === 'facebook') {
-      promises.push((async () => {
-        const ctrl = new AbortController(), tid = setTimeout(() => ctrl.abort(), 25000);
-        try {
-          const res = await fetch(`/mk/api/news/fb-top-status?project_id=${pid}&start_date=${sd}&end_date=${ed}&sub=fblike&rows=300`, { signal: ctrl.signal });
-          clearTimeout(tid);
-          if (!res.ok) return [];
-          const json = await res.json();
-          const list = (json && Array.isArray(json.data)) ? json.data : [];
-          if (list.length) return list.map(it => _normItem(it, 'fb'));
-          const resM = await fetch(`/mk/api/news/mentions?project_id=${pid}&start_date=${sd}&end_date=${ed}&rows=1200`);
-          const jsonM = await resM.json();
-          const rawArr = (jsonM && (jsonM.data || jsonM.posts || jsonM.mentions || []));
-          return (Array.isArray(rawArr) ? rawArr : []).filter(it => {
-            const mt = String(it.media_type || it.type || it.tcode || '').toLowerCase();
-            return mt.includes('fb') || mt.includes('facebook') || String(it.docid||it.id||'').startsWith('fb-');
-          }).map(it => _normItem(it, 'fb'));
-        } catch (e) {
-          clearTimeout(tid);
-          return [];
-        }
-      })());
+      promises.push(_fetchTopWithMentionsFallback(`/mk/api/news/fb-top-status?project_id=${pid}&start_date=${sd}&end_date=${ed}&sub=fblike&rows=300`, pid, sd, ed, 'fb', it => {
+        const mt = String(it.media_type || it.type || it.tcode || '').toLowerCase();
+        return mt.includes('fb') || mt.includes('facebook') || String(it.docid||it.id||'').startsWith('fb-');
+      }, opts));
     } else if (platform === 'twit' || platform === 'twitter') {
       promises.push((async () => {
-        const ctrl = new AbortController(), tid = setTimeout(() => ctrl.abort(), 25000);
-        try {
-          const res = await fetch(`/mk/api/news/mentions?project_id=${pid}&start_date=${sd}&end_date=${ed}&rows=1200`, { signal: ctrl.signal });
-          clearTimeout(tid);
-          if (!res.ok) return [];
-          const json = await res.json();
-          let rawArr = [];
-          if (json && Array.isArray(json.data)) rawArr = json.data;
-          else if (json && Array.isArray(json.posts)) rawArr = json.posts;
-          else if (json && Array.isArray(json.mentions)) rawArr = json.mentions;
-          else if (Array.isArray(json)) rawArr = json;
-          else if (json && json.data && Array.isArray(json.data.data)) rawArr = json.data.data;
+        const json = await window.MKPanelFetch.fetchJson(`/mk/api/news/mentions?project_id=${pid}&start_date=${sd}&end_date=${ed}&rows=1200`, opts);
+        let rawArr = [];
+        if (json && Array.isArray(json.data)) rawArr = json.data;
+        else if (json && Array.isArray(json.posts)) rawArr = json.posts;
+        else if (json && Array.isArray(json.mentions)) rawArr = json.mentions;
+        else if (Array.isArray(json)) rawArr = json;
+        else if (json && json.data && Array.isArray(json.data.data)) rawArr = json.data.data;
 
-          const filtered = rawArr.filter(it => {
-            const mt = String(it.media_type || it.type || it.tcode || '').toLowerCase();
-            const docid = String(it.docid || it.id || '');
-            const url = String(it.url || it.link || '').toLowerCase();
-            return mt.includes('twit') || mt.includes('twitter') || mt.includes('x') || docid.startsWith('tw-') || url.includes('twitter.com') || url.includes('x.com');
-          });
-          return filtered.map(it => _normItem(it, 'twit'));
-        } catch (e) {
-          clearTimeout(tid);
-          return [];
-        }
+        const filtered = rawArr.filter(it => {
+          const mt = String(it.media_type || it.type || it.tcode || '').toLowerCase();
+          const docid = String(it.docid || it.id || '');
+          const url = String(it.url || it.link || '').toLowerCase();
+          return mt.includes('twit') || mt.includes('twitter') || mt.includes('x') || docid.startsWith('tw-') || url.includes('twitter.com') || url.includes('x.com');
+        });
+        return filtered.map(it => _normItem(it, 'twit'));
       })());
     } else {
       // platform === 'all'
       promises.push((async () => {
-        const ctrl = new AbortController(), tid = setTimeout(() => ctrl.abort(), 25000);
-        try {
-          const res = await fetch(`/mk/api/news/articles?project_id=${pid}&start_date=${sd}&end_date=${ed}&media=doc&rows=300`, { signal: ctrl.signal });
-          clearTimeout(tid);
-          if (!res.ok) return [];
-          const json = await res.json();
-          const rawArr = (json && (json.data || json.docs || json.rows || (Array.isArray(json) ? json : []))) || [];
-          const rawList = Array.isArray(rawArr) ? rawArr : (rawArr.data || []);
-          return rawList.map(it => _normItem(it, 'doc'));
-        } catch (e) {
-          clearTimeout(tid);
-          return [];
-        }
+        const json = await window.MKPanelFetch.fetchJson(`/mk/api/news/articles?project_id=${pid}&start_date=${sd}&end_date=${ed}&media=doc&rows=300`, opts);
+        const rawArr = (json && (json.data || json.docs || json.rows || (Array.isArray(json) ? json : []))) || [];
+        const rawList = Array.isArray(rawArr) ? rawArr : (rawArr.data || []);
+        return rawList.map(it => _normItem(it, 'doc'));
       })());
 
       promises.push((async () => {
-        const ctrl = new AbortController(), tid = setTimeout(() => ctrl.abort(), 25000);
-        try {
-          const res = await fetch(`/mk/api/news/mentions?project_id=${pid}&start_date=${sd}&end_date=${ed}&rows=1200`, { signal: ctrl.signal });
-          clearTimeout(tid);
-          if (!res.ok) return [];
-          const json = await res.json();
-          let rawArr = [];
-          if (json && Array.isArray(json.data)) rawArr = json.data;
-          else if (json && Array.isArray(json.posts)) rawArr = json.posts;
-          else if (json && Array.isArray(json.mentions)) rawArr = json.mentions;
-          else if (Array.isArray(json)) rawArr = json;
-          else if (json && json.data && Array.isArray(json.data.data)) rawArr = json.data.data;
-          return rawArr.map(it => _normItem(it));
-        } catch (e) {
-          clearTimeout(tid);
-          return [];
-        }
+        const json = await window.MKPanelFetch.fetchJson(`/mk/api/news/mentions?project_id=${pid}&start_date=${sd}&end_date=${ed}&rows=1200`, opts);
+        let rawArr = [];
+        if (json && Array.isArray(json.data)) rawArr = json.data;
+        else if (json && Array.isArray(json.posts)) rawArr = json.posts;
+        else if (json && Array.isArray(json.mentions)) rawArr = json.mentions;
+        else if (Array.isArray(json)) rawArr = json;
+        else if (json && json.data && Array.isArray(json.data.data)) rawArr = json.data.data;
+        return rawArr.map(it => _normItem(it));
       })());
     }
 
-    const results = await Promise.all(promises);
-    const items = results.flat();
+    const items = await window.MKPanelFetch.collectTasks(promises);
     const seen = new Set();
     const unique = items.filter(it => {
       const k = it.id || it.docid || it.url || ((it.title || '') + (it.content || '').slice(0, 50));
@@ -1757,7 +1686,7 @@ const MSPanel = (() => {
         const ini   = (words.length>=2 ? (words[0][0]+words[words.length-1][0]) : (words[0]?.[0]||dName[0]||'?'))
                        .toUpperCase().replace(/['"]/g,'');
         const avHtml = (av && av.startsWith('http'))
-          ? `<img src="${esc(av)}" onerror="this.style.display='none';this.parentElement.textContent='${ini}';">`
+          ? `<img src="${esc(av)}" loading="lazy" decoding="async" onerror="this.style.display='none';this.parentElement.textContent='${ini}';">`
           : ini;
 
         const sent = _ns(item);
@@ -1858,7 +1787,7 @@ const MSPanel = (() => {
     return _renderedItems ? _renderedItems[idx] : null;
   }
 
-  return { open, close, closeByOverlay, showPlatPicker, openPlatform, openSentiment, filterSent, getItemByIndex, loadMore: function(){} };
+  return { open, close, closeByOverlay, showPlatPicker, openPlatform, openSentiment, filterSent, getItemByIndex, refresh, loadMore: function(){} };
 })();
 
 /* ══ DETAIL SUB-PANEL ══ */

@@ -781,7 +781,7 @@ document.addEventListener('click',e=>{const w=$('nssMediaWrap');if(w&&!w.contain
 
 /* ══ SLIDE PANEL ══ */
 const NSSPanel=(()=>{
-    let _cache={},_allItems=[],_filtered=[],_curSent='all';
+    let _cache={},_allItems=[],_filtered=[],_curSent='all',_reqCtrl=null;
     const SENT_MAP={
         '1':'pos','positive':'pos','positif':'pos','pos':'pos',
         '-1':'neg','2':'neg','negative':'neg','negatif':'neg','neg':'neg'
@@ -812,6 +812,10 @@ const NSSPanel=(()=>{
     };
 
     async function open(sentiment){
+        if(_reqCtrl){ try{ _reqCtrl.abort(); }catch(e){} }
+        const myCtrl=new AbortController();
+        _reqCtrl=myCtrl;
+
         _curSent=sentiment||'all';
         const color=SENT_COLORS[_curSent]||getPrimary();
         const label=SENT_LABELS[_curSent]||'Mentions';
@@ -827,13 +831,20 @@ const NSSPanel=(()=>{
         overlay.classList.add('show'); panel.classList.add('show');
         try{
             const key=`${NSS_PID}_${media}_${NSS_SD}_${NSS_ED}`;
-            if(!_cache[key]) _cache[key]=await _fetchAll(media);
+            if(!_cache[key]) _cache[key]=await _fetchAll(media, myCtrl.signal);
+            if(myCtrl.signal.aborted) return;
             _allItems=_cache[key];
             _filtered=_filterBySent(_allItems,_curSent);
             _render(list,_filtered);
         }catch(err){
-            list.innerHTML=`<div style="padding:50px 20px;text-align:center;color:var(--do-slate-400);font-size:13px;">Gagal memuat data<br><small>${esc(err.message)}</small></div>`;
+            if(myCtrl.signal.aborted || err?.isSuperseded) return;
+            list.innerHTML=window.MKPanelFetch.errorHtml(err, 'NSSPanel.refresh()');
         }
+    }
+    function refresh(){
+        const media=document.querySelector('.nss-media-menu-item.active')?.dataset.m||'all';
+        delete _cache[`${NSS_PID}_${media}_${NSS_SD}_${NSS_ED}`];
+        open(_curSent);
     }
 
     function close(){
@@ -853,10 +864,9 @@ const NSSPanel=(()=>{
     }
     function _filterBySent(items,sent){return sent==='all'?items:items.filter(i=>_normSent(i)===sent);}
 
-    async function _fetchAll(media){
+    async function _fetchAll(media, signal){
         const platforms=media==='all'?['doc','twitter','facebook','instagram','youtube','tiktok']:[media];
-        const res=await Promise.allSettled(platforms.map(p=>_fetchOne(p)));
-        const all = res.flatMap(r=>r.status==='fulfilled'?r.value:[]);
+        const all=await window.MKPanelFetch.collectTasks(platforms.map(p=>_fetchOne(p, signal)));
         const seen = new Set();
         const unique = all.filter(it => {
             const k = it.id || it.docid || it.url || ((it.title || '') + (it.content || '').slice(0, 50));
@@ -868,108 +878,66 @@ const NSSPanel=(()=>{
         return unique;
     }
 
-    async function _fetchOne(platform){
+    async function _fetchTopWithMentionsFallback(topUrl, pid, sd, ed, platKey, matchFn, opts) {
+        const d = await window.MKPanelFetch.fetchJson(topUrl, opts);
+        const list = (d && Array.isArray(d.data)) ? d.data : [];
+        if (list.length) return list.map(i => ({ ...i, _platform: platKey }));
+        const jsonM = await window.MKPanelFetch.fetchJson(`/mk/api/news/mentions?project_id=${pid}&start_date=${sd}&end_date=${ed}&rows=1200`, opts);
+        const rawArr = (jsonM && (jsonM.data || jsonM.posts || jsonM.mentions || []));
+        return (Array.isArray(rawArr) ? rawArr : []).filter(matchFn).map(i => ({ ...i, _platform: platKey }));
+    }
+
+    async function _fetchOne(platform, signal){
         const sd = NSS_SD, ed = NSS_ED, pid = NSS_PID;
         if (!pid) return [];
-        const ctrl = new AbortController(), tid = setTimeout(() => ctrl.abort(), 25000);
+        const opts = { timeoutMs: 45000, signal };
 
-        try {
-            if (platform === 'doc') {
-                const res = await fetch(`/mk/api/news/articles?project_id=${pid}&start_date=${sd}&end_date=${ed}&media=doc&rows=300`, { signal: ctrl.signal });
-                clearTimeout(tid);
-                if (!res.ok) return [];
-                const d = await res.json();
-                const arr = (d && (d.data || d.docs || d.rows || (Array.isArray(d) ? d : []))) || [];
-                const list = Array.isArray(arr) ? arr : (arr.data || []);
-                return list.map(i => ({ ...i, _platform: 'doc' }));
-            }
-            if (platform === 'tiktok') {
-                const res = await fetch(`/mk/api/news/tiktok-top-status?project_id=${pid}&start_date=${sd}&end_date=${ed}&sub=postbylike&rows=300`, { signal: ctrl.signal });
-                clearTimeout(tid);
-                if (res.ok) {
-                    const d = await res.json();
-                    const list = (d && Array.isArray(d.data)) ? d.data : [];
-                    if (list.length) return list.map(i => ({ ...i, _platform: 'tiktok' }));
-                }
-                const resM = await fetch(`/mk/api/news/mentions?project_id=${pid}&start_date=${sd}&end_date=${ed}&rows=1200`);
-                const jsonM = await resM.json();
-                const rawArr = (jsonM && (jsonM.data || jsonM.posts || jsonM.mentions || []));
-                return (Array.isArray(rawArr) ? rawArr : []).filter(it => {
-                    const mt = String(it.media_type || it.type || it.tcode || '').toLowerCase();
-                    return mt.includes('tiktok') || mt.includes('tt') || String(it.docid||it.id||'').startsWith('tt-');
-                }).map(i => ({ ...i, _platform: 'tiktok' }));
-            }
-            if (platform === 'youtube') {
-                const res = await fetch(`/mk/api/news/ytb-top-status?project_id=${pid}&start_date=${sd}&end_date=${ed}&rows=300`, { signal: ctrl.signal });
-                clearTimeout(tid);
-                if (res.ok) {
-                    const d = await res.json();
-                    const list = (d && Array.isArray(d.data)) ? d.data : [];
-                    if (list.length) return list.map(i => ({ ...i, _platform: 'youtube' }));
-                }
-                const resM = await fetch(`/mk/api/news/mentions?project_id=${pid}&start_date=${sd}&end_date=${ed}&rows=1200`);
-                const jsonM = await resM.json();
-                const rawArr = (jsonM && (jsonM.data || jsonM.posts || jsonM.mentions || []));
-                return (Array.isArray(rawArr) ? rawArr : []).filter(it => {
-                    const mt = String(it.media_type || it.type || it.tcode || '').toLowerCase();
-                    return mt.includes('yt') || mt.includes('youtube') || String(it.docid||it.id||'').startsWith('yt-');
-                }).map(i => ({ ...i, _platform: 'youtube' }));
-            }
-            if (platform === 'instagram') {
-                const res = await fetch(`/mk/api/news/ig-top-status?project_id=${pid}&start_date=${sd}&end_date=${ed}&sub=postbylike&rows=300`, { signal: ctrl.signal });
-                clearTimeout(tid);
-                if (res.ok) {
-                    const d = await res.json();
-                    const list = (d && Array.isArray(d.data)) ? d.data : [];
-                    if (list.length) return list.map(i => ({ ...i, _platform: 'instagram' }));
-                }
-                const resM = await fetch(`/mk/api/news/mentions?project_id=${pid}&start_date=${sd}&end_date=${ed}&rows=1200`);
-                const jsonM = await resM.json();
-                const rawArr = (jsonM && (jsonM.data || jsonM.posts || jsonM.mentions || []));
-                return (Array.isArray(rawArr) ? rawArr : []).filter(it => {
-                    const mt = String(it.media_type || it.type || it.tcode || '').toLowerCase();
-                    return mt.includes('ig') || mt.includes('instagram') || String(it.docid||it.id||'').startsWith('ig-');
-                }).map(i => ({ ...i, _platform: 'instagram' }));
-            }
-            if (platform === 'facebook') {
-                const res = await fetch(`/mk/api/news/fb-top-status?project_id=${pid}&start_date=${sd}&end_date=${ed}&sub=fblike&rows=300`, { signal: ctrl.signal });
-                clearTimeout(tid);
-                if (res.ok) {
-                    const d = await res.json();
-                    const list = (d && Array.isArray(d.data)) ? d.data : [];
-                    if (list.length) return list.map(i => ({ ...i, _platform: 'facebook' }));
-                }
-                const resM = await fetch(`/mk/api/news/mentions?project_id=${pid}&start_date=${sd}&end_date=${ed}&rows=1200`);
-                const jsonM = await resM.json();
-                const rawArr = (jsonM && (jsonM.data || jsonM.posts || jsonM.mentions || []));
-                return (Array.isArray(rawArr) ? rawArr : []).filter(it => {
-                    const mt = String(it.media_type || it.type || it.tcode || '').toLowerCase();
-                    return mt.includes('fb') || mt.includes('facebook') || String(it.docid||it.id||'').startsWith('fb-');
-                }).map(i => ({ ...i, _platform: 'facebook' }));
-            }
-            if (platform === 'twitter') {
-                const res = await fetch(`/mk/api/news/mentions?project_id=${pid}&start_date=${sd}&end_date=${ed}&rows=1200`, { signal: ctrl.signal });
-                clearTimeout(tid);
-                if (!res.ok) return [];
-                const json = await res.json();
-                let rawArr = [];
-                if (json && Array.isArray(json.data)) rawArr = json.data;
-                else if (json && Array.isArray(json.posts)) rawArr = json.posts;
-                else if (json && Array.isArray(json.mentions)) rawArr = json.mentions;
-                else if (Array.isArray(json)) rawArr = json;
-                else if (json && json.data && Array.isArray(json.data.data)) rawArr = json.data.data;
+        if (platform === 'doc') {
+            const d = await window.MKPanelFetch.fetchJson(`/mk/api/news/articles?project_id=${pid}&start_date=${sd}&end_date=${ed}&media=doc&rows=300`, opts);
+            const arr = (d && (d.data || d.docs || d.rows || (Array.isArray(d) ? d : []))) || [];
+            const list = Array.isArray(arr) ? arr : (arr.data || []);
+            return list.map(i => ({ ...i, _platform: 'doc' }));
+        }
+        if (platform === 'tiktok') {
+            return _fetchTopWithMentionsFallback(`/mk/api/news/tiktok-top-status?project_id=${pid}&start_date=${sd}&end_date=${ed}&sub=postbylike&rows=300`, pid, sd, ed, 'tiktok', it => {
+                const mt = String(it.media_type || it.type || it.tcode || '').toLowerCase();
+                return mt.includes('tiktok') || mt.includes('tt') || String(it.docid||it.id||'').startsWith('tt-');
+            }, opts);
+        }
+        if (platform === 'youtube') {
+            return _fetchTopWithMentionsFallback(`/mk/api/news/ytb-top-status?project_id=${pid}&start_date=${sd}&end_date=${ed}&rows=300`, pid, sd, ed, 'youtube', it => {
+                const mt = String(it.media_type || it.type || it.tcode || '').toLowerCase();
+                return mt.includes('yt') || mt.includes('youtube') || String(it.docid||it.id||'').startsWith('yt-');
+            }, opts);
+        }
+        if (platform === 'instagram') {
+            return _fetchTopWithMentionsFallback(`/mk/api/news/ig-top-status?project_id=${pid}&start_date=${sd}&end_date=${ed}&sub=postbylike&rows=300`, pid, sd, ed, 'instagram', it => {
+                const mt = String(it.media_type || it.type || it.tcode || '').toLowerCase();
+                return mt.includes('ig') || mt.includes('instagram') || String(it.docid||it.id||'').startsWith('ig-');
+            }, opts);
+        }
+        if (platform === 'facebook') {
+            return _fetchTopWithMentionsFallback(`/mk/api/news/fb-top-status?project_id=${pid}&start_date=${sd}&end_date=${ed}&sub=fblike&rows=300`, pid, sd, ed, 'facebook', it => {
+                const mt = String(it.media_type || it.type || it.tcode || '').toLowerCase();
+                return mt.includes('fb') || mt.includes('facebook') || String(it.docid||it.id||'').startsWith('fb-');
+            }, opts);
+        }
+        if (platform === 'twitter') {
+            const json = await window.MKPanelFetch.fetchJson(`/mk/api/news/mentions?project_id=${pid}&start_date=${sd}&end_date=${ed}&rows=1200`, opts);
+            let rawArr = [];
+            if (json && Array.isArray(json.data)) rawArr = json.data;
+            else if (json && Array.isArray(json.posts)) rawArr = json.posts;
+            else if (json && Array.isArray(json.mentions)) rawArr = json.mentions;
+            else if (Array.isArray(json)) rawArr = json;
+            else if (json && json.data && Array.isArray(json.data.data)) rawArr = json.data.data;
 
-                const filtered = rawArr.filter(it => {
-                    const mt = String(it.media_type || it.type || it.tcode || '').toLowerCase();
-                    const docid = String(it.docid || it.id || '');
-                    const url = String(it.url || '');
-                    return mt.includes('twit') || mt.includes('twitter') || mt.includes('x') || docid.startsWith('tw-') || url.includes('twitter.com') || url.includes('x.com');
-                });
-                return filtered.map(i => ({ ...i, _platform: 'twitter' }));
-            }
-        } catch (e) {
-            clearTimeout(tid);
-            return [];
+            const filtered = rawArr.filter(it => {
+                const mt = String(it.media_type || it.type || it.tcode || '').toLowerCase();
+                const docid = String(it.docid || it.id || '');
+                const url = String(it.url || '');
+                return mt.includes('twit') || mt.includes('twitter') || mt.includes('x') || docid.startsWith('tw-') || url.includes('twitter.com') || url.includes('x.com');
+            });
+            return filtered.map(i => ({ ...i, _platform: 'twitter' }));
         }
         return [];
     }
@@ -1017,7 +985,7 @@ const NSSPanel=(()=>{
                 const words = dName.replace(/[^a-zA-Z0-9\s]/g, '').trim().split(/\s+/).filter(Boolean);
                 const ini = (words.length >= 2 ? (words[0][0] + words[words.length - 1][0]) : (words[0]?.[0] || '?')).toUpperCase();
                 const safeIni = ini.replace(/['"]/g, '');
-                const avHtml = (av && av.startsWith('http')) ? `<img src="${esc(av)}" onerror="this.style.display='none';this.parentElement.textContent='${safeIni}';">` : (plat === 'doc' ? `<i class="ph ph-newspaper" style="font-size:14px;color:#fff;"></i>` : ini);
+                const avHtml = (av && (av.startsWith('http'))) ? `<img src="${esc(av)}" loading="lazy" decoding="async" onerror="this.style.display='none';this.parentElement.textContent='${safeIni}';">` : (plat === 'doc' ? `<i class="ph ph-newspaper" style="font-size:14px;color:#fff;"></i>` : ini);
 
                 /* Doc: special rendering with article title */
                 if (plat === 'doc' && artTitle) {
@@ -1102,7 +1070,7 @@ const NSSPanel=(()=>{
         };
     }
 
-    return{open,close,closeByOverlay,filterSent,loadMore:function(){},_extractYtId,get _cache(){return _cache;},set _cache(v){_cache=v;},get _renderedItems(){return _renderedItems;}};
+    return{open,close,closeByOverlay,filterSent,refresh,loadMore:function(){},_extractYtId,get _cache(){return _cache;},set _cache(v){_cache=v;},get _renderedItems(){return _renderedItems;}};
 })();
 
 /* ══ DETAIL PANEL ══ */

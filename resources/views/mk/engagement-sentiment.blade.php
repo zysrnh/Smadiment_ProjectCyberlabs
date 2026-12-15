@@ -1205,7 +1205,7 @@ const SNTLoader = {
 const SNTPanel = (function() {
     const SENT_NORM = { '1':'pos','positive':'pos','positif':'pos','pos':'pos','-1':'neg','2':'neg','negative':'neg','negatif':'neg','neg':'neg' };
     const normSent  = item => SENT_NORM[String(item.class_sentiment||item.sentiment||'0').toLowerCase().trim()] || 'neu';
-    let _allItems=[], _filtered=[], _curSent='all', _curPlat=null;
+    let _allItems=[], _filtered=[], _curSent='all', _curPlat=null, _reqCtrl=null;
 
     function showPlatPicker(x, y, sent) {
         const pp = $s('sntPlatPicker'); if (!pp) return;
@@ -1224,6 +1224,10 @@ const SNTPanel = (function() {
     }
 
     async function open(platform, sentiment, x, y) {
+        if (_reqCtrl) { try { _reqCtrl.abort(); } catch(e){} }
+        const myCtrl = new AbortController();
+        _reqCtrl = myCtrl;
+
         _curPlat=platform; _curSent=sentiment||'all'; _allItems=[]; _filtered=[];
         const meta = SNTCfg.platMeta[platform] || { label:platform, color:SNTCfg.primary };
         SNTDetail.close();
@@ -1239,13 +1243,15 @@ const SNTPanel = (function() {
         overlay.classList.remove('hiding'); panel.classList.remove('hiding');
         overlay.classList.add('show'); panel.classList.add('show');
         try {
-            _allItems = await _fetch(platform);
+            _allItems = await _fetch(platform, myCtrl.signal);
+            if (myCtrl.signal.aborted) return;
             _filtered = _filterBySent(_allItems, _curSent);
             _render(list, _filtered, platform, meta.color);
         } catch(err) {
-            list.innerHTML = '<div style="padding:50px 20px;text-align:center;color:#94A3B8;font-size:13px;">Gagal memuat data</div>';
+            if (myCtrl.signal.aborted || err?.isSuperseded) return;
+            list.innerHTML = window.MKPanelFetch.errorHtml(err, 'SNTPanel.refresh()');
         } finally {
-            if (ri) ri.style.cssText = '';
+            if (ri && _reqCtrl === myCtrl) ri.style.cssText = '';
         }
     }
 
@@ -1277,20 +1283,18 @@ const SNTPanel = (function() {
         return [];
     }
 
-    async function _fetch(platform) {
+    async function _fetch(platform, signal) {
         const q = `project_id=${SNTCfg.pid}&start_date=${SNTCfg.sd}&end_date=${SNTCfg.ed}&rows=60&start=0`;
         if (platform === 'all' || platform === 'social') {
             const plats = platform==='social' ? ['twit','fb','instagram','youtube','tiktok'] : ['doc','twit','fb','instagram','youtube','tiktok'];
-            const results = await Promise.allSettled(plats.map(p => _fetchOne(p, q)));
-            let merged = [];
-            results.forEach(r => { if (r.status==='fulfilled') merged = merged.concat(r.value); });
+            const merged = await window.MKPanelFetch.collectTasks(plats.map(p => _fetchOne(p, q, signal)));
             merged.sort((a,b) => (b.date_created||b.created_at||'').localeCompare(a.date_created||a.created_at||''));
             return merged;
         }
-        return _fetchOne(platform, q);
+        return _fetchOne(platform, q, signal);
     }
 
-    async function _fetchOne(platform, q) {
+    async function _fetchOne(platform, q, signal) {
         const eps = {
             doc:       `/mk/api/news/mentions?${q}`,
             twit:      `/mk/api/x/most-status?${q}&media=all&mention_type=view_all`,
@@ -1300,13 +1304,8 @@ const SNTPanel = (function() {
             tiktok:    `/mk/api/news/tiktok-top-status?${q}&sub=postbylike`,
         };
         const url = eps[platform]; if (!url) return [];
-        const ctrl = new AbortController(); const tid = setTimeout(()=>ctrl.abort(), 30000);
-        try {
-            const r = await fetch(url, { signal: ctrl.signal }); clearTimeout(tid);
-            if (!r.ok) return [];
-            const d = await r.json();
-            return _extractItems(d).map(i => Object.assign({}, i, { _platform: platform }));
-        } catch(e) { clearTimeout(tid); return []; }
+        const d = await window.MKPanelFetch.fetchJson(url, { timeoutMs: 45000, signal });
+        return _extractItems(d).map(i => Object.assign({}, i, { _platform: platform }));
     }
 
     function _renderItem(item, platform, accentColor) {
@@ -1320,7 +1319,7 @@ const SNTPanel = (function() {
         const sentLbl = { pos:'Pos', neg:'Neg', neu:'Neu' }[sent];
         const words = name.replace(/[^a-zA-Z0-9\s]/g,'').trim().split(/\s+/).filter(Boolean);
         const ini   = (words.length>=2?(words[0][0]+words[words.length-1][0]):(words[0]?.[0]||'?')).toUpperCase();
-        const avHtml = (av&&av.startsWith('http')) ? `<img src="${esc(av)}" onerror="this.style.display='none';this.parentElement.textContent='${ini}'">` : ini;
+        const avHtml = (av&&av.startsWith('http')) ? `<img src="${esc(av)}" loading="lazy" decoding="async" onerror="this.style.display='none';this.parentElement.textContent='${ini}'">` : ini;
         const enc = encodeURIComponent(JSON.stringify(item));
         return `<div class="do-panel-item" onclick="SNTDetail.openEncoded('${enc}','${plat}')">
             <div class="do-panel-avatar" style="background:linear-gradient(135deg,${meta.color},${meta.color}99);">${avHtml}</div>

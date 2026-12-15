@@ -74,39 +74,33 @@ class ApiDataVaultService
         // ══════════════════════════════════════════════════════════════
         if ($isLive) {
             try {
-                $result = Cache::remember($cacheKey, $cacheSeconds, function () use (
-                    $projectId,
-                    $media,
-                    $endpointKey,
-                    $sDate,
-                    $eDate,
-                    $apiCallback
-                ) {
-                    $res = $apiCallback();
+                // Only serve & store non-empty payloads in cache so transient empty/error results are never pinned for 30m
+                $cached = Cache::get($cacheKey);
+                if ($cached !== null && !empty($cached)) {
+                    return $cached;
+                }
 
-                    // Only persist if result contains meaningful data
-                    if ($res !== null && !empty($res)) {
-                        try {
-                            ProjectApiSnapshot::storeSnapshot(
-                                $projectId,
-                                $media,
-                                $endpointKey,
-                                $sDate,
-                                $eDate,
-                                $res
-                            );
-                        } catch (\Throwable $dbErr) {
-                            Log::warning("ApiDataVault: Failed saving snapshot to DB: {$dbErr->getMessage()}", [
-                                'project_id' => $projectId,
-                                'endpoint'   => $endpointKey,
-                            ]);
-                        }
-                    }
-
-                    return $res;
-                });
+                $result = $apiCallback();
 
                 if ($result !== null && !empty($result)) {
+                    Cache::put($cacheKey, $result, $cacheSeconds);
+
+                    try {
+                        ProjectApiSnapshot::storeSnapshot(
+                            $projectId,
+                            $media,
+                            $endpointKey,
+                            $sDate,
+                            $eDate,
+                            $result
+                        );
+                    } catch (\Throwable $dbErr) {
+                        Log::warning("ApiDataVault: Failed saving snapshot to DB: {$dbErr->getMessage()}", [
+                            'project_id' => $projectId,
+                            'endpoint'   => $endpointKey,
+                        ]);
+                    }
+
                     return $result;
                 }
 

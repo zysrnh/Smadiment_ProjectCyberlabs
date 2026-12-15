@@ -1274,7 +1274,7 @@
             return SENT_NORM[raw]||'neu'; 
         };
         var _allItems=[], _filtered=[], _renderedItems=[], _curSent='all', _curPlat=null, _curPlatForSent='all';
-        var _overrideSd=null, _overrideEd=null;
+        var _overrideSd=null, _overrideEd=null, _reqCtrl=null;
 
         function showPlatPicker(x,y,sent) {
             _curPlatForSent=sent||'all';
@@ -1289,6 +1289,10 @@
 
         function open(platform, sentiment, sdOverride, edOverride) {
             sdOverride = sdOverride || null; edOverride = edOverride || null;
+            if (_reqCtrl) { try { _reqCtrl.abort(); } catch(e) {} }
+            var myCtrl = new AbortController();
+            _reqCtrl = myCtrl;
+
             _curPlat=platform; _curSent=sentiment||'all'; _allItems=[]; _filtered=[]; _renderedItems=[];
             _overrideSd=sdOverride; _overrideEd=edOverride;
             var meta=DOCfg.platMeta[platform]||{label:platform,color:DOCfg.primary};
@@ -1310,14 +1314,16 @@
             var ed = _overrideEd || DOCfg.ed;
             var pid = DOCfg.pid;
 
-            _fetchAll(platform, pid, sd, ed).then(function(items){
+            _fetchAll(platform, pid, sd, ed, myCtrl.signal).then(function(items){
+                if (myCtrl.signal.aborted) return;
                 _allItems = items;
                 _filtered = _filterBySent(_allItems, _curSent);
                 _render(list, _filtered, platform, meta.color);
             }).catch(function(err){
-                list.innerHTML='<div style="padding:50px 20px;text-align:center;color:var(--slate-400);font-size:13px;">Gagal memuat data<br><small>'+esc(err.message)+'</small></div>';
+                if (myCtrl.signal.aborted || (err && err.isSuperseded)) return;
+                list.innerHTML = window.MKPanelFetch.errorHtml(err, 'DOPanel.refresh()');
             }).then(function(){
-                if(ri) ri.style.cssText='';
+                if (ri && _reqCtrl === myCtrl) ri.style.cssText='';
             });
         }
 
@@ -1382,126 +1388,74 @@
             });
         }
 
-        function _fetchProjectData(pid, platform, sd, ed) {
+        function _fetchProjectData(pid, platform, sd, ed, signal) {
+            var opts = { timeoutMs: 45000, signal: signal };
             var promises = [];
 
             if (platform === 'doc') {
-                promises.push(new Promise(function(resolve) {
-                    var ctrl = new AbortController(), tid = setTimeout(function(){ ctrl.abort(); }, 25000);
-                    fetch('/mk/api/news/articles?project_id='+pid+'&start_date='+sd+'&end_date='+ed+'&media=doc&rows=300', { signal: ctrl.signal })
-                        .then(function(res) {
-                            clearTimeout(tid);
-                            if (!res.ok) return resolve([]);
-                            return res.json().then(function(json) {
-                                var rawArr = (json && (json.data || json.docs || json.rows || (Array.isArray(json) ? json : []))) || [];
-                                var rawList = Array.isArray(rawArr) ? rawArr : (rawArr.data || []);
-                                resolve(rawList.map(function(it) { return _normItem(it, 'doc'); }));
-                            });
-                        })
-                        .catch(function() { clearTimeout(tid); resolve([]); });
-                }));
+                promises.push(window.MKPanelFetch.fetchJson('/mk/api/news/articles?project_id='+pid+'&start_date='+sd+'&end_date='+ed+'&media=doc&rows=300', opts)
+                    .then(function(json) {
+                        var rawArr = (json && (json.data || json.docs || json.rows || (Array.isArray(json) ? json : []))) || [];
+                        var rawList = Array.isArray(rawArr) ? rawArr : (rawArr.data || []);
+                        return rawList.map(function(it) { return _normItem(it, 'doc'); });
+                    }));
             } else if (platform === 'tiktok') {
-                promises.push(new Promise(function(resolve) {
-                    var ctrl = new AbortController(), tid = setTimeout(function(){ ctrl.abort(); }, 25000);
-                    fetch('/mk/api/news/tiktok-top-status?project_id='+pid+'&start_date='+sd+'&end_date='+ed+'&sub=postbylike&rows=300', { signal: ctrl.signal })
-                        .then(function(res) {
-                            clearTimeout(tid);
-                            if (!res.ok) return resolve([]);
-                            return res.json().then(function(json) {
-                                var list = (json && Array.isArray(json.data)) ? json.data : [];
-                                resolve(list.map(function(it) { return _normItem(it, 'tiktok'); }));
-                            });
-                        })
-                        .catch(function() { clearTimeout(tid); resolve([]); });
-                }));
+                promises.push(window.MKPanelFetch.fetchJson('/mk/api/news/tiktok-top-status?project_id='+pid+'&start_date='+sd+'&end_date='+ed+'&sub=postbylike&rows=300', opts)
+                    .then(function(json) {
+                        var list = (json && Array.isArray(json.data)) ? json.data : [];
+                        return list.map(function(it) { return _normItem(it, 'tiktok'); });
+                    }));
             } else if (platform === 'instagram' || platform === 'ig') {
-                promises.push(new Promise(function(resolve) {
-                    var ctrl = new AbortController(), tid = setTimeout(function(){ ctrl.abort(); }, 25000);
-                    fetch('/mk/api/news/ig-top-status?project_id='+pid+'&start_date='+sd+'&end_date='+ed+'&sub=postbylike&rows=300', { signal: ctrl.signal })
-                        .then(function(res) {
-                            clearTimeout(tid);
-                            if (!res.ok) return resolve([]);
-                            return res.json().then(function(json) {
-                                var list = (json && Array.isArray(json.data)) ? json.data : [];
-                                resolve(list.map(function(it) { return _normItem(it, 'instagram'); }));
-                            });
-                        })
-                        .catch(function() { clearTimeout(tid); resolve([]); });
-                }));
+                promises.push(window.MKPanelFetch.fetchJson('/mk/api/news/ig-top-status?project_id='+pid+'&start_date='+sd+'&end_date='+ed+'&sub=postbylike&rows=300', opts)
+                    .then(function(json) {
+                        var list = (json && Array.isArray(json.data)) ? json.data : [];
+                        return list.map(function(it) { return _normItem(it, 'instagram'); });
+                    }));
             } else if (platform === 'fb' || platform === 'facebook') {
-                promises.push(new Promise(function(resolve) {
-                    var ctrl = new AbortController(), tid = setTimeout(function(){ ctrl.abort(); }, 25000);
-                    fetch('/mk/api/news/fb-top-status?project_id='+pid+'&start_date='+sd+'&end_date='+ed+'&sub=fblike&rows=300', { signal: ctrl.signal })
-                        .then(function(res) {
-                            clearTimeout(tid);
-                            if (!res.ok) return resolve([]);
-                            return res.json().then(function(json) {
-                                var list = (json && Array.isArray(json.data)) ? json.data : [];
-                                resolve(list.map(function(it) { return _normItem(it, 'fb'); }));
-                            });
-                        })
-                        .catch(function() { clearTimeout(tid); resolve([]); });
-                }));
+                promises.push(window.MKPanelFetch.fetchJson('/mk/api/news/fb-top-status?project_id='+pid+'&start_date='+sd+'&end_date='+ed+'&sub=fblike&rows=300', opts)
+                    .then(function(json) {
+                        var list = (json && Array.isArray(json.data)) ? json.data : [];
+                        return list.map(function(it) { return _normItem(it, 'fb'); });
+                    }));
             } else if (platform === 'youtube' || platform === 'yt') {
-                promises.push(new Promise(function(resolve) {
-                    var ctrl = new AbortController(), tid = setTimeout(function(){ ctrl.abort(); }, 25000);
-                    fetch('/mk/api/news/ytb-top-status?project_id='+pid+'&start_date='+sd+'&end_date='+ed+'&rows=300', { signal: ctrl.signal })
-                        .then(function(res) {
-                            clearTimeout(tid);
-                            if (!res.ok) return resolve([]);
-                            return res.json().then(function(json) {
-                                var list = (json && Array.isArray(json.data)) ? json.data : [];
-                                resolve(list.map(function(it) { return _normItem(it, 'youtube'); }));
-                            });
-                        })
-                        .catch(function() { clearTimeout(tid); resolve([]); });
-                }));
+                promises.push(window.MKPanelFetch.fetchJson('/mk/api/news/ytb-top-status?project_id='+pid+'&start_date='+sd+'&end_date='+ed+'&rows=300', opts)
+                    .then(function(json) {
+                        var list = (json && Array.isArray(json.data)) ? json.data : [];
+                        return list.map(function(it) { return _normItem(it, 'youtube'); });
+                    }));
             } else if (platform === 'twit' || platform === 'twitter') {
-                promises.push(new Promise(function(resolve) {
-                    var ctrl = new AbortController(), tid = setTimeout(function(){ ctrl.abort(); }, 25000);
-                    fetch('/mk/api/news/mentions?project_id='+pid+'&start_date='+sd+'&end_date='+ed+'&rows=1200', { signal: ctrl.signal })
-                        .then(function(res) {
-                            clearTimeout(tid);
-                            if (!res.ok) return resolve([]);
-                            return res.json().then(function(json) {
-                                var rawArr = [];
-                                if (json && Array.isArray(json.data)) rawArr = json.data;
-                                else if (json && Array.isArray(json.posts)) rawArr = json.posts;
-                                else if (json && Array.isArray(json.mentions)) rawArr = json.mentions;
-                                else if (Array.isArray(json)) rawArr = json;
-                                else if (json && json.data && Array.isArray(json.data.data)) rawArr = json.data.data;
+                promises.push(window.MKPanelFetch.fetchJson('/mk/api/news/mentions?project_id='+pid+'&start_date='+sd+'&end_date='+ed+'&rows=1200', opts)
+                    .then(function(json) {
+                        var rawArr = [];
+                        if (json && Array.isArray(json.data)) rawArr = json.data;
+                        else if (json && Array.isArray(json.posts)) rawArr = json.posts;
+                        else if (json && Array.isArray(json.mentions)) rawArr = json.mentions;
+                        else if (Array.isArray(json)) rawArr = json;
+                        else if (json && json.data && Array.isArray(json.data.data)) rawArr = json.data.data;
 
-                                var filtered = rawArr.filter(function(it) {
-                                    var mt = String(it.media_type || it.type || it.tcode || '').toLowerCase();
-                                    var docid = String(it.docid || it.id || '');
-                                    var url = String(it.url || it.link || '').toLowerCase();
-                                    return mt.indexOf('twit') !== -1 || mt.indexOf('twitter') !== -1 || mt.indexOf('x') !== -1 || docid.indexOf('tw-') === 0 || url.indexOf('twitter.com') !== -1 || url.indexOf('x.com') !== -1;
-                                });
+                        var filtered = rawArr.filter(function(it) {
+                            var mt = String(it.media_type || it.type || it.tcode || '').toLowerCase();
+                            var docid = String(it.docid || it.id || '');
+                            var url = String(it.url || it.link || '').toLowerCase();
+                            return mt.indexOf('twit') !== -1 || mt.indexOf('twitter') !== -1 || mt.indexOf('x') !== -1 || docid.indexOf('tw-') === 0 || url.indexOf('twitter.com') !== -1 || url.indexOf('x.com') !== -1;
+                        });
 
-                                resolve(filtered.map(function(it) { return _normItem(it, 'twit'); }));
-                            });
-                        })
-                        .catch(function() { clearTimeout(tid); resolve([]); });
-                }));
+                        return filtered.map(function(it) { return _normItem(it, 'twit'); });
+                    }));
             } else {
                 // platform === 'all' or 'social'
                 var subPlats = (platform === 'all')
                     ? ['doc', 'tiktok', 'instagram', 'fb', 'youtube', 'twit']
                     : ['tiktok', 'instagram', 'fb', 'youtube', 'twit'];
 
-                return Promise.all(subPlats.map(function(p) { return _fetchProjectData(pid, p, sd, ed); }))
-                    .then(function(results) {
-                        return results.reduce(function(acc, val) { return acc.concat(val); }, []);
-                    });
+                return window.MKPanelFetch.collectTasks(subPlats.map(function(p) { return _fetchProjectData(pid, p, sd, ed, signal); }));
             }
 
-            return Promise.all(promises).then(function(results) {
-                return results.reduce(function(acc, val) { return acc.concat(val); }, []);
-            });
+            return window.MKPanelFetch.collectTasks(promises);
         }
 
-        function _fetchAll(platform, pid, sd, ed) {
-            return _fetchProjectData(pid, platform, sd, ed).then(function(items) {
+        function _fetchAll(platform, pid, sd, ed, signal) {
+            return _fetchProjectData(pid, platform, sd, ed, signal).then(function(items) {
                 var seen = {};
                 var unique = items.filter(function(it) {
                     var k = it.id || it.docid || it.url || ((it.title || '') + (it.content || '').slice(0, 50));
@@ -1577,7 +1531,7 @@
                     var sentLbl = sent==='pos'?'Pos':sent==='neg'?'Neg':'Neu';
                     var words = dName.replace(/[^a-zA-Z0-9\s]/g,'').trim().split(/\s+/).filter(Boolean);
                     var ini   = (words.length>=2?(words[0][0]+words[words.length-1][0]):(words[0]?words[0][0]:dName[0]||'?')).toUpperCase().replace(/['"]/g,'');
-                    var avHtml = (av&&av.startsWith('http')) ? '<img src="'+esc(av)+'" onerror="this.style.display=\'none\';this.parentElement.textContent=\''+ini+'\';">' : ini;
+                    var avHtml = (av&&av.startsWith('http')) ? '<img src="'+esc(av)+'" loading="lazy" decoding="async" onerror="this.style.display=\'none\';this.parentElement.textContent=\''+ini+'\';">' : ini;
                     var sentBadge = 'do-sent-badge--'+sent;
 
                     /* For doc (Online News) items */

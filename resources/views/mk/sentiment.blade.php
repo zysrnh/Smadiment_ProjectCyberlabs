@@ -1662,6 +1662,7 @@ const SNTExport = (() => {
       _isFetchingMore: false,
       _renderedCount: 0,
       _fetchSeq: 0,
+      _reqCtrl: null,
 
       init() {
         document.addEventListener('mousedown', e => {
@@ -1734,6 +1735,9 @@ const SNTExport = (() => {
         const popup = document.getElementById('sntPopup'), overlay = document.getElementById('sntPanelOverlay');
         if (!popup) return;
         SNTDetail.close();
+        if (this._reqCtrl) { try { this._reqCtrl.abort(); } catch (_) {} }
+        const myCtrl = new AbortController();
+        this._reqCtrl = myCtrl;
         const seq = ++this._fetchSeq;
         this._curPlat = platform || 'all';
         this._curSent = sentiment || 'all';
@@ -1783,7 +1787,7 @@ const SNTExport = (() => {
         this._hasMoreSocial = true;
 
         try {
-          const items = await this._fetchNextBatches(this._curPlat, this._curSd, this._curEd, 50);
+          const items = await this._fetchNextBatches(this._curPlat, this._curSd, this._curEd, 50, myCtrl.signal);
           if (seq !== this._fetchSeq) return;
 
           const seen = new Set();
@@ -1804,10 +1808,16 @@ const SNTExport = (() => {
 
           this._renderFiltered(list);
         } catch (err) {
-          if (seq !== this._fetchSeq) return;
+          if (err?.isSuperseded || seq !== this._fetchSeq) return;
           console.error('[SNTPopup.open]', err);
-          if (list) list.innerHTML = `<div class="sntp-loading" style="color:var(--danger);padding:40px 20px;text-align:center;"><i class="ph ph-warning-circle" style="font-size:32px;display:block;margin-bottom:8px;"></i>Gagal memuat data: ${err.message}</div>`;
+          if (list) list.innerHTML = MKPanelFetch.errorHtml(err, 'SNTPopup.retry()');
         }
+      },
+
+      retry() {
+        const cacheKey = `${SNTCfg.pid}_${this._curPlat}_${this._curSd}_${this._curEd}`;
+        delete this._cache[cacheKey];
+        return this.open(this._curPlat || 'all', this._curSent || 'all', this._curSd, this._curEd);
       },
 
       openSentiment(sentiment, customStartDate, customEndDate) { this.open(this._curPlat || 'all', sentiment || 'all', customStartDate, customEndDate); },
@@ -1823,6 +1833,7 @@ const SNTExport = (() => {
         this._renderFiltered(document.getElementById('sntPopList'));
       },
       close() {
+        if (this._reqCtrl) { try { this._reqCtrl.abort(); } catch (_) {} this._reqCtrl = null; }
         const popup = document.getElementById('sntPopup'), overlay = document.getElementById('sntPanelOverlay');
         if (!popup || !popup.classList.contains('show')) return;
         SNTDetail.close();
@@ -1833,7 +1844,7 @@ const SNTExport = (() => {
         setTimeout(() => { popup.classList.remove('show', 'hiding'); if (overlay) overlay.classList.remove('show', 'hiding'); document.body.style.overflow = ''; }, 240);
       },
 
-      async _fetchNextBatches(platform, sd, ed, minItems = 50) {
+      async _fetchNextBatches(platform, sd, ed, minItems = 50, signal = null) {
         const useSd = sd || this._curSd || SNTCfg.sd;
         const useEd = ed || this._curEd || SNTCfg.ed;
         let gathered = [];
@@ -1842,86 +1853,71 @@ const SNTExport = (() => {
         const SOCIAL_BATCH = 100;
 
         while (this._hasMore() && gathered.length < minItems && maxLoops-- > 0) {
+          const promises = [];
+
+          // 1. Online News stream (doc) -> from /mk/api/news/articles
+          const needDoc = (platform === 'all' || platform === 'doc') && this._hasMoreDoc;
+          if (needDoc) {
+            promises.push((async () => {
+              try {
+                const json = await MKPanelFetch.fetchJson(`/mk/api/news/articles?project_id=${SNTCfg.pid}&start_date=${useSd}&end_date=${useEd}&media=doc&rows=${DOC_BATCH}&start=${this._docOffset}`, { timeoutMs: 45000, signal });
+                const rawArr = (json && (json.data || json.docs || json.rows || (Array.isArray(json) ? json : []))) || [];
+                const rawList = Array.isArray(rawArr) ? rawArr : (rawArr.data || []);
+                this._docOffset += rawList.length;
+                if (rawList.length < DOC_BATCH) this._hasMoreDoc = false;
+                return rawList.map(it => this._normItem(it, 'doc'));
+              } catch (e) {
+                if (!e?.isSuperseded) this._hasMoreDoc = false;
+                throw e;
+              }
+            })());
+          }
+
+          // 2. Social Media stream -> from /mk/api/mentions
+          const needSocial = (platform !== 'doc') && this._hasMoreSocial;
+          if (needSocial) {
+            promises.push((async () => {
+              try {
+                const mediaParam = (platform === 'all' || platform === 'social') ? 'all' : (platform === 'twit' ? 'twitter' : platform);
+                const json = await MKPanelFetch.fetchJson(`/mk/api/mentions?project_id=${SNTCfg.pid}&start_date=${useSd}&end_date=${useEd}&media=${mediaParam}&limit=${SOCIAL_BATCH}&offset=${this._socialOffset}`, { timeoutMs: 45000, signal });
+                let rawArr = [];
+                if (json && Array.isArray(json.data)) rawArr = json.data;
+                else if (json && Array.isArray(json.posts)) rawArr = json.posts;
+                else if (json && Array.isArray(json.mentions)) rawArr = json.mentions;
+                else if (Array.isArray(json)) rawArr = json;
+                else if (json && json.data && Array.isArray(json.data.data)) rawArr = json.data.data;
+
+                const socialItems = rawArr.filter(it => {
+                  const mt = String(it.media_type || it.type || it.tcode || '').toLowerCase();
+                  const docid = String(it.docid || it.id || '');
+                  if (platform === 'all') return true;
+                  if (platform === 'social') return !mt.includes('doc') && !mt.includes('news') && !docid.startsWith('doc_');
+                  if (platform === 'twit') return mt.includes('twit') || mt.includes('twitter') || mt.includes('x') || docid.startsWith('tw-');
+                  if (platform === 'fb') return mt.includes('fb') || mt.includes('facebook') || docid.startsWith('fb-');
+                  if (platform === 'ig') return mt.includes('ig') || mt.includes('instagram') || docid.startsWith('ig-');
+                  if (platform === 'yt') return mt.includes('yt') || mt.includes('youtube') || docid.startsWith('yt-');
+                  if (platform === 'tiktok') return mt.includes('tiktok') || mt.includes('tt') || docid.startsWith('tt-');
+                  return true;
+                });
+
+                this._socialOffset += rawArr.length;
+                if (rawArr.length < SOCIAL_BATCH) this._hasMoreSocial = false;
+                return socialItems.map(it => this._normItem(it));
+              } catch (e) {
+                if (!e?.isSuperseded) this._hasMoreSocial = false;
+                throw e;
+              }
+            })());
+          }
+
+          if (!promises.length) break;
+
           try {
-            const promises = [];
-
-            // 1. Online News stream (doc) -> from /mk/api/news/articles
-            const needDoc = (platform === 'all' || platform === 'doc') && this._hasMoreDoc;
-            if (needDoc) {
-              const pDoc = (async () => {
-                const ctrl = new AbortController(), tid = setTimeout(() => ctrl.abort(), 20000);
-                try {
-                  const res = await fetch(`/mk/api/news/articles?project_id=${SNTCfg.pid}&start_date=${useSd}&end_date=${useEd}&media=doc&rows=${DOC_BATCH}&start=${this._docOffset}`, { signal: ctrl.signal });
-                  clearTimeout(tid);
-                  if (!res.ok) { this._hasMoreDoc = false; return []; }
-                  const json = await res.json();
-                  const rawArr = (json && (json.data || json.docs || json.rows || (Array.isArray(json) ? json : []))) || [];
-                  const rawList = Array.isArray(rawArr) ? rawArr : (rawArr.data || []);
-                  this._docOffset += rawList.length;
-                  if (rawList.length < DOC_BATCH) this._hasMoreDoc = false;
-                  return rawList.map(it => this._normItem(it, 'doc'));
-                } catch (e) {
-                  clearTimeout(tid);
-                  this._hasMoreDoc = false;
-                  return [];
-                }
-              })();
-              promises.push(pDoc);
-            }
-
-            // 2. Social Media stream -> from /mk/api/mentions
-            const needSocial = (platform !== 'doc') && this._hasMoreSocial;
-            if (needSocial) {
-              const pSoc = (async () => {
-                const ctrl = new AbortController(), tid = setTimeout(() => ctrl.abort(), 20000);
-                try {
-                  const mediaParam = (platform === 'all' || platform === 'social') ? 'all' : (platform === 'twit' ? 'twitter' : platform);
-                  const res = await fetch(`/mk/api/mentions?project_id=${SNTCfg.pid}&start_date=${useSd}&end_date=${useEd}&media=${mediaParam}&limit=${SOCIAL_BATCH}&offset=${this._socialOffset}`, { signal: ctrl.signal });
-                  clearTimeout(tid);
-                  if (!res.ok) { this._hasMoreSocial = false; return []; }
-                  const json = await res.json();
-                  let rawArr = [];
-                  if (json && Array.isArray(json.data)) rawArr = json.data;
-                  else if (json && Array.isArray(json.posts)) rawArr = json.posts;
-                  else if (json && Array.isArray(json.mentions)) rawArr = json.mentions;
-                  else if (Array.isArray(json)) rawArr = json;
-                  else if (json && json.data && Array.isArray(json.data.data)) rawArr = json.data.data;
-
-                  const socialItems = rawArr.filter(it => {
-                    const mt = String(it.media_type || it.type || it.tcode || '').toLowerCase();
-                    const docid = String(it.docid || it.id || '');
-                    if (platform === 'all') return true;
-                    if (platform === 'social') return !mt.includes('doc') && !mt.includes('news') && !docid.startsWith('doc_');
-                    if (platform === 'twit') return mt.includes('twit') || mt.includes('twitter') || mt.includes('x') || docid.startsWith('tw-');
-                    if (platform === 'fb') return mt.includes('fb') || mt.includes('facebook') || docid.startsWith('fb-');
-                    if (platform === 'ig') return mt.includes('ig') || mt.includes('instagram') || docid.startsWith('ig-');
-                    if (platform === 'yt') return mt.includes('yt') || mt.includes('youtube') || docid.startsWith('yt-');
-                    if (platform === 'tiktok') return mt.includes('tiktok') || mt.includes('tt') || docid.startsWith('tt-');
-                    return true;
-                  });
-
-                  this._socialOffset += rawArr.length;
-                  if (rawArr.length < SOCIAL_BATCH) this._hasMoreSocial = false;
-                  return socialItems.map(it => this._normItem(it));
-                } catch (e) {
-                  clearTimeout(tid);
-                  this._hasMoreSocial = false;
-                  return [];
-                }
-              })();
-              promises.push(pSoc);
-            }
-
-            if (!promises.length) break;
-
-            const results = await Promise.all(promises);
-            let combined = [];
-            results.forEach(arr => { if (arr && arr.length) combined = combined.concat(arr); });
-
+            const combined = await MKPanelFetch.collectTasks(promises);
             if (combined.length === 0) break;
             gathered = gathered.concat(combined);
-
           } catch (e) {
+            if (e?.isSuperseded || gathered.length === 0) throw e;
             console.warn('[SNTPopup._fetchNextBatches] error:', e);
             break;
           }
@@ -1986,7 +1982,7 @@ const SNTExport = (() => {
           }
           this._isFetchingMore = true;
           try {
-            const nextItems = await this._fetchNextBatches(this._curPlat, this._curSd, this._curEd, 50);
+            const nextItems = await this._fetchNextBatches(this._curPlat, this._curSd, this._curEd, 50, this._reqCtrl?.signal || null);
             if (nextItems.length > 0) {
               const seen = new Set(this._allItems.map(it => it.id || it.docid || it.url || ((it.title || '') + (it.content || '').slice(0, 50))));
               const uniqueNew = nextItems.filter(it => {
@@ -2070,7 +2066,7 @@ const SNTExport = (() => {
 
           const words = dName.replace(/[^a-zA-Z0-9\s]/g, '').trim().split(/\s+/).filter(Boolean);
           const ini = (words.length >= 2 ? (words[0][0] + words[words.length - 1][0]) : (words[0]?.[0] || dName[0] || '?')).toUpperCase().replace(/['"]/g, '');
-          const avHtml = (av && (av.startsWith('http://') || av.startsWith('https://'))) ? `<img src="${sntEsc(av)}" onerror="this.style.display='none';this.parentElement.textContent='${ini}'">` : (plat === 'doc' ? `<i class="ph ph-newspaper" style="font-size:14px;color:#fff;"></i>` : ini);
+          const avHtml = (av && (av.startsWith('http://') || av.startsWith('https://'))) ? `<img loading="lazy" decoding="async" src="${sntEsc(av)}" onerror="this.style.display='none';this.parentElement.textContent='${ini}'">` : (plat === 'doc' ? `<i class="ph ph-newspaper" style="font-size:14px;color:#fff;"></i>` : ini);
 
           const sent = item._sent || this._normSent(item), sentLbl = { neg: 'Neg', pos: 'Pos', neu: 'Neu' }[sent] || 'Neu';
           const dt = (item.date_created || item.created_at || item.publish_date || item.date_inserted_dt || '').split('T')[0];

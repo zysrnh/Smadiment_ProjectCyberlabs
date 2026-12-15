@@ -1627,7 +1627,7 @@ dataLabels: {
     const DashPanel = (() => {
         let _cache = {}, _allItems = [], _filtered = [], _renderedItems = [];
         let _curPlat = 'all', _curSent = 'all', _curPid = null, _curPlatForSent = 'all';
-        let _overrideSd = null, _overrideEd = null;
+        let _overrideSd = null, _overrideEd = null, _reqCtrl = null;
 
         function showPlatPicker(x, y, sent, pid) {
             _curPlatForSent = sent || 'all';
@@ -1653,6 +1653,10 @@ dataLabels: {
         }
 
         async function open(platform, sentiment, projectId, sdOverride = null, edOverride = null) {
+            if (_reqCtrl) { try { _reqCtrl.abort(); } catch (e) {} }
+            const myCtrl = new AbortController();
+            _reqCtrl = myCtrl;
+
             _curPlat = platform || 'all';
             _curSent = sentiment || 'all';
             if (projectId) _curPid = projectId;
@@ -1681,14 +1685,23 @@ dataLabels: {
                 const sdStr = _overrideSd || DashCfg.sd;
                 const edStr = _overrideEd || DashCfg.ed;
                 const key = `${_curPid}_${_curPlat}_${sdStr}_${edStr}`;
-                if (!_cache[key]) _cache[key] = await _fetchAll(_curPlat, _curPid, sdStr, edStr);
+                if (!_cache[key]) _cache[key] = await _fetchAll(_curPlat, _curPid, sdStr, edStr, myCtrl.signal);
+                if (myCtrl.signal.aborted) return;
                 _allItems = _cache[key];
                 _filtered = _filterBySent(_allItems, _curSent);
                 _render(list, _filtered, _curPlat, meta.color);
             } catch (err) {
+                if (myCtrl.signal.aborted || err?.isSuperseded) return;
                 console.error('[DashPanel.open]', err);
-                list.innerHTML = `<div style="padding:50px 20px;text-align:center;color:#94A3B8;font-size:13px;">Gagal memuat data<br><small>${_es(err.message)}</small></div>`;
+                list.innerHTML = window.MKPanelFetch.errorHtml(err, 'DashPanel.refresh()');
             }
+        }
+
+        function refresh() {
+            const sdStr = _overrideSd || DashCfg.sd;
+            const edStr = _overrideEd || DashCfg.ed;
+            delete _cache[`${_curPid}_${_curPlat}_${sdStr}_${edStr}`];
+            open(_curPlat, _curSent, _curPid, _overrideSd, _overrideEd);
         }
 
         function close() {
@@ -1771,74 +1784,55 @@ dataLabels: {
             };
         }
 
-        async function _fetchProjectData(pid, platform, sd, ed) {
+        async function _fetchProjectData(pid, platform, sd, ed, signal) {
+            const opts = { timeoutMs: 45000, signal };
             const promises = [];
             const needDoc = (platform === 'all' || platform === 'doc');
             const needSocial = (platform !== 'doc');
 
             if (needDoc) {
                 promises.push((async () => {
-                    const ctrl = new AbortController(), tid = setTimeout(() => ctrl.abort(), 25000);
-                    try {
-                        const res = await fetch(`/mk/api/news/articles?project_id=${pid}&start_date=${sd}&end_date=${ed}&media=doc&rows=100`, { signal: ctrl.signal });
-                        clearTimeout(tid);
-                        if (!res.ok) return [];
-                        const json = await res.json();
-                        const rawArr = (json && (json.data || json.docs || json.rows || (Array.isArray(json) ? json : []))) || [];
-                        const rawList = Array.isArray(rawArr) ? rawArr : (rawArr.data || []);
-                        return rawList.map(it => _normItem(it, 'doc'));
-                    } catch (e) {
-                        clearTimeout(tid);
-                        return [];
-                    }
+                    const json = await window.MKPanelFetch.fetchJson(`/mk/api/news/articles?project_id=${pid}&start_date=${sd}&end_date=${ed}&media=doc&rows=100`, opts);
+                    const rawArr = (json && (json.data || json.docs || json.rows || (Array.isArray(json) ? json : []))) || [];
+                    const rawList = Array.isArray(rawArr) ? rawArr : (rawArr.data || []);
+                    return rawList.map(it => _normItem(it, 'doc'));
                 })());
             }
 
             if (needSocial) {
                 promises.push((async () => {
-                    const ctrl = new AbortController(), tid = setTimeout(() => ctrl.abort(), 25000);
-                    try {
-                        const res = await fetch(`/mk/api/news/mentions?project_id=${pid}&start_date=${sd}&end_date=${ed}&rows=500`, { signal: ctrl.signal });
-                        clearTimeout(tid);
-                        if (!res.ok) return [];
-                        const json = await res.json();
-                        let rawArr = [];
-                        if (json && Array.isArray(json.data)) rawArr = json.data;
-                        else if (json && Array.isArray(json.posts)) rawArr = json.posts;
-                        else if (json && Array.isArray(json.mentions)) rawArr = json.mentions;
-                        else if (Array.isArray(json)) rawArr = json;
-                        else if (json && json.data && Array.isArray(json.data.data)) rawArr = json.data.data;
+                    const json = await window.MKPanelFetch.fetchJson(`/mk/api/news/mentions?project_id=${pid}&start_date=${sd}&end_date=${ed}&rows=500`, opts);
+                    let rawArr = [];
+                    if (json && Array.isArray(json.data)) rawArr = json.data;
+                    else if (json && Array.isArray(json.posts)) rawArr = json.posts;
+                    else if (json && Array.isArray(json.mentions)) rawArr = json.mentions;
+                    else if (Array.isArray(json)) rawArr = json;
+                    else if (json && json.data && Array.isArray(json.data.data)) rawArr = json.data.data;
 
-                        const filtered = rawArr.filter(it => {
-                            if (platform === 'all' || platform === 'social') return true;
-                            const mt = String(it.media_type || it.type || it.tcode || '').toLowerCase();
-                            const docid = String(it.docid || it.id || '');
-                            const url = String(it.url || it.link || '').toLowerCase();
-                            if (platform === 'twit') return mt.includes('twit') || mt.includes('twitter') || mt.includes('x') || docid.startsWith('tw-') || url.includes('twitter.com') || url.includes('x.com');
-                            if (platform === 'fb') return mt.includes('fb') || mt.includes('facebook') || docid.startsWith('fb-') || url.includes('facebook.com');
-                            if (platform === 'instagram') return mt.includes('ig') || mt.includes('instagram') || docid.startsWith('ig-') || url.includes('instagram.com');
-                            if (platform === 'youtube') return mt.includes('yt') || mt.includes('youtube') || docid.startsWith('yt-') || url.includes('youtube.com') || url.includes('youtu.be');
-                            if (platform === 'tiktok') return mt.includes('tiktok') || mt.includes('tt') || docid.startsWith('tt-') || url.includes('tiktok.com');
-                            return true;
-                        });
+                    const filtered = rawArr.filter(it => {
+                        if (platform === 'all' || platform === 'social') return true;
+                        const mt = String(it.media_type || it.type || it.tcode || '').toLowerCase();
+                        const docid = String(it.docid || it.id || '');
+                        const url = String(it.url || it.link || '').toLowerCase();
+                        if (platform === 'twit') return mt.includes('twit') || mt.includes('twitter') || mt.includes('x') || docid.startsWith('tw-') || url.includes('twitter.com') || url.includes('x.com');
+                        if (platform === 'fb') return mt.includes('fb') || mt.includes('facebook') || docid.startsWith('fb-') || url.includes('facebook.com');
+                        if (platform === 'instagram') return mt.includes('ig') || mt.includes('instagram') || docid.startsWith('ig-') || url.includes('instagram.com');
+                        if (platform === 'youtube') return mt.includes('yt') || mt.includes('youtube') || docid.startsWith('yt-') || url.includes('youtube.com') || url.includes('youtu.be');
+                        if (platform === 'tiktok') return mt.includes('tiktok') || mt.includes('tt') || docid.startsWith('tt-') || url.includes('tiktok.com');
+                        return true;
+                    });
 
-                        return filtered.map(it => _normItem(it));
-                    } catch (e) {
-                        clearTimeout(tid);
-                        return [];
-                    }
+                    return filtered.map(it => _normItem(it));
                 })());
             }
 
-            const results = await Promise.all(promises);
-            return results.flat();
+            return window.MKPanelFetch.collectTasks(promises);
         }
 
-        async function _fetchAll(platform, pid, sd, ed) {
+        async function _fetchAll(platform, pid, sd, ed, signal) {
             if (pid === 'ALL_PROJECTS') {
                 const pids = KPI_DATA.allPids || [];
-                const res = await Promise.allSettled(pids.map(id => _fetchProjectData(id, platform, sd, ed)));
-                const items = res.flatMap(r => r.status === 'fulfilled' ? r.value : []);
+                const items = await window.MKPanelFetch.collectTasks(pids.map(id => _fetchProjectData(id, platform, sd, ed, signal)));
                 const seen = new Set();
                 const unique = items.filter(it => {
                     const k = it.id || it.docid || it.url || ((it.title || '') + (it.content || '').slice(0, 50));
@@ -1850,7 +1844,7 @@ dataLabels: {
                 return unique;
             }
 
-            const items = await _fetchProjectData(pid, platform, sd, ed);
+            const items = await _fetchProjectData(pid, platform, sd, ed, signal);
             const seen = new Set();
             const unique = items.filter(it => {
                 const k = it.id || it.docid || it.url || ((it.title || '') + (it.content || '').slice(0, 50));
@@ -1924,7 +1918,7 @@ dataLabels: {
                     const sentLbl = sent==='pos'?'Pos':sent==='neg'?'Neg':'Neu';
                     const words = dName.replace(/[^a-zA-Z0-9\s]/g,'').trim().split(/\s+/).filter(Boolean);
                     const ini   = (words.length>=2?(words[0][0]+words[words.length-1][0]):(words[0]?.[0]||dName[0]||'?')).toUpperCase().replace(/['"]/g,'');
-                    const avHtml = (av&&av.startsWith('http')) ? `<img src="${_es(av)}" onerror="this.style.display='none';this.parentElement.textContent='${ini}';">` : ini;
+                    const avHtml = (av&&av.startsWith('http')) ? `<img src="${_es(av)}" loading="lazy" decoding="async" onerror="this.style.display='none';this.parentElement.textContent='${ini}';">` : ini;
                     const sentBadge = `do-sent-badge--${sent}`;
 
                     /* For doc (Online News) items */
@@ -2043,7 +2037,7 @@ dataLabels: {
             return _renderedItems ? _renderedItems[idx] : null;
         }
 
-        return { open, close, closeByOverlay, showPlatPicker, openPlatform, filterSent, getItemByIndex };
+        return { open, close, closeByOverlay, showPlatPicker, openPlatform, filterSent, getItemByIndex, refresh };
     })();
 
     /* ════════════════════════════════════════════════════════

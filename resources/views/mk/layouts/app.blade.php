@@ -612,6 +612,87 @@
     })();
     </script>
 
+    {{-- Shared fetch/error/retry helper for slide panels so network/timeout failures never appear as "empty data" --}}
+    <script>
+    window.MKPanelFetch = (function () {
+        function escHtml(s) {
+            return String(s == null ? '' : s)
+                .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        }
+
+        async function fetchJson(url, opts) {
+            const cfg = opts || {};
+            const timeoutMs = cfg.timeoutMs || 45000;
+            const extSignal = cfg.signal || null;
+            if (extSignal && extSignal.aborted) {
+                const e = new Error('Request dibatalkan');
+                e.isSuperseded = true;
+                throw e;
+            }
+
+            const ctrl = new AbortController();
+            let reason = '';
+            const tid = setTimeout(() => { reason = 'timeout'; ctrl.abort(); }, timeoutMs);
+            const onExtAbort = () => { reason = 'superseded'; ctrl.abort(); };
+            if (extSignal) extSignal.addEventListener('abort', onExtAbort, { once: true });
+
+            try {
+                const res = await fetch(url, { signal: ctrl.signal });
+                if (!res.ok) {
+                    throw new Error('Server mengembalikan HTTP ' + res.status);
+                }
+                return await res.json();
+            } catch (err) {
+                if (reason === 'superseded' || (extSignal && extSignal.aborted)) {
+                    const e = new Error('Request dibatalkan');
+                    e.isSuperseded = true;
+                    throw e;
+                }
+                if (reason === 'timeout' || (err && err.name === 'AbortError')) {
+                    throw new Error('Koneksi lambat / server sibuk (timeout ' + Math.round(timeoutMs / 1000) + 's)');
+                }
+                throw err instanceof Error ? err : new Error(String(err || 'Gagal memuat data'));
+            } finally {
+                clearTimeout(tid);
+                if (extSignal) extSignal.removeEventListener('abort', onExtAbort);
+            }
+        }
+
+        async function collectTasks(tasks) {
+            const settled = await Promise.all(tasks.map(p =>
+                Promise.resolve(p).then(
+                    items => ({ ok: true, items: Array.isArray(items) ? items : [] }),
+                    err => ({ ok: false, err: err })
+                )
+            ));
+            for (const s of settled) {
+                if (!s.ok && s.err && s.err.isSuperseded) throw s.err;
+            }
+            const items = settled.filter(s => s.ok).reduce((acc, s) => acc.concat(s.items), []);
+            const failed = settled.filter(s => !s.ok);
+            if (!items.length && failed.length) {
+                throw failed[0].err || new Error('Gagal memuat mentions');
+            }
+            return items;
+        }
+
+        function errorHtml(err, retryExpr) {
+            const msg = escHtml((err && err.message) ? err.message : 'Terjadi kesalahan saat mengambil data.');
+            const btn = retryExpr
+                ? `<button type="button" onclick="${escHtml(retryExpr)}" style="margin-top:12px;display:inline-flex;align-items:center;gap:6px;padding:7px 16px;background:var(--bs-primary,#038047);color:#fff;border:none;border-radius:6px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;"><i class="ph ph-arrows-clockwise" style="font-size:14px;"></i>Coba Lagi</button>`
+                : '';
+            return `<div style="padding:48px 20px;text-align:center;color:#64748b;font-size:12px;">
+                <i class="ph ph-warning-circle" style="font-size:28px;color:#ef4444;display:block;margin-bottom:8px;"></i>
+                <div style="font-weight:700;color:#1e293b;margin-bottom:4px;">Gagal memuat mentions</div>
+                <div style="color:#64748b;font-size:11.5px;">${msg}</div>
+                ${btn}
+            </div>`;
+        }
+
+        return { fetchJson: fetchJson, collectTasks: collectTasks, errorHtml: errorHtml };
+    })();
+    </script>
+
     @stack('scripts')
     @yield('scripts')
 

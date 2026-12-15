@@ -1769,7 +1769,8 @@ class TiktokOverviewController extends Controller
         }
 
         $lockKey = 'tt_media_fetch_' . ($videoId ?: $handle);
-        Cache::lock($lockKey, 10)->block(6, function () use ($handle, $videoId, $avFile, $thumbFile) {
+        // Non-blocking lock prevents parallel image tags from stalling the PHP worker queue for seconds each
+        Cache::lock($lockKey, 8)->get(function () use ($handle, $videoId, $avFile, $thumbFile) {
             if (($avFile === '' || (is_file($avFile) && filesize($avFile) > 500))
                 && ($thumbFile === '' || (is_file($thumbFile) && filesize($thumbFile) > 500))) {
                 return;
@@ -1782,7 +1783,7 @@ class TiktokOverviewController extends Controller
                 : "https://www.tiktok.com/@{$handle}";
 
             try {
-                $res = Http::timeout(6)->withHeaders([
+                $res = Http::connectTimeout(2)->timeout(3)->withHeaders([
                     'User-Agent'      => $ua,
                     'Accept'          => 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
                     'Accept-Language' => 'en-US,en;q=0.9,id;q=0.8',
@@ -1802,7 +1803,7 @@ class TiktokOverviewController extends Controller
                     if ($destPath === '' || $cdnUrl === '' || (is_file($destPath) && filesize($destPath) > 500)) {
                         return;
                     }
-                    $imgRes = Http::timeout(6)->withHeaders([
+                    $imgRes = Http::connectTimeout(2)->timeout(3)->withHeaders([
                         'User-Agent' => $ua,
                         'Referer'    => 'https://www.tiktok.com/',
                     ])->get($cdnUrl);
@@ -1833,7 +1834,7 @@ class TiktokOverviewController extends Controller
             ]);
         }
 
-        Cache::put($missKey, true, 21600);
+        Cache::put($missKey, true, 300);
         return response('', 404);
     }
 }
