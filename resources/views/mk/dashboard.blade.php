@@ -505,6 +505,8 @@
 
         @media(max-width:640px) {
             .do-panel { width: 100vw; }
+            .scroll-top-btn { right: 14px; bottom: 14px; }
+            .stat-chip h6 { font-size: 13px; }
         }
     </style>
 @endsection
@@ -1179,6 +1181,7 @@
         });
 
         const containerW  = chartEl.parentElement?.offsetWidth || 600;
+        const isMobile    = window.innerWidth < 768;
         const chartWidth  = totalPoints > SCROLL_THRESHOLD
             ? Math.max(totalPoints * 42, containerW)
             : containerW;
@@ -1241,13 +1244,13 @@
             ],
             colors: ['#4680ff', '#10B981', '#EF4444', '#94A3B8'],
 markers: {
-    size: totalPoints <= 31 ? 5 : 3,
+    size: (isMobile || totalPoints > 20) ? 3 : 5,
     strokeWidth: 2,
     strokeColors: '#fff',
     hover: { size: 7 }
 },
 dataLabels: {
-    enabled: totalPoints <= 31,
+    enabled: !isMobile && totalPoints <= 16,
     enabledOnSeries: [0, 1, 2, 3],
     formatter: v => v > 0 ? numK(v) : '',
     offsetY: -8,
@@ -1266,12 +1269,12 @@ dataLabels: {
                 tickPlacement: 'on',
                 tooltip: { enabled: false },
                 labels: {
-                    rotate:                -45,
-                    rotateAlways:          totalPoints > 12,
-                    hideOverlappingLabels: false,
+                    rotate:                isMobile ? -30 : -45,
+                    rotateAlways:          !isMobile && totalPoints > 12,
+                    hideOverlappingLabels: isMobile || totalPoints > 12,
                     showDuplicates:        false,
                     trim:                  false,
-                    style: { fontFamily: 'inherit', fontSize: '10px', fontWeight: 600, colors: '#94A3B8' }
+                    style: { fontFamily: 'inherit', fontSize: isMobile ? '9.5px' : '10px', fontWeight: 600, colors: '#94A3B8' }
                 }
             },
             yaxis: {

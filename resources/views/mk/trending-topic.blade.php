@@ -377,9 +377,13 @@
 
 /* ══ Responsive ══ */
 @media(max-width:768px) {
-    .tt-column { flex:0 0 240px; min-width:240px; }
+    .tt-column { flex:0 0 280px; min-width:280px; }
     .tt-card-export-group { display: none !important; }
     .tt-col-header-spacer { display: none !important; }
+}
+@media(max-width:640px) {
+    .tt-columns-wrapper { scroll-snap-type: x mandatory; gap: 12px; }
+    .tt-column { flex: 0 0 100%; min-width: 100%; scroll-snap-align: start; max-height: 540px; }
 }
 </style>
 @endsection

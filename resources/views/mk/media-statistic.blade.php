@@ -895,6 +895,7 @@ const EC_TT = {
 };
 
 function apxBase(colors, series, categories, height=340, onPointClick) {
+  const _isMob = window.innerWidth < 768;
   const opts = {
     chart: {
       type:'area', height,
@@ -929,7 +930,7 @@ function apxBase(colors, series, categories, height=340, onPointClick) {
     xaxis: {
       categories,
       axisBorder:{show:false}, axisTicks:{show:false},
-      labels:{style:{fontFamily:'inherit',fontSize:'11px',fontWeight:600,colors:'#94A3B8'}}
+      labels:{rotate:_isMob?-30:0,hideOverlappingLabels:_isMob||categories.length>12,style:{fontFamily:'inherit',fontSize:_isMob?'9.5px':'11px',fontWeight:600,colors:'#94A3B8'}}
     },
     yaxis: {
       labels:{formatter:v=>numK(v),style:{fontFamily:'inherit',fontSize:'10px',fontWeight:600,colors:'#94A3B8'}},
@@ -952,13 +953,13 @@ function apxBase(colors, series, categories, height=340, onPointClick) {
       y:{formatter:v=>numFmt(v)+' mentions'}
     },
     dataLabels:{
-      enabled:true,
+      enabled:!_isMob && categories.length<=16,
       formatter:v=>v>0?numFmt(v):'',
       style:{fontSize:'10px',fontFamily:'inherit',fontWeight:'700'},
       background:{enabled:true,borderRadius:3,borderWidth:0,padding:3,opacity:0.9},
       offsetY:-6
     },
-    markers:{ size:5, strokeWidth:2, strokeColors:'#fff', hover:{size:7}, discrete:[] },
+    markers:{ size:(_isMob||categories.length>16)?3:5, strokeWidth:2, strokeColors:'#fff', hover:{size:7}, discrete:[] },
     states:{
       hover:{ filter:{ type:'lighten', value:0.1 } },
       active:{ filter:{ type:'darken', value:0.35 } }
@@ -1147,12 +1148,13 @@ async function loadMentionByPlatform(){
         const bLabels=platforms.map(p=>p.label),bValues=platforms.map(p=>p.count||0),bColors=platforms.map(p=>MSCfg.platColors[p.label]||'#4361EE');
         const barChart=MSCharts.make('chBar');
         if(barChart){
+          const _isMobBar = window.innerWidth < 576;
           barChart.setOption({animation:true,animationDuration:800,animationEasing:'elasticOut',
             tooltip:{...EC_TT,trigger:'axis',axisPointer:{type:'shadow',shadowStyle:{color:'rgba(67,97,238,.06)'}},formatter:params=>{const p=params[0];return`<div style="font-weight:700;font-size:13px;margin-bottom:4px;">${p.name}</div><div style="font-size:13px;">${numFmt(p.value)} mentions</div>`;}},
-            grid:{top:22,right:16,bottom:12,left:12,containLabel:true},
-            xAxis:{type:'category',data:bLabels,axisLine:{show:false},axisTick:{show:false},axisLabel:{fontFamily:"'Poppins',sans-serif",fontSize:10.5,color:'#64748b',interval:0}},
+            grid:{top:22,right:14,bottom:12,left:10,containLabel:true},
+            xAxis:{type:'category',data:bLabels,axisLine:{show:false},axisTick:{show:false},axisLabel:{fontFamily:"'Poppins',sans-serif",fontSize:_isMobBar?9.5:10.5,color:'#64748b',interval:0,rotate:_isMobBar?22:0,formatter:v=>_isMobBar?v.replace('Online News','News').replace('X (Twitter)','X'):v}},
             yAxis:{type:'value',axisLine:{show:false},axisTick:{show:false},splitLine:{lineStyle:{color:'#f1f5f9',type:'dashed'}},axisLabel:{fontFamily:"'Poppins',sans-serif",fontSize:10,color:'#94a3b8',formatter:numK}},
-            series:[{type:'bar',data:bValues.map((v,i)=>({value:v,itemStyle:{color:bColors[i],borderRadius:[4,4,0,0]},emphasis:{itemStyle:{color:bColors[i],shadowBlur:12,shadowColor:bColors[i]+'66'}}})),barMaxWidth:44,barMinHeight:14,label:{show:true,position:'top',fontFamily:"'Poppins',sans-serif",fontWeight:'700',fontSize:10,color:'#64748b',formatter:p=>numK(p.value)}}]});
+            series:[{type:'bar',data:bValues.map((v,i)=>({value:v,itemStyle:{color:bColors[i],borderRadius:[4,4,0,0]},emphasis:{itemStyle:{color:bColors[i],shadowBlur:12,shadowColor:bColors[i]+'66'}}})),barMaxWidth:_isMobBar?32:44,barMinHeight:14,label:{show:true,position:'top',fontFamily:"'Poppins',sans-serif",fontWeight:'700',fontSize:_isMobBar?9.5:10,color:'#64748b',formatter:p=>numK(p.value)}}]});
           barChart.on('click',params=>{const k=labelToKey[bLabels[params.dataIndex]];if(k){const rect=barChart.getDom().getBoundingClientRect();MSPanel.open(k,rect.left+rect.width/2,rect.top+100);}});
           barChart.on('mouseover',()=>{barChart.getDom().style.cursor='pointer';});
           barChart.on('mouseout', ()=>{barChart.getDom().style.cursor='default';});

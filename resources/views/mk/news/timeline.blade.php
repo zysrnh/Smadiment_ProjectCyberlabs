@@ -848,7 +848,7 @@ const MTData={
             xaxis: {
                 categories: xLabels,
                 axisBorder: { show: false }, axisTicks: { show: false },
-                labels: { style: { fontFamily: 'inherit', fontSize: '11px', fontWeight: 600, colors: '#94A3B8' } }
+                labels: { rotate: window.innerWidth < 768 ? -30 : 0, hideOverlappingLabels: window.innerWidth < 768 || xLabels.length > 12, style: { fontFamily: 'inherit', fontSize: window.innerWidth < 768 ? '9.5px' : '11px', fontWeight: 600, colors: '#94A3B8' } }
             },
             yaxis: {
                 labels: {
@@ -857,9 +857,9 @@ const MTData={
                 },
                 axisBorder: { show: false }, axisTicks: { show: false }
             },
-            markers: { size: 5, strokeWidth: 2, strokeColors: '#fff', hover: { size: 7 } },
+            markers: { size: (window.innerWidth < 768 || xLabels.length > 16) ? 3 : 5, strokeWidth: 2, strokeColors: '#fff', hover: { size: 7 } },
             dataLabels: {
-                enabled: xLabels.length <= 30,
+                enabled: window.innerWidth >= 768 && xLabels.length <= 16,
                 enabledOnSeries: xLabels.length > 10 ? [0] : undefined,
                 formatter: v => v > 0 ? numF(v) : '',
                 style: { fontSize: '10px', fontFamily: 'inherit', fontWeight: '800' },

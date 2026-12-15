@@ -99,9 +99,15 @@
             cursor: pointer;
         }
 
-        /* Responsive & horizontal overflow protection across all dashboard pages */
-        html, body {
-            overflow-x: hidden;
+        /* Responsive & horizontal overflow protection across all dashboard pages
+           Use overflow-x: clip (NOT hidden) so CSS never auto-converts overflow-y to auto
+           and never creates a duplicate inner vertical scrollbar inside .pc-container or body */
+        html {
+            overflow-x: clip;
+        }
+        body {
+            overflow-x: clip;
+            overflow-y: visible;
             max-width: 100%;
         }
         .pc-container, .pc-content {
@@ -110,18 +116,89 @@
             box-sizing: border-box;
         }
         .pc-container {
-            overflow-x: hidden;
+            overflow-x: clip;
+            overflow-y: visible !important;
         }
-        .pc-content .card {
+        .pc-content .card,
+        .pc-content .card-body,
+        .pc-content .card-header {
             min-width: 0;
+            max-width: 100%;
         }
         @media (max-width: 1024.98px) {
             .pc-sidebar:not(.mob-sidebar-active) {
                 left: -264px !important;
             }
+            .pc-header {
+                left: 0 !important;
+                width: 100% !important;
+            }
+            .page-header {
+                left: 0 !important;
+            }
             .pc-container, .pc-footer {
                 margin-left: 0 !important;
                 width: 100% !important;
+            }
+            .pc-container .pc-content {
+                padding-left: 20px !important;
+                padding-right: 20px !important;
+            }
+        }
+        @media (max-width: 767.98px) {
+            .pc-container {
+                top: 74px !important;
+            }
+            .pc-container .pc-content {
+                padding: 12px 12px 24px !important;
+            }
+            .page-header {
+                margin-bottom: 14px !important;
+                min-height: auto !important;
+            }
+            .page-header-title h2, #autoPageTitle {
+                font-size: 1.25rem !important;
+            }
+            .page-header .breadcrumb {
+                flex-wrap: wrap !important;
+                row-gap: 4px;
+                font-size: 11.5px !important;
+            }
+            .pc-content .card {
+                overflow-x: clip;
+            }
+            .pc-content .card-header {
+                flex-wrap: wrap !important;
+                gap: 8px !important;
+                padding: 12px 14px !important;
+            }
+            .pc-content .card-body {
+                padding: 14px !important;
+            }
+            .pc-content .badge {
+                max-width: 100%;
+                white-space: normal !important;
+                word-break: break-word;
+                text-align: left;
+            }
+            .pc-content [style*="grid-template-columns"] {
+                grid-template-columns: 1fr !important;
+            }
+            .pc-footer {
+                margin-top: 24px !important;
+                padding: 16px 0 !important;
+            }
+            .pc-footer .footer-wrapper {
+                flex-direction: column !important;
+                gap: 8px !important;
+                text-align: center !important;
+                padding-left: 12px !important;
+                padding-right: 12px !important;
+            }
+            .pc-footer .footer-links {
+                gap: 16px !important;
+                justify-content: center !important;
+                flex-wrap: wrap !important;
             }
         }
     </style>
@@ -461,6 +538,50 @@
 
         // expose toggle globally
         window.toggleDropdown = toggleDropdown;
+    })();
+    </script>
+
+    {{-- Auto-resize all ECharts instances cleanly when containers or mobile viewports resize --}}
+    <script>
+    (function () {
+        if (typeof ResizeObserver === 'undefined') return;
+        const observed = new WeakSet();
+        const ro = new ResizeObserver(entries => {
+            if (typeof echarts === 'undefined') return;
+            for (const entry of entries) {
+                const target = entry.target;
+                const charts = target.matches('[_echarts_instance_]') ? [target] : Array.from(target.querySelectorAll('[_echarts_instance_]'));
+                charts.forEach(dom => {
+                    try {
+                        const inst = echarts.getInstanceByDom(dom);
+                        if (inst && !inst.isDisposed() && dom.clientWidth > 0 && dom.clientHeight > 0) {
+                            inst.resize();
+                        }
+                    } catch (e) {}
+                });
+            }
+        });
+        function scanECharts() {
+            document.querySelectorAll('[_echarts_instance_]').forEach(dom => {
+                const target = dom.parentElement || dom;
+                if (!observed.has(target)) {
+                    observed.add(target);
+                    ro.observe(target);
+                }
+            });
+        }
+        const mo = new MutationObserver(scanECharts);
+        mo.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['_echarts_instance_'] });
+        window.addEventListener('resize', () => {
+            if (typeof echarts === 'undefined') return;
+            document.querySelectorAll('[_echarts_instance_]').forEach(dom => {
+                try {
+                    const inst = echarts.getInstanceByDom(dom);
+                    if (inst && !inst.isDisposed()) inst.resize();
+                } catch (e) {}
+            });
+        });
+        document.addEventListener('DOMContentLoaded', scanECharts);
     })();
     </script>
 

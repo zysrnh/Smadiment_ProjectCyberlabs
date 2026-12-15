@@ -854,7 +854,7 @@ const FEAChart = {
             },
             xaxis:{
                 categories:labels, axisBorder:{show:false}, axisTicks:{show:false},
-                labels:{ style:{fontSize:'10px',fontWeight:600,colors:'#94A3B8'}, rotate:-20 }
+                labels:{ style:{fontSize:window.innerWidth<576?'9.5px':'10px',fontWeight:600,colors:'#94A3B8'}, rotate:window.innerWidth<576?-35:-20 }
             },
             yaxis:{
                 labels:{ formatter:v=>numK(v), style:{fontSize:'10px',fontWeight:600,colors:'#94A3B8'} },
@@ -1113,7 +1113,8 @@ const FEAChart = {
         }));
 
         /* Label rotation adaptif */
-        const labelRotate = displayDates.length > 14 ? -45 : displayDates.length > 7 ? -20 : 0;
+        const isMobTrend  = window.innerWidth < 768;
+        const labelRotate = isMobTrend ? -30 : (displayDates.length > 14 ? -45 : displayDates.length > 7 ? -20 : 0);
 
         makeApex('trendsChart', {
             chart: {
@@ -1161,7 +1162,8 @@ const FEAChart = {
                 labels: {
                     show: true,
                     rotate: labelRotate,
-                    style: { fontSize: '10px', fontWeight: 600, colors: '#94A3B8' }
+                    hideOverlappingLabels: isMobTrend || displayDates.length > 12,
+                    style: { fontSize: isMobTrend ? '9.5px' : '10px', fontWeight: 600, colors: '#94A3B8' }
                 }
             },
             yaxis: {
@@ -1181,7 +1183,7 @@ const FEAChart = {
                     : { type: 'solid', opacity: 1 },
             markers: isSinglePoint
                 ? { size: 0 }
-                : { size: 4, strokeWidth: 2, strokeColors: '#fff', hover: { size: 7 } },
+                : { size: (isMobTrend || displayDates.length > 16) ? 2.5 : 4, strokeWidth: 2, strokeColors: '#fff', hover: { size: 7 } },
             /* Bar options / DataLabels */
             ...(isSinglePoint ? {
                 plotOptions: {
@@ -1195,7 +1197,7 @@ const FEAChart = {
                 dataLabels: { enabled: false }
             } : {
                 dataLabels: {
-                    enabled: type === 'area',
+                    enabled: type === 'area' && !isMobTrend && displayDates.length <= 16,
                     offsetY: -6,
                     style: { fontSize: '9px', fontWeight: '800', colors: EMO_COLORS_ARR },
                     background: {

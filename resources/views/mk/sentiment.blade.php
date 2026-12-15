@@ -162,7 +162,7 @@
   <div id="exportPage1">
 
   {{-- KPI --}}
-  <div class="row mb-3">
+  <div class="row g-3 mb-3">
     <div class="col-md-6 col-xl-3">
       <div class="card h-100 bg-success text-white kpi-card-hover fade-up fade-up-d1" style="cursor:pointer;" onclick="SNTPopup.openSentiment('pos')">
         <div class="card-body"><div class="d-flex align-items-center"><div class="flex-grow-1"><p class="mb-1 text-white text-opacity-75 f-12">Positive</p><h3 class="mb-0 text-white f-w-300" id="valPos">{{ number_format($posVal ?? 0, 0, ',', '.') }}</h3><p class="mb-0 mt-2 text-white text-opacity-75 f-12" id="pctPos"><i class="ph ph-chart-line-up me-1"></i>{{ ($totalVal ?? 0) > 0 ? number_format((($posVal ?? 0) / $totalVal) * 100, 1) : 0 }}%</p></div><div class="flex-shrink-0 ms-3"><div class="kpi-icon-bg"><i class="ph ph-smiley"></i></div></div></div></div>
@@ -877,6 +877,7 @@
 
     function makeStackedBarOption(xLabels, negData, posData, neuData, tooltipLabels, totals) {
       const makeData = (arr, col) => arr.map(v => ({ value:v, itemStyle:{color:col} }));
+      const _mob = window.innerWidth < 576;
       return {
         animation:true, animationDuration: _isSafari ? 400 : 900, animationEasing:'elasticOut', backgroundColor:'#fff',
         tooltip: {
@@ -887,8 +888,8 @@
             return `<div style="font-weight:700;font-size:13px;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid rgba(255,255,255,.1);">${xLabels[idx]||''}</div>${rows}<div style="border-top:1px solid rgba(255,255,255,.1);margin-top:6px;padding-top:6px;display:flex;justify-content:space-between;gap:16px;"><span style="font-size:11px;color:#94a3b8;">Total</span><span style="font-weight:700;">${numFmt(tot)}</span></div>`;
           }
         },
-        grid: { top:28, right:16, bottom:36, left:60 },
-        xAxis: { type:'category', data:xLabels, axisLine:{show:false}, axisTick:{show:false}, axisLabel:{fontFamily:"'Poppins',sans-serif",fontSize:11,fontWeight:'600',color:'#64748b',interval:0,formatter:v=>v.length>11?v.slice(0,10)+'…':v} },
+        grid: { top:28, right:14, bottom:12, left:12, containLabel:true },
+        xAxis: { type:'category', data:xLabels, axisLine:{show:false}, axisTick:{show:false}, axisLabel:{fontFamily:"'Poppins',sans-serif",fontSize:_mob?9.5:11,fontWeight:'600',color:'#64748b',interval:0,rotate:_mob?24:0,formatter:v=>_mob?v.replace('X / Twitter','X').replace('X (Twitter)','X').replace('Online News','News'):(v.length>11?v.slice(0,10)+'…':v)} },
         yAxis: { type:'value', axisLine:{show:false}, axisTick:{show:false}, splitLine:{lineStyle:{color:'#f1f5f9',type:'dashed'}}, axisLabel:{fontFamily:"'Poppins',sans-serif",fontSize:11,color:'#94a3b8',formatter:numK} },
         series: [
           { name:'Neutral',  type:'bar', stack:'s', data:makeData(neuData,'#94a3b8'), itemStyle:{borderRadius:[0,0,0,0]} },
@@ -1045,7 +1046,7 @@
         xaxis: {
           categories: xLabels,
           axisBorder: { show:false }, axisTicks: { show:false },
-          labels: { style:{ fontFamily:'inherit', fontSize:'11px', fontWeight:600, colors:'#94A3B8' } }
+          labels: { rotate: window.innerWidth < 768 ? -30 : 0, hideOverlappingLabels: window.innerWidth < 768 || xLabels.length > 12, style:{ fontFamily:'inherit', fontSize: window.innerWidth < 768 ? '9.5px' : '11px', fontWeight:600, colors:'#94A3B8' } }
         },
         yaxis: {
           labels: {
@@ -1059,9 +1060,9 @@
           ? { opacity: 0.15, type: 'solid' }
           : { opacity: 0.30 },
         stroke: { curve:'smooth', width:2.5 },
-        markers: { size:5, strokeWidth:2, strokeColors:'#fff', hover:{ size:7 } },
+        markers: { size: (window.innerWidth < 768 || xLabels.length > 16) ? 3 : 5, strokeWidth:2, strokeColors:'#fff', hover:{ size:7 } },
         dataLabels: {
-          enabled: xLabels.length <= 31,
+          enabled: window.innerWidth >= 768 && xLabels.length <= 16,
           formatter: v => v > 0 ? numFmt(v) : '',
           style: { fontSize:'10px', fontFamily:'inherit', fontWeight:'800' },
           background: { enabled:true, borderRadius:3, borderWidth:0, padding:3, opacity:0.9 },

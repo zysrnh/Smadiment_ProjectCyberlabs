@@ -339,7 +339,8 @@
         }
 
         /* ══ SOV Card ══ */
-        .do-sov-body {
+        .do-sov-body, #sovBody {
+            width:100%; overflow:hidden;
             display:-webkit-flex; display:flex;
             -webkit-align-items:stretch; align-items:stretch;
             min-height:300px;
@@ -351,7 +352,7 @@
             -webkit-justify-content:center; justify-content:center;
             padding:8px 16px; min-width:0;
         }
-        #chSovPie { width:100% !important; height:300px !important; }
+        #chSovPie { width:100% !important; max-width:100%; height:300px !important; min-width:0; }
 
         .do-sov-stats {
             width:190px; -webkit-flex-shrink:0; flex-shrink:0;
@@ -763,15 +764,16 @@
 
         /* ══ Grid layout ══ */
         .do-dashboard-grid {
-            display:grid; grid-template-columns:repeat(2,1fr);
+            display:grid; grid-template-columns:repeat(2,minmax(0,1fr));
             gap:28px 24px; margin-bottom:28px;
             -webkit-align-items:stretch; align-items:stretch;
         }
+        .do-dashboard-grid > * { min-width:0; }
         .do-dashboard-grid > .card { margin-bottom:0 !important; height:100%; }
         .do-col-full { grid-column:1 / -1; }
 
         @media(max-width:767px) {
-            .do-dashboard-grid { grid-template-columns:1fr; }
+            .do-dashboard-grid { grid-template-columns:1fr; gap:16px; margin-bottom:16px; }
             .do-mention-body, .do-sov-body { -webkit-flex-direction:column; flex-direction:column; }
             .do-mention-stats, .do-sov-stats {
                 width:100%; border-left:none; border-top:1px solid var(--slate-200);
@@ -795,7 +797,7 @@
     <div id="doPageExportArea">
 
         {{-- ══ KPI Cards ══ --}}
-        <div class="row mb-3">
+        <div class="row g-3 mb-3">
             <div class="col-md-6 col-xl-3">
                 <div class="card h-100 text-white kpi-card-hover" style="background:#06B6D4;-webkit-animation:fadeUp .38s ease-out both;animation:fadeUp .38s ease-out both;cursor:pointer;" onclick="DOPanel.open('all','all')">
                     <div class="card-body">
@@ -1198,11 +1200,22 @@
     /* ══ ECharts registry ══ */
     const DOCharts = {
         _inst: {},
+        _ro: {},
         make: function(id) {
             if (this._inst[id]) { try { this._inst[id].dispose(); } catch(e){} }
+            if (this._ro[id]) { try { this._ro[id].disconnect(); } catch(e){} }
             var dom = $(id); if (!dom) return null;
             var c = echarts.init(dom, null, { renderer:'canvas' });
-            this._inst[id] = c; return c;
+            this._inst[id] = c;
+            if (typeof ResizeObserver !== 'undefined') {
+                var target = dom.parentElement || dom;
+                this._ro[id] = new ResizeObserver(function(){
+                    try { if (!c.isDisposed() && dom.clientWidth > 0 && dom.clientHeight > 0) c.resize(); } catch(e){}
+                });
+                this._ro[id].observe(target);
+            }
+            requestAnimationFrame(function(){ try { if (!c.isDisposed()) c.resize(); } catch(e){} });
+            return c;
         }
     };
     window.addEventListener('resize', function(){
@@ -1234,7 +1247,7 @@
     /* ══ List Modals ══ */
     var DOListModal = {
         open: function(id) { $(id).classList.add('show'); document.body.style.overflow='hidden'; },
-        close: function(id){ $(id).classList.remove('show'); document.body.style.overflow='auto'; },
+        close: function(id){ $(id).classList.remove('show'); document.body.style.overflow=''; },
         openTrending: function(topics) {
             var h='<table class="do-tbl"><thead><tr><th style="width:30px;">#</th><th>Topic</th></tr></thead><tbody>';
             topics.forEach(function(t,i){ var name=t.title||t.name||t.topic||'Unknown', url=t.reference||t.url||'#'; h+='<tr><td class="do-tbl-rank">'+(i+1)+'</td><td class="do-tbl-name">'+(url!=='#'?'<a href="'+url+'" target="_blank" class="topic-link">'+esc(name)+'</a>':esc(name))+'</td></tr>'; });
@@ -2238,6 +2251,7 @@
                     {name:'Negative', data:toNum(valNeg)  },
                     {name:'Neutral',  data:toNum(valNeu)  },
                 ];
+                var isMob = window.innerWidth < 768;
                 var opts = {
                     chart: {
                         type: 'area',
@@ -2272,13 +2286,13 @@
                         padding: { left: 10, right: 10 }
                     },
                     markers: {
-                        size: n <= 31 ? 5 : 3,
+                        size: (isMob || n > 20) ? 3 : 5,
                         strokeWidth: 2,
                         strokeColors: '#fff',
                         hover: { size: 6 }
                     },
                     dataLabels: {
-                        enabled: n <= 31,
+                        enabled: !isMob && n <= 16,
                         formatter: function(v) { return v > 0 ? numK(v) : ''; },
                         offsetY: -8,
                         style: { fontSize: '9px', fontFamily: 'inherit', fontWeight: '800' },
@@ -2292,12 +2306,12 @@
                         categories: labels,
                         labels: {
                             show: true,
-                            rotate: -45,
-                            rotateAlways: true,
-                            hideOverlappingLabels: false,
+                            rotate: isMob ? -30 : -45,
+                            rotateAlways: !isMob && n > 12,
+                            hideOverlappingLabels: isMob || n > 12,
                             showDuplicates: false,
                             trim: false,
-                            style: { colors: '#94A3B8', fontSize: '10px', fontFamily: 'inherit' }
+                            style: { colors: '#94A3B8', fontSize: isMob ? '9.5px' : '10px', fontFamily: 'inherit' }
                         },
                         axisBorder: { show: false },
                         axisTicks: { show: false },
