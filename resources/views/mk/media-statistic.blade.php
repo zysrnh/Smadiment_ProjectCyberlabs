@@ -1573,23 +1573,11 @@ const MSPanel = (() => {
         return mt.includes('fb') || mt.includes('facebook') || String(it.docid||it.id||'').startsWith('fb-');
       }, opts));
     } else if (platform === 'twit' || platform === 'twitter') {
-      promises.push((async () => {
-        const json = await window.MKPanelFetch.fetchJson(`/mk/api/news/mentions?project_id=${pid}&start_date=${sd}&end_date=${ed}&rows=1200`, opts);
-        let rawArr = [];
-        if (json && Array.isArray(json.data)) rawArr = json.data;
-        else if (json && Array.isArray(json.posts)) rawArr = json.posts;
-        else if (json && Array.isArray(json.mentions)) rawArr = json.mentions;
-        else if (Array.isArray(json)) rawArr = json;
-        else if (json && json.data && Array.isArray(json.data.data)) rawArr = json.data.data;
-
-        const filtered = rawArr.filter(it => {
-          const mt = String(it.media_type || it.type || it.tcode || '').toLowerCase();
-          const docid = String(it.docid || it.id || '');
-          const url = String(it.url || it.link || '').toLowerCase();
-          return mt.includes('twit') || mt.includes('twitter') || mt.includes('x') || docid.startsWith('tw-') || url.includes('twitter.com') || url.includes('x.com');
-        });
-        return filtered.map(it => _normItem(it, 'twit'));
-      })());
+      promises.push(_fetchTopWithMentionsFallback(`/mk/api/x/most-status?project_id=${pid}&start_date=${sd}&end_date=${ed}&media=all&mention_type=view_all&rows=300`, pid, sd, ed, 'twit', it => {
+        const mt = String(it.media_type || it.type || it.tcode || '').toLowerCase();
+        const url = String(it.url || it.link || '').toLowerCase();
+        return mt.includes('twit') || mt.includes('twitter') || mt === 'x' || String(it.docid||it.id||'').startsWith('tw-') || url.includes('twitter.com') || url.includes('x.com');
+      }, opts));
     } else {
       // platform === 'all'
       promises.push((async () => {
@@ -1874,55 +1862,11 @@ const MSDetail = {
     const statsHtml=stats.some(s=>parseInt(s[1])>0)?`<div class="do-dp2-stats">${stats.map(([l,v])=>`<div class="do-dp2-stat"><div class="do-dp2-stat-val">${parseInt(v||0).toLocaleString()}</div><div class="do-dp2-stat-lbl">${l}</div></div>`).join('')}</div>`:'';
     const handleDisp=handle&&handle.replace('@','').toLowerCase()!==name.toLowerCase().slice(0,handle.replace('@','').length)?(handle.startsWith('@')?handle:'@'+handle):'';
     
-    let sourceUrl=item.url||item.link||item.post_url||item.article_url||item.source_url||item.permalink||item.news_url||item.article_link||item.full_url||item.web_url||item.source||item.original_url||'';
-    
-    if(!sourceUrl){
-        if(platform==='twit'){ 
-            const ao=(()=>{ if(typeof item.author==='object'&&item.author) return item.author; try{return JSON.parse(item.author||'{}');}catch(e){return{};} })(); 
-            const scr=(item.author_scr_name||item.screen_name||ao?.scr_name||ao?.username||'').replace(/^@/,''); 
-            const sid=item.sub_id||item.tweet_id||item.id_str||item.id||''; 
-            if(scr&&sid) sourceUrl=`https://twitter.com/${scr}/status/${sid}`; else if(scr) sourceUrl=`https://twitter.com/${scr}`; 
-        }
-        else if(platform==='ig'){ 
-            const sc=item.shortcode||item.code||item.media_id||''; 
-            if(sc) sourceUrl=`https://www.instagram.com/p/${sc}/`; else if(item.username) sourceUrl=`https://www.instagram.com/${item.username}/`; 
-        }
-        else if(platform==='yt'){ 
-            let yi=''; if(url){ const m=url.match(/(?:v=|youtu\.be\/|embed\/|shorts\/|\/vi\/)([a-zA-Z0-9_-]{11})/); if(m) yi=m[1]; }
-            if(!yi){
-                var flds = ['video_id','youtube_id','yt_id','id_str','post_id','docid','id','sub_id'];
-                for(var i=0; i<flds.length; i++){
-                    var f = flds[i]; var v = item[f]; if(!v) continue;
-                    var s = String(v).replace(/^(yt[-_])/i, '');
-                    if(s.length===11){ yi=s; break; }
-                }
-            }
-            if(yi) sourceUrl=`https://www.youtube.com/watch?v=${yi}`; else if(item.channel_id) sourceUrl=`https://www.youtube.com/channel/${item.channel_id}`; 
-        }
-        else if(platform==='tiktok'){ 
-            const ti=item.video_id||item.aweme_id||item.id||''; 
-            const ni=item.author_nickname||item.nickname||item.unique_id||item.author?.unique_id||''; 
-            if(ti&&ni) sourceUrl=`https://www.tiktok.com/@${ni}/video/${ti}`; else if(ti) sourceUrl=`https://vm.tiktok.com/${ti}`; 
-        }
-        else if(platform==='fb'){ 
-            /* First check if normalized data already has a Facebook URL */
-            const fbUrl2=item.url||item.link||item.post_url||'';
-            if(fbUrl2 && fbUrl2.startsWith('http') && (fbUrl2.includes('facebook.com')||fbUrl2.includes('fb.com')||fbUrl2.includes('fb.watch'))){
-                sourceUrl=fbUrl2;
-            } else {
-                const pi=item.post_id||item.story_id||item.id||(item.docid||'').replace(/^fb-/,'')||''; 
-                const pn=item.page_name||item.from_name||item.author_name||item.author_handle||ao3?.username||''; 
-                if(pn&&pi) sourceUrl=`https://www.facebook.com/${pn}/posts/${pi}`;
-                else if(pn) sourceUrl=`https://www.facebook.com/${pn}`;
-            }
-        }
-    }
+    const sourceUrl = window.MKSourceUrl.resolve(item, platform);
 
     let sourceBtnHtml = '';
     if (platform === 'doc') {
-        /* For doc items, check article URL */
-        const _cleanUrl = v => (v && typeof v === 'string' && v !== 'null' && v !== 'undefined' && v.trim() !== '' && v.startsWith('http')) ? v.trim() : '';
-        const docSourceUrl = _cleanUrl(item.url)||_cleanUrl(item.link)||_cleanUrl(item.article_url)||_cleanUrl(item.source_url)||_cleanUrl(item.news_url)||_cleanUrl(item.permalink)||_cleanUrl(item.web_url)||_cleanUrl(item.full_url)||_cleanUrl(item.original_url)||'';
+        const docSourceUrl = sourceUrl;
         if (docSourceUrl) {
             sourceBtnHtml = `<a href="${esc(docSourceUrl)}" target="_blank" rel="noopener noreferrer" class="do-dp2-link" style="background:#0284c7;"><i class="ph ph-newspaper"></i> Baca Artikel Asli</a>`;
         } else {
@@ -1937,7 +1881,7 @@ const MSDetail = {
             sourceBtnHtml = `
                 <div style="margin-top:8px;background:#fef2f2;border:1px solid #fecaca;border-radius:6px;padding:8px 12px;font-size:11px;color:#991b1b;display:flex;align-items:flex-start;gap:7px;line-height:1.4;">
                     <i class="ph ph-warning-circle" style="font-size:15px;flex-shrink:0;"></i>
-                    <span>Link artikel spesifik tidak tersedia dari sumber data.</span>
+                    <span>Link sumber spesifik tidak tersedia dari sumber data.</span>
                 </div>`;
         }
         body.innerHTML=`<div class="do-dp2-avatar-row"><div class="do-dp2-avatar-lg" style="background:linear-gradient(135deg,${meta.color},${meta.color}99);">${avHtml}</div><div><div class="do-dp2-name">${esc(name)}</div>${handleDisp?`<div class="do-dp2-handle">${esc(handleDisp)}</div>`:''}<span class="do-dp2-plat-badge" style="background:${meta.color}22;color:${meta.color};">${meta.label}</span></div></div>${dtFmt?`<div class="do-dp2-meta">${dtFmt}</div>`:''}<div class="do-dp2-sent ${SBGS[sent]}">${SLBL[sent]}</div>${mediaHtml}${content?`<div class="do-dp2-content">${esc(content)}</div>`:''}${statsHtml}${sourceBtnHtml}`;

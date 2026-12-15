@@ -559,8 +559,7 @@ function _normItem(item, platform) {
     const rawAv=(item.avatar_url||item.profile_image_url||item.author_image||ao.image||item.thumbnail||item.image_url||item.media_url||item.picture||item.profile_image||'').trim();
     const av=(rawAv.startsWith('/external')||rawAv.includes('twitteravatar'))?'':rawAv;
     const content=_decHtml((item.content||item.caption||item.description||item.title||item.text||'').replace(/<[^>]*>/g,'').trim());
-    let url = item.url || item.link || item.post_url || item.article_url || item.source_url || item.permalink || item.news_url || item.web_url || item.original_url || '';
-    if(!url&&platform==='twit'){const scr=(handle||ao.scr_name||'').replace(/^@/,'');let tid=item.sub_id||'';if(!tid&&item.docid){const m=String(item.docid).match(/^tw-(.+)$/);if(m)tid=m[1];}if(!tid&&cj.rt_status&&cj.rt_status.id)tid=String(cj.rt_status.id);url=(scr&&tid)?'https://twitter.com/'+scr+'/status/'+tid:(scr?'https://twitter.com/'+scr:'');}
+    const url = window.MKSourceUrl.resolve(item, platform);
     return {_platform:platform,_raw:item,name,handle,avatar:av,content,url,sentiment:_normSent(item),date:item.date_created||item.created_at||'',
         likes:parseInt(item.num_likes||item.likes||item.favorite_count||item.like_count||0),
         comments:parseInt(item.num_comments||item.comments||item.comment_count||item.reply_count||0),

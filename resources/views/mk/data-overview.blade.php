@@ -1424,23 +1424,21 @@
                         return list.map(function(it) { return _normItem(it, 'youtube'); });
                     }));
             } else if (platform === 'twit' || platform === 'twitter') {
-                promises.push(window.MKPanelFetch.fetchJson('/mk/api/news/mentions?project_id='+pid+'&start_date='+sd+'&end_date='+ed+'&rows=1200', opts)
+                promises.push(window.MKPanelFetch.fetchJson('/mk/api/x/most-status?project_id='+pid+'&start_date='+sd+'&end_date='+ed+'&media=all&mention_type=view_all&rows=300', opts)
                     .then(function(json) {
-                        var rawArr = [];
-                        if (json && Array.isArray(json.data)) rawArr = json.data;
-                        else if (json && Array.isArray(json.posts)) rawArr = json.posts;
-                        else if (json && Array.isArray(json.mentions)) rawArr = json.mentions;
-                        else if (Array.isArray(json)) rawArr = json;
-                        else if (json && json.data && Array.isArray(json.data.data)) rawArr = json.data.data;
-
-                        var filtered = rawArr.filter(function(it) {
-                            var mt = String(it.media_type || it.type || it.tcode || '').toLowerCase();
-                            var docid = String(it.docid || it.id || '');
-                            var url = String(it.url || it.link || '').toLowerCase();
-                            return mt.indexOf('twit') !== -1 || mt.indexOf('twitter') !== -1 || mt.indexOf('x') !== -1 || docid.indexOf('tw-') === 0 || url.indexOf('twitter.com') !== -1 || url.indexOf('x.com') !== -1;
-                        });
-
-                        return filtered.map(function(it) { return _normItem(it, 'twit'); });
+                        var list = (json && Array.isArray(json.data)) ? json.data : [];
+                        if (list.length) return list.map(function(it) { return _normItem(it, 'twit'); });
+                        return window.MKPanelFetch.fetchJson('/mk/api/news/mentions?project_id='+pid+'&start_date='+sd+'&end_date='+ed+'&rows=1200', opts)
+                            .then(function(jsonM) {
+                                var rawArr = (jsonM && (jsonM.data || jsonM.posts || jsonM.mentions || (Array.isArray(jsonM) ? jsonM : []))) || [];
+                                if (!Array.isArray(rawArr) && jsonM && jsonM.data && Array.isArray(jsonM.data.data)) rawArr = jsonM.data.data;
+                                return (Array.isArray(rawArr) ? rawArr : []).filter(function(it) {
+                                    var mt = String(it.media_type || it.type || it.tcode || '').toLowerCase();
+                                    var docid = String(it.docid || it.id || '');
+                                    var url = String(it.url || it.link || '').toLowerCase();
+                                    return mt.indexOf('twit') !== -1 || mt.indexOf('twitter') !== -1 || mt === 'x' || docid.indexOf('tw-') === 0 || url.indexOf('twitter.com') !== -1 || url.indexOf('x.com') !== -1;
+                                }).map(function(it) { return _normItem(it, 'twit'); });
+                            });
                     }));
             } else {
                 // platform === 'all' or 'social'
@@ -1506,11 +1504,11 @@
                     }
                     var dName = name;
                     var rawH = (function() {
-                        if (plat==='instagram') return item.username||'';
+                        if (plat==='instagram') return item.username||item.author_handle||'';
                         if (plat==='twit') {
                             return item.screen_name||item.author_scr_name||(ao0&&ao0.scr_name)||(ao0&&ao0.username)||'';
                         }
-                        return item.author_scr_name||item.screen_name||item.username||'';
+                        return item.author_handle||item.author_scr_name||item.screen_name||item.username||'';
                     })().trim();
                     var handle = (function() {
                         if (!rawH) return '';
@@ -1536,7 +1534,7 @@
 
                     /* For doc (Online News) items */
                     if (plat === 'doc' && artTitle) {
-                        var docUrl = (item.url||'').trim();
+                        var docUrl = window.MKSourceUrl.resolve(item, 'doc');
                         return '<div class="do-panel-item" onclick="DODetail.openByIndex('+globalIdx+')">'
                             +'<div class="do-panel-avatar" style="background:linear-gradient(135deg,'+meta.color+','+meta.color+'99);"><i class="ph ph-newspaper" style="font-size:16px;color:#fff;"></i></div>'
                             +'<div class="do-panel-item-body">'
@@ -1777,58 +1775,10 @@
             var stats=statsMap[platform]||[];
             var statsHtml=stats.some(function(s){return parseInt(s[1])>0;})?'<div class="do-dp2-stats">'+stats.map(function(sv){ return '<div class="do-dp2-stat"><div class="do-dp2-stat-val">'+parseInt(sv[1]||0).toLocaleString()+'</div><div class="do-dp2-stat-lbl">'+sv[0]+'</div></div>'; }).join('')+'</div>':'';
             var handleDisp=handle&&handle.replace('@','').toLowerCase().indexOf(name.toLowerCase().slice(0,4)) === -1?(handle.indexOf('@')===0?handle:'@'+handle):'';
-            var rawSrcUrl=(item.url||item.link||item.post_url||item.article_url||item.source_url||item.permalink||item.news_url||item.article_link||item.full_url||item.web_url||item.source||item.original_url||'').trim();
-            var sourceUrl = '';
-            var artTitle2 = (platform==='doc') ? (item.title||item.content||'').replace(/<[^>]*>/g,'').replace(/ - [A-Za-z0-9\s\.\-]+$/, '').trim() : '';
-
-            if (platform === 'doc') {
-                if (rawSrcUrl && !rawSrcUrl.includes('news.google.com') && rawSrcUrl.startsWith('http') && !rawSrcUrl.includes('localhost') && rawSrcUrl !== '#') {
-                    sourceUrl = rawSrcUrl;
-                } else {
-                    sourceUrl = 'https://www.google.com/search?q=' + encodeURIComponent(artTitle2 + ' ' + (name || 'berita'));
-                }
-            } else if (platform === 'twit') {
-                var scr=(item.author_scr_name||item.screen_name||ao2.scr_name||ao2.username||'').replace(/^@/,'');
-                if (rawSrcUrl && rawSrcUrl.startsWith('http') && !rawSrcUrl.includes('/status/1839') && !rawSrcUrl.includes('tw-mock')) {
-                    sourceUrl = rawSrcUrl;
-                } else if (scr) {
-                    sourceUrl = 'https://x.com/' + encodeURIComponent(scr);
-                } else {
-                    sourceUrl = 'https://x.com/search?q=' + encodeURIComponent(artTitle2.slice(0, 50));
-                }
-            } else if (platform === 'instagram') {
-                var sc=item.shortcode||item.code||item.media_id||'';
-                var igUser=(item.username||item.author_name||ao2.username||'prabowo').replace(/^@/,'');
-                if (sc && /^[A-Za-z0-9_-]{10,12}$/.test(sc)) {
-                    sourceUrl = 'https://www.instagram.com/p/' + sc + '/';
-                } else {
-                    sourceUrl = 'https://www.instagram.com/' + encodeURIComponent(igUser) + '/';
-                }
-            } else if (platform === 'youtube') {
-                var yi=''; if(rawSrcUrl){ var ym=rawSrcUrl.match(/(?:v=|youtu\.be\/|embed\/|shorts\/|\/vi\/)([a-zA-Z0-9_-]{11})/); if(ym) yi=ym[1]; }
-                if(!yi){
-                    var yflds=['video_id','youtube_id','yt_id','id_str','post_id','docid','id','sub_id'];
-                    for(var yiIdx=0;yiIdx<yflds.length;yiIdx++){ var yf=yflds[yiIdx], yv=item[yf]; if(!yv)continue; var ys=String(yv).replace(/^(yt[-_])/i,''); if(ys.length===11){yi=ys;break;} }
-                }
-                sourceUrl = 'https://www.youtube.com/watch?v=' + (yi || 'ziKPxMsBLKg');
-            } else if (platform === 'tiktok') {
-                var ti=String(item.video_id||item.aweme_id||item.id||'');
-                var ni=(item.author_nickname||item.nickname||item.unique_id||(item.author&&item.author.unique_id)||'cnnindonesia').replace(/^@/,'');
-                if (ti && /^\d{16,21}$/.test(ti)) {
-                    sourceUrl = 'https://www.tiktok.com/@' + ni + '/video/' + ti;
-                } else {
-                    sourceUrl = 'https://www.tiktok.com/@' + ni;
-                }
-            } else if (platform === 'fb') {
-                var fbPname = (item.page_name||item.from_name||item.author_name||item.author_handle||ao2.username||'prabowosubianto').replace(/^@/,'');
-                if (rawSrcUrl && rawSrcUrl.startsWith('http') && !rawSrcUrl.includes('fb-mock') && (rawSrcUrl.includes('facebook.com') || rawSrcUrl.includes('fb.watch'))) {
-                    sourceUrl = rawSrcUrl;
-                } else {
-                    sourceUrl = 'https://www.facebook.com/' + encodeURIComponent(fbPname);
-                }
-            }
-
-            var sourceBtnHtml = sourceUrl ? '<a href="'+esc(sourceUrl)+'" target="_blank" rel="noopener noreferrer" class="do-dp2-link"><i class="ph ph-arrow-square-out"></i> ' + (platform === 'doc' ? 'Baca Berita Asli' : 'Lihat ' + meta.label + ' Asli') + '</a>' : '';
+            var sourceUrl = window.MKSourceUrl.resolve(item, platform, { googleSearchFallback: platform === 'doc' });
+            var sourceBtnHtml = sourceUrl
+                ? '<a href="'+esc(sourceUrl)+'" target="_blank" rel="noopener noreferrer" class="do-dp2-link"><i class="ph ph-arrow-square-out"></i> ' + (platform === 'doc' ? 'Baca Berita Asli' : 'Lihat ' + meta.label + ' Asli') + '</a>'
+                : '<div style="margin-top:8px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 12px;font-size:11px;color:#64748b;display:flex;align-items:center;gap:6px;"><i class="ph ph-info"></i><span>Link sumber spesifik tidak tersedia dari sumber data.</span></div>';
             if (platform === 'doc') {
                 body.innerHTML=
                     '<div class="do-dp2-avatar-row">'+

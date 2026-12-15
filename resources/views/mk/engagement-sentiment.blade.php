@@ -1360,7 +1360,7 @@ const SNTDetail = {
         const name = (item.from_name||item.page_name||item.author_nickname||item.channel_title||item.author_name||item.username||item.author_scr_name||item.screen_name||item.publisher||item.source_name||'Unknown').trim();
         const content = (item.content||item.caption||item.description||item.title||item.text||'').replace(/<[^>]*>/g,'').trim();
         const av  = (item.avatar_url||item.profile_image_url||item.author_image||item.thumbnail||'').trim();
-        const url = item.url||item.link||'';
+        const url = window.MKSourceUrl.resolve(item, truePlat);
         const dt  = item.date_created||item.created_at||'';
         let dtFmt = '';
         if (dt) { try { dtFmt = new Date(dt).toLocaleDateString('id-ID',{weekday:'long',day:'2-digit',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit'}); } catch(e){ dtFmt=dt.split('T')[0]; } }

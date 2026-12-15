@@ -691,6 +691,229 @@
 
         return { fetchJson: fetchJson, collectTasks: collectTasks, errorHtml: errorHtml };
     })();
+
+    window.MKSourceUrl = (function () {
+        function parseObj(v) {
+            if (v && typeof v === 'object') return v;
+            if (typeof v === 'string' && v.trim()) {
+                try { return JSON.parse(v); } catch (e) { return {}; }
+            }
+            return {};
+        }
+
+        function cleanUrl(v) {
+            if (typeof v !== 'string') return '';
+            const s = v.trim();
+            if (!s || s === 'null' || s === 'undefined' || s === '#' || !/^https?:\/\//i.test(s)) return '';
+            const low = s.toLowerCase();
+            if (low.includes('localhost') || low.includes('127.0.0.1') || low.includes('/mk/api/') ||
+                low.includes('ui-avatars.com') || low.includes('news.google.com') ||
+                low.includes('tw-mock') || low.includes('fb-mock') || low.includes('yt-mock') ||
+                low.includes('mixkit.co') || low.includes('/status/1839') ||
+                low.includes('facebook.com/search/top') || /^https?:\/\/t\.co(\/|$)/i.test(s)) {
+                return '';
+            }
+            if (/^https?:\/\/([^\/]*\.)?(pbs\.twimg\.com|scontent[-.][^\/]+|fbcdn\.net|cdninstagram\.com)\//i.test(s)) return '';
+            if (/\.(jpe?g|png|webp|gif)(\?|$)/i.test(s) && !/instagram\.com\/(?:[^\/]+\/)?(p|reel|tv)\//i.test(s)) return '';
+            if (/^https?:\/\/(www\.|m\.)?(instagram\.com|facebook\.com|fb\.com|tiktok\.com|twitter\.com|x\.com|youtube\.com)\/?$/i.test(s)) return '';
+            const igProf = s.match(/^https?:\/\/(?:www\.)?instagram\.com\/([^\/?#]+)/i);
+            if (igProf && !/instagram\.com\/(?:[^\/]+\/)?(?:p|reel|tv|explore|stories|accounts)(?:\/|$)/i.test(s)) {
+                const seg = igProf[1];
+                if (seg.includes('%') || seg.includes(':') || /\s/.test(seg) || seg.length > 30 || !/^[A-Za-z0-9._]{1,30}$/.test(seg)) {
+                    return '';
+                }
+            }
+            return s;
+        }
+
+        function normalizePlatform(plat, item) {
+            const p = String(plat || '').toLowerCase().trim();
+            if (p === 'ig' || p === 'instagram') return 'instagram';
+            if (p === 'tw' || p === 'twit' || p === 'twitter' || p === 'x') return 'twit';
+            if (p === 'fb' || p === 'facebook') return 'fb';
+            if (p === 'yt' || p === 'youtube') return 'youtube';
+            if (p === 'tiktok' || p === 'tt') return 'tiktok';
+            if (p === 'doc' || p === 'news' || p === 'web' || p === 'online') return 'doc';
+            if (item) {
+                const u = String(item.url || item.link || item.permalink || '').toLowerCase();
+                if (u.includes('instagram.com')) return 'instagram';
+                if (u.includes('tiktok.com')) return 'tiktok';
+                if (u.includes('youtube.com') || u.includes('youtu.be')) return 'youtube';
+                if (u.includes('facebook.com') || u.includes('fb.watch')) return 'fb';
+                if (u.includes('twitter.com') || u.includes('x.com')) return 'twit';
+            }
+            return p || 'doc';
+        }
+
+        function pickHandle(candidates, pattern) {
+            for (const c of candidates) {
+                if (typeof c !== 'string' && typeof c !== 'number') continue;
+                const s = String(c).trim().replace(/^@+/, '');
+                if (!s || s.toLowerCase() === 'unknown' || s.toLowerCase() === 'i') continue;
+                if (pattern.test(s)) return s;
+            }
+            return '';
+        }
+
+        function extractYtId(item) {
+            if (!item || typeof item !== 'object') return '';
+            const u = String(item.url || item.link || item.permalink || item.original_url || '');
+            const um = u.match(/(?:[?&]v=|youtu\.be\/|embed\/|shorts\/|\/vi\/)([a-zA-Z0-9_-]{11})/);
+            if (um) return um[1];
+            const flds = ['video_id', 'youtube_id', 'yt_id', 'id_str', 'post_id', 'sub_id', 'docid', 'id'];
+            for (const f of flds) {
+                if (!item[f]) continue;
+                const s = String(item[f]).replace(/^(yt[-_])/i, '').trim();
+                if (/^[a-zA-Z0-9_-]{11}$/.test(s)) return s;
+            }
+            if (item.snippet && typeof item.snippet === 'object') {
+                const sv = item.snippet.videoId || (item.snippet.resourceId && item.snippet.resourceId.videoId) || '';
+                if (/^[a-zA-Z0-9_-]{11}$/.test(String(sv))) return String(sv);
+            }
+            return '';
+        }
+
+        function resolve(item, platform, opts) {
+            if (!item || typeof item !== 'object') return '';
+            const cfg = opts || {};
+            const ao = parseObj(item.author || item.author_object);
+            const cj = parseObj(item.contentJson || item.content_json);
+            const plat = normalizePlatform(platform, item);
+
+            const urlFields = [
+                item.url, item.link, item.post_url, item.article_url, item.source_url,
+                item.permalink, item.news_url, item.article_link, item.full_url,
+                item.web_url, item.share_url, item.source, item.original_url,
+                item.reference, item.href, item.canonical_url,
+                cj.permalink_url, cj.share_url, cj.url
+            ];
+            let rawUrl = '';
+            for (const f of urlFields) {
+                const c = cleanUrl(f);
+                if (c) { rawUrl = c; break; }
+            }
+
+            if (plat === 'instagram') {
+                if (rawUrl && /instagram\.com\/(?:[^\/]+\/)?(p|reel|tv)\/[A-Za-z0-9_-]+/i.test(rawUrl)) {
+                    return rawUrl;
+                }
+                let parsedHandle = '';
+                let code = '';
+                for (const rawSc of [item.shortcode, item.code, item.media_shortcode]) {
+                    const s = String(rawSc || '').trim();
+                    if (/^[A-Za-z0-9_-]{8,15}$/.test(s) && !/^\d+$/.test(s)) { code = s; break; }
+                }
+                if (!code) {
+                    for (const rawId of [item.id, item.docid, item.sub_id, item.post_id_s]) {
+                        const m = String(rawId || '').trim().match(/^(?:in-)?([A-Za-z0-9._]{1,30})_([A-Za-z0-9_-]{8,15})$/);
+                        if (m && !/^\d+$/.test(m[2])) {
+                            parsedHandle = parsedHandle || m[1];
+                            code = m[2];
+                            break;
+                        }
+                    }
+                }
+                if (code) return 'https://www.instagram.com/p/' + code + '/';
+                const igUser = pickHandle(
+                    [item.author_handle, item.username, item.author_scr_name, item.screen_name, ao.username, ao.scr_name, parsedHandle, item.author_name],
+                    /^[A-Za-z0-9._]{1,30}$/
+                );
+                if (igUser) return 'https://www.instagram.com/' + encodeURIComponent(igUser) + '/';
+                if (rawUrl && /instagram\.com/i.test(rawUrl)) return rawUrl;
+                return '';
+            }
+
+            if (plat === 'tiktok') {
+                if (rawUrl && /tiktok\.com\/@[^\/\s]+\/video\/\d{15,21}/i.test(rawUrl)) {
+                    return rawUrl;
+                }
+                let vidId = '';
+                const vm = rawUrl.match(/\/(?:video|v)\/(\d{15,21})/);
+                if (vm) {
+                    vidId = vm[1];
+                } else {
+                    for (const f of [item.video_id, item.aweme_id, item.sub_id, item.post_id_s, item.docid, item.id]) {
+                        const s = String(f || '').replace(/^(tiktok|tt)[-_]/i, '').trim();
+                        if (/^\d{15,21}$/.test(s)) { vidId = s; break; }
+                    }
+                }
+                const ttHandle = pickHandle(
+                    [item.author_handle, item.author_scr_name, item.unique_id, item.screen_name, ao.unique_id, ao.scr_name, ao.username, item.author_nickname, item.nickname, item.author_name, item.name],
+                    /^(?!\d+$)[A-Za-z0-9._]{2,32}$/
+                );
+                if (vidId && ttHandle) return 'https://www.tiktok.com/@' + encodeURIComponent(ttHandle) + '/video/' + vidId;
+                if (rawUrl && /tiktok\.com/i.test(rawUrl)) return rawUrl;
+                if (vidId) return 'https://www.tiktok.com/@tiktok/video/' + vidId;
+                if (ttHandle) return 'https://www.tiktok.com/@' + encodeURIComponent(ttHandle);
+                return '';
+            }
+
+            if (plat === 'youtube') {
+                const ytId = extractYtId(item);
+                if (ytId) return 'https://www.youtube.com/watch?v=' + ytId;
+                if (rawUrl && /(youtube\.com|youtu\.be)/i.test(rawUrl)) return rawUrl;
+                const ch = String(item.channel_id || '').trim();
+                if (/^UC[A-Za-z0-9_-]{18,}$/.test(ch)) return 'https://www.youtube.com/channel/' + ch;
+                return '';
+            }
+
+            if (plat === 'twit') {
+                if (rawUrl && /(x\.com|twitter\.com)\/.+\/status\/\d+/i.test(rawUrl)) {
+                    return rawUrl;
+                }
+                let tid = '';
+                for (const f of [item.sub_id, item.tweet_id, item.id_str, item.docid, item.id, cj.rt_status && cj.rt_status.id]) {
+                    const s = String(f || '').replace(/^tw[-_]/i, '').trim();
+                    if (/^\d{15,20}$/.test(s) && !s.startsWith('1839')) { tid = s; break; }
+                }
+                const scr = pickHandle(
+                    [item.author_scr_name, item.screen_name, ao.scr_name, ao.username, item.username],
+                    /^[A-Za-z0-9_]{1,30}$/
+                );
+                if (scr && tid) return 'https://x.com/' + encodeURIComponent(scr) + '/status/' + tid;
+                if (tid) return 'https://x.com/i/web/status/' + tid;
+                if (rawUrl && /(x\.com|twitter\.com)/i.test(rawUrl)) return rawUrl;
+                if (scr) return 'https://x.com/' + encodeURIComponent(scr);
+                return '';
+            }
+
+            if (plat === 'fb') {
+                if (rawUrl && /(facebook\.com|fb\.com|fb\.watch)\//i.test(rawUrl)) {
+                    return rawUrl;
+                }
+                let postId = '';
+                for (const f of [item.post_id, item.story_id, item.post_id_s, item.sub_id]) {
+                    const s = String(f || '').trim();
+                    if (/^\d+(_\d+)?$/.test(s)) { postId = s; break; }
+                }
+                const page = pickHandle(
+                    [item.page_name, item.author_handle, item.author_scr_name, ao.username],
+                    /^[A-Za-z0-9._-]{2,60}$/
+                );
+                if (page && postId) return 'https://www.facebook.com/' + encodeURIComponent(page) + '/posts/' + postId;
+                if (postId) return 'https://www.facebook.com/' + postId;
+                if (page) return 'https://www.facebook.com/' + encodeURIComponent(page);
+                const aid = String(item.author_id || '').trim();
+                if (/^\d{5,}$/.test(aid)) return 'https://www.facebook.com/' + aid;
+                return '';
+            }
+
+            if (rawUrl) return rawUrl;
+            if (plat === 'doc' && cfg.googleSearchFallback) {
+                const titleTxt = String(item.title || item.content || '').replace(/<[^>]*>/g, '').replace(/ - [A-Za-z0-9\s.\-]+$/, '').trim().slice(0, 80);
+                const pubTxt = String(item.publisher || item.source_name || item.author_name || '').trim();
+                const q = (titleTxt + (pubTxt ? ' ' + pubTxt : '')).trim();
+                if (q) return 'https://www.google.com/search?q=' + encodeURIComponent(q);
+            }
+            return '';
+        }
+
+        return {
+            cleanUrl: cleanUrl,
+            extractYtId: extractYtId,
+            resolve: resolve
+        };
+    })();
     </script>
 
     @stack('scripts')

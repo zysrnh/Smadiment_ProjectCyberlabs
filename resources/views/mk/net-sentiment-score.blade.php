@@ -923,21 +923,11 @@ const NSSPanel=(()=>{
             }, opts);
         }
         if (platform === 'twitter') {
-            const json = await window.MKPanelFetch.fetchJson(`/mk/api/news/mentions?project_id=${pid}&start_date=${sd}&end_date=${ed}&rows=1200`, opts);
-            let rawArr = [];
-            if (json && Array.isArray(json.data)) rawArr = json.data;
-            else if (json && Array.isArray(json.posts)) rawArr = json.posts;
-            else if (json && Array.isArray(json.mentions)) rawArr = json.mentions;
-            else if (Array.isArray(json)) rawArr = json;
-            else if (json && json.data && Array.isArray(json.data.data)) rawArr = json.data.data;
-
-            const filtered = rawArr.filter(it => {
+            return _fetchTopWithMentionsFallback(`/mk/api/x/most-status?project_id=${pid}&start_date=${sd}&end_date=${ed}&media=all&mention_type=view_all&rows=300`, pid, sd, ed, 'twitter', it => {
                 const mt = String(it.media_type || it.type || it.tcode || '').toLowerCase();
-                const docid = String(it.docid || it.id || '');
-                const url = String(it.url || '');
-                return mt.includes('twit') || mt.includes('twitter') || mt.includes('x') || docid.startsWith('tw-') || url.includes('twitter.com') || url.includes('x.com');
-            });
-            return filtered.map(i => ({ ...i, _platform: 'twitter' }));
+                const url = String(it.url || it.link || '').toLowerCase();
+                return mt.includes('twit') || mt.includes('twitter') || mt === 'x' || String(it.docid||it.id||'').startsWith('tw-') || url.includes('twitter.com') || url.includes('x.com');
+            }, opts);
         }
         return [];
     }
@@ -1100,8 +1090,7 @@ const NSSDetail = {
         const handle=rawHandle&&rawHandle.toLowerCase()!==displayName.toLowerCase()?(rawHandle.startsWith('@')?rawHandle:'@'+rawHandle):'';
         const content=dec(item.content||item.caption||item.description||item.title||item.text||'').replace(/<[^>]*>/g,'').trim();
         const av=(item.avatar_url||item.profile_image_url||item.author_image||ao?.image||item.profile_image||item.thumbnail||item.picture||'').trim();
-        let url = item.url || item.link || item.post_url || item.article_url || item.source_url || item.permalink || item.news_url || item.web_url || '';
-        if(!url&&plat==='twitter'){const scr=rawHandle.replace(/^@/,''),subId=item.sub_id||''; if(subId) url=`https://twitter.com/${encodeURIComponent(scr)}/status/${encodeURIComponent(subId)}`; else if(scr) url=`https://twitter.com/${encodeURIComponent(scr)}`;}
+        let url = window.MKSourceUrl.resolve(item, plat);
         const date=item.date_created||item.created_at||item.publish_date||'';
         const sentRaw=String(item.sentiment_class||item.class_sentiment||item.sentiment||item.sentiment_label||item.sentiment_str||'0').toLowerCase().trim();
         const sent=SENT_MAP[sentRaw]||'neu';
@@ -1140,7 +1129,6 @@ const NSSDetail = {
                 if(m) videoId=m[1];
             }
             const cleanSc = rawHandle.replace(/^@+/,'');
-            if(!url){ if(videoId&&cleanSc) url=`https://www.tiktok.com/@${cleanSc}/video/${videoId}`; else if(cleanSc) url=`https://www.tiktok.com/@${cleanSc}`; }
             const rawVideoSrc = item.video_url || item.media_url || '';
             const hasDirectVideo = Boolean(rawVideoSrc && /^https?:\/\//i.test(rawVideoSrc) && !rawVideoSrc.includes('mixkit.co'));
             const ttThumb = [item.image_url,item.thumbnail,item.image,item.cover,item.video_cover].find(u=>typeof u==='string'&&/^https?:\/\//i.test(u)&&!u.includes('ui-avatars.com'))||'';

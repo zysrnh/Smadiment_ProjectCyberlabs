@@ -1194,7 +1194,7 @@
                 const handle = ((platform === 'instagram' ? item.username : '') || item.author_scr_name || item.screen_name || item.username || '').trim();
                 const content = (item.content || item.caption || item.description || item.title || item.text || '').replace(/<[^>]*>/g, '').trim();
                 const av = (item.avatar_url || item.profile_image_url || item.author_image || item.profile_image || item.thumbnail || '').trim();
-                const url = item.url || item.link || '', dt = item.date_created || item.created_at || '';
+                const url = window.MKSourceUrl.resolve(item, platform), dt = item.date_created || item.created_at || '';
                 title.textContent = name;
                 const words = name.replace(/[^a-zA-Z0-9\s]/g, '').trim().split(/\s+/).filter(Boolean);
                 const ini = (words.length >= 2 ? (words[0][0] + words[words.length - 1][0]) : (words[0]?.[0] || name[0] || '?')).toUpperCase().replace(/['"]/g, '');

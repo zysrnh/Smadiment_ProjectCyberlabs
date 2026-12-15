@@ -1873,11 +1873,26 @@ const SNTExport = (() => {
             })());
           }
 
-          // 2. Social Media stream -> from /mk/api/mentions
+          // 2. Social Media stream -> dedicated top-status endpoint for single platform (with mentions fallback) or /mk/api/mentions for all/social
           const needSocial = (platform !== 'doc') && this._hasMoreSocial;
           if (needSocial) {
             promises.push((async () => {
               try {
+                const topEndpoints = {
+                  twit: `/mk/api/x/most-status?project_id=${SNTCfg.pid}&start_date=${useSd}&end_date=${useEd}&media=all&mention_type=view_all&rows=300`,
+                  ig: `/mk/api/news/ig-top-status?project_id=${SNTCfg.pid}&start_date=${useSd}&end_date=${useEd}&sub=postbylike&rows=300`,
+                  yt: `/mk/api/news/ytb-top-status?project_id=${SNTCfg.pid}&start_date=${useSd}&end_date=${useEd}&rows=300`,
+                  fb: `/mk/api/news/fb-top-status?project_id=${SNTCfg.pid}&start_date=${useSd}&end_date=${useEd}&sub=fblike&rows=300`,
+                  tiktok: `/mk/api/news/tiktok-top-status?project_id=${SNTCfg.pid}&start_date=${useSd}&end_date=${useEd}&sub=postbylike&rows=300`,
+                };
+                if (topEndpoints[platform] && this._socialOffset === 0) {
+                  const topJson = await MKPanelFetch.fetchJson(topEndpoints[platform], { timeoutMs: 45000, signal });
+                  const topList = Array.isArray(topJson && topJson.data) ? topJson.data : [];
+                  if (topList.length) {
+                    this._hasMoreSocial = false;
+                    return topList.map(it => this._normItem(it, platform));
+                  }
+                }
                 const mediaParam = (platform === 'all' || platform === 'social') ? 'all' : (platform === 'twit' ? 'twitter' : platform);
                 const json = await MKPanelFetch.fetchJson(`/mk/api/mentions?project_id=${SNTCfg.pid}&start_date=${useSd}&end_date=${useEd}&media=${mediaParam}&limit=${SOCIAL_BATCH}&offset=${this._socialOffset}`, { timeoutMs: 45000, signal });
                 let rawArr = [];
@@ -1892,7 +1907,7 @@ const SNTExport = (() => {
                   const docid = String(it.docid || it.id || '');
                   if (platform === 'all') return true;
                   if (platform === 'social') return !mt.includes('doc') && !mt.includes('news') && !docid.startsWith('doc_');
-                  if (platform === 'twit') return mt.includes('twit') || mt.includes('twitter') || mt.includes('x') || docid.startsWith('tw-');
+                  if (platform === 'twit') return mt.includes('twit') || mt.includes('twitter') || mt === 'x' || docid.startsWith('tw-');
                   if (platform === 'fb') return mt.includes('fb') || mt.includes('facebook') || docid.startsWith('fb-');
                   if (platform === 'ig') return mt.includes('ig') || mt.includes('instagram') || docid.startsWith('ig-');
                   if (platform === 'yt') return mt.includes('yt') || mt.includes('youtube') || docid.startsWith('yt-');
@@ -2226,52 +2241,11 @@ const SNTExport = (() => {
         const statsHtml=stats.some(s=>parseInt(s[1])>0)?`<div class="sntdp-stats-grid">${stats.map(([l,v])=>`<div class="sntdp-stat-box"><div class="sntdp-stat-val">${parseInt(v||0).toLocaleString()}</div><div class="sntdp-stat-lbl">${l}</div></div>`).join('')}</div>`:'';
         const handleDisp=handle&&handle.replace('@','').toLowerCase()!==displayName.toLowerCase().slice(0,handle.replace('@','').length)?(handle.startsWith('@')?handle:'@'+handle):'';
         
-        let sourceUrl=item.url||item.link||item.post_url||item.article_url||item.source_url||item.permalink||item.news_url||item.article_link||item.full_url||item.web_url||item.source||item.original_url||'';
-        if(!sourceUrl){
-            if(platform==='twit'){ 
-                const ao=(()=>{ if(typeof item.author==='object'&&item.author) return item.author; try{return JSON.parse(item.author||'{}');}catch(e){return{};} })(); 
-                const scr=(item.author_scr_name||item.screen_name||ao?.scr_name||ao?.username||'').replace(/^@/,''); 
-                const sid=item.sub_id||item.tweet_id||item.id_str||item.id||''; 
-                if(scr&&sid) sourceUrl=`https://twitter.com/${scr}/status/${sid}`; else if(scr) sourceUrl=`https://twitter.com/${scr}`; 
-            }
-            else if(platform==='ig'){ 
-                const sc=item.shortcode||item.code||item.media_id||''; 
-                if(sc) sourceUrl=`https://www.instagram.com/p/${sc}/`; else if(item.username) sourceUrl=`https://www.instagram.com/${item.username}/`; 
-            }
-            else if(platform==='yt'){ 
-                let yi=''; if(url){ const m=url.match(/(?:v=|youtu\.be\/|embed\/|shorts\/|\/vi\/)([a-zA-Z0-9_-]{11})/); if(m) yi=m[1]; }
-                if(!yi){
-                    var flds = ['video_id','youtube_id','yt_id','id_str','post_id','docid','id','sub_id'];
-                    for(var i=0; i<flds.length; i++){
-                        var f = flds[i]; var v = item[f]; if(!v) continue;
-                        var s = String(v).replace(/^(yt[-_])/i, '');
-                        if(s.length===11){ yi=s; break; }
-                    }
-                }
-                if(yi) sourceUrl=`https://www.youtube.com/watch?v=${yi}`; else if(item.channel_id) sourceUrl=`https://www.youtube.com/channel/${item.channel_id}`; 
-            }
-            else if(platform==='tiktok'){ 
-                const ti=item.video_id||item.aweme_id||item.id||''; 
-                const ni=item.author_nickname||item.nickname||item.unique_id||item.author?.unique_id||''; 
-                if(ti&&ni) sourceUrl=`https://www.tiktok.com/@${ni}/video/${ti}`; else if(ti) sourceUrl=`https://vm.tiktok.com/${ti}`; 
-            }
-            else if(platform==='fb'){ 
-                const fbUrl2=item.url||item.link||item.post_url||'';
-                if(fbUrl2 && fbUrl2.startsWith('http') && (fbUrl2.includes('facebook.com')||fbUrl2.includes('fb.com')||fbUrl2.includes('fb.watch'))){
-                    sourceUrl=fbUrl2;
-                } else {
-                    const pi=item.post_id||item.story_id||item.id||(item.docid||'').replace(/^fb-/,'')||''; 
-                    const pn=item.page_name||item.from_name||item.author_name||item.author_handle||ao3?.username||''; 
-                    if(pn&&pi) sourceUrl=`https://www.facebook.com/${pn}/posts/${pi}`;
-                    else if(pn) sourceUrl=`https://www.facebook.com/${pn}`;
-                }
-            }
-        }
+        const sourceUrl = window.MKSourceUrl.resolve(item, platform);
 
         let sourceBtnHtml = '';
         if (platform === 'doc') {
-            const _cleanUrl = v => (v && typeof v === 'string' && v !== 'null' && v !== 'undefined' && v.trim() !== '' && v.startsWith('http')) ? v.trim() : '';
-            const docSourceUrl = _cleanUrl(item.url)||_cleanUrl(item.link)||_cleanUrl(item.article_url)||_cleanUrl(item.source_url)||_cleanUrl(item.news_url)||_cleanUrl(item.permalink)||_cleanUrl(item.web_url)||_cleanUrl(item.full_url)||_cleanUrl(item.original_url)||'';
+            const docSourceUrl = sourceUrl;
             if (docSourceUrl) {
                 sourceBtnHtml = `<a href="${sntEsc(docSourceUrl)}" target="_blank" rel="noopener noreferrer" class="sntdp-link-btn" style="background:#0284c7;"><i class="ph ph-newspaper"></i> Baca Artikel Asli</a>`;
             } else {

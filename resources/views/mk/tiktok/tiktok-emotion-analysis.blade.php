@@ -1547,16 +1547,8 @@ document.addEventListener('DOMContentLoaded',start);return{goTo,start,stop};})()
                 const urlVidMatch = String(url).match(/\/video\/(\d{15,20})/);
                 const idVidMatch = rawSubId.match(/(\d{15,20})/);
                 const ttVidId = urlVidMatch ? urlVidMatch[1] : (idVidMatch ? idVidMatch[1] : '');
-                let watchUrl = '';
-                if (ttVidId && cleanHandle) {
-                    watchUrl = `https://www.tiktok.com/@${cleanHandle}/video/${ttVidId}`;
-                } else if (url && url.startsWith('http') && !url.match(/\/video\/\d{1,14}$/) && !url.includes('mixkit') && !url.includes('localhost')) {
-                    watchUrl = url;
-                } else if (cleanHandle && cleanHandle.toLowerCase() !== 'unknown') {
-                    watchUrl = `https://www.tiktok.com/@${cleanHandle}`;
-                } else {
-                    watchUrl = `https://www.tiktok.com/search?q=${encodeURIComponent((item.content || item.name || 'prabowo').slice(0, 40))}`;
-                }
+                const qFallback = (item.content || item.name || '').trim().slice(0, 40);
+                const watchUrl = window.MKSourceUrl.resolve(item, 'tiktok') || (qFallback ? `https://www.tiktok.com/search?q=${encodeURIComponent(qFallback)}` : '');
                 const rawVideoSrc = item.video_url || item.media_url || '';
                 const hasDirectVideo = Boolean(rawVideoSrc && /^https?:\/\//i.test(rawVideoSrc) && !rawVideoSrc.includes('mixkit.co'));
                 const thumbSrc = [item.thumbnail_url, item.cover_url, item.video_cover, item.thumbnail, item.image].find(u => typeof u === 'string' && /^https?:\/\//i.test(u) && !u.includes('ui-avatars.com')) || '';

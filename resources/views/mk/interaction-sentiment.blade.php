@@ -1701,7 +1701,7 @@ const INTDetail = {
     const handle=rawHandle&&rawHandle.toLowerCase()!==displayName.toLowerCase()?(rawHandle.startsWith('@')?rawHandle:'@'+rawHandle):'';
     const content=intDec(item.content||item.caption||item.description||item.title||item.text||'').replace(/<[^>]*>/g,'').trim();
     const av=(item.avatar_url||item.profile_image_url||item.author_image||item.profile_image||item.thumbnail||item.picture||'').trim();
-    const url=item.url||item.link||'';
+    const url=window.MKSourceUrl.resolve(item, platform);
     const date=item.date_created||item.created_at||item.publish_date||'';
     const sentRaw=String(item.class_sentiment||item.sentiment||'0').toLowerCase().trim();
     const sent=sentRaw==='1'||sentRaw==='positive'?'pos':sentRaw==='-1'||sentRaw==='2'||sentRaw==='negative'?'neg':'neu';

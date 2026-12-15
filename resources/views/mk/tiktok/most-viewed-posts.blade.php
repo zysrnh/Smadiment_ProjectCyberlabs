@@ -864,16 +864,8 @@ const TTPostsLoader = {
         const urlVidMatch = rawUrl.match(/\/video\/(\d{15,20})/);
         const idVidMatch = subIdStr.match(/(\d{15,20})/);
         const ttVidId = urlVidMatch ? urlVidMatch[1] : (idVidMatch ? idVidMatch[1] : '');
-        let ttUrl = '';
-        if (ttVidId && cleanHandle) {
-            ttUrl = `https://www.tiktok.com/@${cleanHandle}/video/${ttVidId}`;
-        } else if (rawUrl && rawUrl.startsWith('http') && !rawUrl.match(/\/video\/\d{1,14}$/) && !rawUrl.includes('mixkit') && !rawUrl.includes('localhost')) {
-            ttUrl = rawUrl;
-        } else if (cleanHandle && cleanHandle.toLowerCase() !== 'unknown') {
-            ttUrl = `https://www.tiktok.com/@${cleanHandle}`;
-        } else {
-            ttUrl = `https://www.tiktok.com/search?q=${encodeURIComponent((post.content || authorName || 'prabowo').slice(0, 40))}`;
-        }
+        const qFallback = (post.content || authorName || '').trim().slice(0, 40);
+        const ttUrl = window.MKSourceUrl.resolve(post, 'tiktok') || (qFallback ? `https://www.tiktok.com/search?q=${encodeURIComponent(qFallback)}` : '');
 
         const rawVideoSrc = post.video_url || post.media_url || '';
         const hasDirectVideo = Boolean(rawVideoSrc && /^https?:\/\//i.test(rawVideoSrc) && !rawVideoSrc.includes('mixkit.co'));

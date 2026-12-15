@@ -1799,7 +1799,15 @@ dataLabels: {
                 })());
             }
 
-            if (needSocial) {
+            if (platform === 'twit' || platform === 'all' || platform === 'social') {
+                promises.push((async () => {
+                    const json = await window.MKPanelFetch.fetchJson(`/mk/api/x/most-status?project_id=${pid}&start_date=${sd}&end_date=${ed}&media=all&mention_type=view_all&rows=200`, opts);
+                    const list = (json && Array.isArray(json.data)) ? json.data : [];
+                    return list.map(it => _normItem(it, 'twit'));
+                })());
+            }
+
+            if (needSocial && platform !== 'twit') {
                 promises.push((async () => {
                     const json = await window.MKPanelFetch.fetchJson(`/mk/api/news/mentions?project_id=${pid}&start_date=${sd}&end_date=${ed}&rows=500`, opts);
                     let rawArr = [];
@@ -1814,7 +1822,7 @@ dataLabels: {
                         const mt = String(it.media_type || it.type || it.tcode || '').toLowerCase();
                         const docid = String(it.docid || it.id || '');
                         const url = String(it.url || it.link || '').toLowerCase();
-                        if (platform === 'twit') return mt.includes('twit') || mt.includes('twitter') || mt.includes('x') || docid.startsWith('tw-') || url.includes('twitter.com') || url.includes('x.com');
+                        if (platform === 'twit') return mt.includes('twit') || mt.includes('twitter') || mt === 'x' || docid.startsWith('tw-') || url.includes('twitter.com') || url.includes('x.com');
                         if (platform === 'fb') return mt.includes('fb') || mt.includes('facebook') || docid.startsWith('fb-') || url.includes('facebook.com');
                         if (platform === 'instagram') return mt.includes('ig') || mt.includes('instagram') || docid.startsWith('ig-') || url.includes('instagram.com');
                         if (platform === 'youtube') return mt.includes('yt') || mt.includes('youtube') || docid.startsWith('yt-') || url.includes('youtube.com') || url.includes('youtu.be');
@@ -1893,11 +1901,11 @@ dataLabels: {
                     }
                     const dName = name;
                     const rawH = (() => {
-                        if (plat==='instagram') return item.username||'';
+                        if (plat==='instagram') return item.username||item.author_handle||'';
                         if (plat==='twit') {
                             return item.screen_name||item.author_scr_name||ao0?.scr_name||ao0?.username||'';
                         }
-                        return item.author_scr_name||item.screen_name||item.username||'';
+                        return item.author_handle||item.author_scr_name||item.screen_name||item.username||'';
                     })().trim();
                     const handle = (() => {
                         if (!rawH) return '';
@@ -1923,11 +1931,7 @@ dataLabels: {
 
                     /* For doc (Online News) items */
                     if (plat === 'doc' && artTitle) {
-                        let docUrl = (item.url||item.link||'').trim();
-                        if (!docUrl || !docUrl.startsWith('http') || docUrl.includes('localhost') || docUrl.includes('127.0.0.1')) {
-                            const sT = (item.title || item.content || '').replace(/<[^>]*>/g, '').trim().slice(0, 80);
-                            docUrl = `https://www.google.com/search?q=${encodeURIComponent(sT + ' ' + (dName || 'berita'))}`;
-                        }
+                        const docUrl = window.MKSourceUrl.resolve(item, 'doc', { googleSearchFallback: true });
                         return `<div class="do-panel-item" onclick="DashDetail.openByIndex(${globalIdx})">
                             <div class="do-panel-avatar" style="background:linear-gradient(135deg,${meta.color},${meta.color}99);"><i class="ph ph-newspaper" style="font-size:16px;color:#fff;"></i></div>
                             <div class="do-panel-item-body">
@@ -1945,24 +1949,7 @@ dataLabels: {
                         </div>`;
                     }
 
-                    const docUrl = (item.url||item.link||item.permalink||item.original_url||item.post_url||item.article_url||item.source_url||item.web_url||'').trim();
-                    let finalUrl = docUrl;
-                    if (plat === 'youtube') {
-                        const yi = _extractYtId(item);
-                        if (yi) finalUrl = `https://www.youtube.com/watch?v=${yi}`;
-                    } else if (plat === 'tiktok') {
-                        const ti = item.video_id || item.aweme_id || item.id || '';
-                        const ni = item.author_nickname || item.nickname || '';
-                        if (ti && ni) finalUrl = `https://www.tiktok.com/@${ni}/video/${ti}`;
-                    } else if (plat === 'twit') {
-                        const scr = (item.author_scr_name||item.screen_name||ao0?.scr_name||ao0?.username||'').replace(/^@/,'');
-                        if (scr && scr.toLowerCase() !== 'unknown') finalUrl = `https://x.com/${scr}`;
-                        else finalUrl = `https://x.com/search?q=${encodeURIComponent((item.content||item.title||'').slice(0,50))}`;
-                    }
-                    if (!finalUrl || !finalUrl.startsWith('http') || finalUrl.includes('localhost') || finalUrl.includes('127.0.0.1')) {
-                        const sT = (item.title || item.content || '').replace(/<[^>]*>/g, '').trim().slice(0, 80);
-                        finalUrl = `https://www.google.com/search?q=${encodeURIComponent(sT + ' ' + (dName || ''))}`;
-                    }
+                    const finalUrl = window.MKSourceUrl.resolve(item, plat);
 
                     return `<div class="do-panel-item" onclick="DashDetail.openByIndex(${globalIdx})">
                         <div class="do-panel-avatar" style="background:linear-gradient(135deg,${meta.color},${meta.color}99);">${avHtml}</div>
@@ -2194,59 +2181,8 @@ dataLabels: {
                 ? (handle.startsWith('@') ? handle : '@'+handle) : '';
 
             /* Source URL */
-            let sourceUrl = '', isDirectArticleUrl = false;
-
-            if (platform === 'doc') {
-                const _cleanUrl = v => (v && typeof v === 'string'
-                    && v !== 'null' && v !== 'undefined' && v.trim() !== ''
-                    && v.startsWith('http') && !v.includes('localhost') && !v.includes('127.0.0.1')
-                    && !v.includes('news.google.com')) ? v.trim() : '';
-                sourceUrl = _cleanUrl(item.url)||_cleanUrl(item.link)||_cleanUrl(item.article_url)
-                    ||_cleanUrl(item.source_url)||_cleanUrl(item.news_url)||_cleanUrl(item.permalink)
-                    ||_cleanUrl(item.web_url)||_cleanUrl(item.full_url)||_cleanUrl(item.original_url)
-                    ||_cleanUrl(item.reference)||_cleanUrl(item.href)||_cleanUrl(item.canonical_url)
-                    ||_cleanUrl(item.post_url)||'';
-                if (!sourceUrl) {
-                    const searchTitle = (item.title || item.content || '').replace(/<[^>]*>/g, '').replace(/ - [A-Za-z0-9\s\.\-]+$/, '').trim().slice(0, 80);
-                    sourceUrl = `https://www.google.com/search?q=${encodeURIComponent(searchTitle + ' ' + (name || 'berita'))}`;
-                }
-                isDirectArticleUrl = !!sourceUrl;
-            } else if (platform === 'twit') {
-                const cj = (() => { try { return JSON.parse(item.contentJson||'{}'); } catch(e){ return {}; }})();
-                sourceUrl = cj?.url || item.url || '';
-                if (!sourceUrl || sourceUrl.includes('pbs.twimg.com') || sourceUrl.includes('t.co') || sourceUrl.includes('/status/1839') || sourceUrl.includes('localhost') || sourceUrl.includes('tw-mock')) {
-                    const ao  = typeof item.author==='object' ? item.author : (() => { try { return JSON.parse(item.author||'{}'); } catch(e){ return {}; }})();
-                    const scr = (item.author_scr_name||item.screen_name||ao?.scr_name||ao?.username||'').replace(/^@/,'');
-                    if (scr && scr.toLowerCase() !== 'unknown') sourceUrl = `https://x.com/${scr}`;
-                    else sourceUrl = `https://x.com/search?q=${encodeURIComponent((item.content||item.title||'').slice(0,50))}`;
-                }
-            } else if (platform === 'instagram') {
-                const shortcode = item.shortcode||item.code||item.media_id||'';
-                if (shortcode && /^[A-Za-z0-9_-]{10,12}$/.test(shortcode)) {
-                    sourceUrl = `https://www.instagram.com/p/${shortcode}/`;
-                } else {
-                    const igUser = item.username || item.author_name || (typeof ao2==='object' ? ao2?.username : '') || 'prabowo';
-                    sourceUrl = `https://www.instagram.com/${encodeURIComponent(igUser.replace(/^@/,''))}/`;
-                }
-            } else if (platform === 'youtube') {
-                if (ytId)                 sourceUrl = `https://www.youtube.com/watch?v=${ytId}`;
-                else if (item.url && !item.url.includes('yt-mock')) sourceUrl = item.url;
-                else                      sourceUrl = `https://www.youtube.com/watch?v=ziKPxMsBLKg`;
-            } else if (platform === 'tiktok') {
-                const tid  = String(item.video_id||item.aweme_id||item.id||'');
-                const nick = (item.author_nickname||item.nickname||item.unique_id||item.author?.unique_id||'cnnindonesia').replace(/^@/,'');
-                if (tid && /^\d{16,21}$/.test(tid)) sourceUrl = `https://www.tiktok.com/@${nick}/video/${tid}`;
-                else sourceUrl = `https://www.tiktok.com/@${nick}`;
-            } else if (platform === 'fb') {
-                /* First check if the normalized data already has a URL */
-                const fbUrl = (item.url||item.link||item.post_url||'').trim();
-                if (fbUrl && fbUrl.startsWith('http') && !fbUrl.includes('fb-mock') && (fbUrl.includes('facebook.com') || fbUrl.includes('fb.com') || fbUrl.includes('fb.watch'))) {
-                    sourceUrl = fbUrl;
-                } else {
-                    const pname = item.page_name||item.from_name||item.author_name||item.author_handle||ao2?.username||'prabowosubianto';
-                    sourceUrl = `https://www.facebook.com/${encodeURIComponent(pname.replace(/^@/,''))}`;
-                }
-            }
+            const sourceUrl = window.MKSourceUrl.resolve(item, platform);
+            const isDirectArticleUrl = Boolean(sourceUrl);
 
             /* Action buttons */
             let actionBtns = '';
@@ -2272,7 +2208,12 @@ dataLabels: {
                     </a>
                 </div>`;
             } else {
-                actionBtns = `<div class="do-dp2-actions"></div>`;
+                actionBtns = `<div class="do-dp2-actions">
+                    <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:9px 12px;font-size:11px;color:#64748b;display:flex;align-items:flex-start;gap:7px;line-height:1.4;">
+                        <i class="ph ph-info" style="font-size:14px;flex-shrink:0;margin-top:1px;"></i>
+                        <span>Link sumber spesifik tidak tersedia dari sumber data.</span>
+                    </div>
+                </div>`;
             }
 
             /* Build detail body — special layout for doc (Online News) */
