@@ -1046,7 +1046,7 @@
         xaxis: {
           categories: xLabels,
           axisBorder: { show:false }, axisTicks: { show:false },
-          labels: { rotate: window.innerWidth < 768 ? -30 : 0, hideOverlappingLabels: window.innerWidth < 768 || xLabels.length > 12, style:{ fontFamily:'inherit', fontSize: window.innerWidth < 768 ? '9.5px' : '11px', fontWeight:600, colors:'#94A3B8' } }
+          labels: { rotate: window.innerWidth < 768 ? -30 : 0, hideOverlappingLabels: window.innerWidth < 768, style:{ fontFamily:'inherit', fontSize: window.innerWidth < 768 ? '9.5px' : '11px', fontWeight:600, colors:'#94A3B8' } }
         },
         yaxis: {
           labels: {
@@ -1060,9 +1060,9 @@
           ? { opacity: 0.15, type: 'solid' }
           : { opacity: 0.30 },
         stroke: { curve:'smooth', width:2.5 },
-        markers: { size: (window.innerWidth < 768 || xLabels.length > 16) ? 3 : 5, strokeWidth:2, strokeColors:'#fff', hover:{ size:7 } },
+        markers: { size: (window.innerWidth < 768 || xLabels.length > 31) ? 3 : 5, strokeWidth:2, strokeColors:'#fff', hover:{ size:7 } },
         dataLabels: {
-          enabled: window.innerWidth >= 768 && xLabels.length <= 16,
+          enabled: window.innerWidth >= 768 && xLabels.length <= 31,
           formatter: v => v > 0 ? numFmt(v) : '',
           style: { fontSize:'10px', fontFamily:'inherit', fontWeight:'800' },
           background: { enabled:true, borderRadius:3, borderWidth:0, padding:3, opacity:0.9 },

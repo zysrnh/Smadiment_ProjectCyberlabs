@@ -1162,7 +1162,7 @@ const FEAChart = {
                 labels: {
                     show: true,
                     rotate: labelRotate,
-                    hideOverlappingLabels: isMobTrend || displayDates.length > 12,
+                    hideOverlappingLabels: isMobTrend,
                     style: { fontSize: isMobTrend ? '9.5px' : '10px', fontWeight: 600, colors: '#94A3B8' }
                 }
             },
@@ -1183,7 +1183,7 @@ const FEAChart = {
                     : { type: 'solid', opacity: 1 },
             markers: isSinglePoint
                 ? { size: 0 }
-                : { size: (isMobTrend || displayDates.length > 16) ? 2.5 : 4, strokeWidth: 2, strokeColors: '#fff', hover: { size: 7 } },
+                : { size: isMobTrend ? 2.5 : 4, strokeWidth: 2, strokeColors: '#fff', hover: { size: 7 } },
             /* Bar options / DataLabels */
             ...(isSinglePoint ? {
                 plotOptions: {
@@ -1197,7 +1197,7 @@ const FEAChart = {
                 dataLabels: { enabled: false }
             } : {
                 dataLabels: {
-                    enabled: type === 'area' && !isMobTrend && displayDates.length <= 16,
+                    enabled: type === 'area' && !isMobTrend,
                     offsetY: -6,
                     style: { fontSize: '9px', fontWeight: '800', colors: EMO_COLORS_ARR },
                     background: {

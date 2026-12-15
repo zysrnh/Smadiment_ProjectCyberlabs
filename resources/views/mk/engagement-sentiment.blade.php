@@ -1057,9 +1057,9 @@ const SNTLoader = {
             ],
             stroke:{ curve:'smooth', width:2.5 },
             grid:{ borderColor:'#F1F5F9', strokeDashArray:4, padding:{ left:10, right:10 } },
-            markers:{ size: (window.innerWidth < 768 || dates.length > 20) ? 3 : 5, strokeWidth:2, strokeColors:'#fff', hover:{ size:6 } },
+            markers:{ size: (window.innerWidth < 768 || dates.length > 31) ? 3 : 5, strokeWidth:2, strokeColors:'#fff', hover:{ size:6 } },
             dataLabels:{
-                enabled: window.innerWidth >= 768 && dates.length <= 16,
+                enabled: window.innerWidth >= 768 && dates.length <= 31,
                 formatter: v => v > 0 ? numK(v) : '',
                 offsetY:-8,
                 style:{ fontSize:'9px', fontFamily:'inherit', fontWeight:'800' },
@@ -1067,7 +1067,7 @@ const SNTLoader = {
             },
             xaxis:{
                 categories: xLabels,
-                labels:{ rotate: window.innerWidth < 768 ? -30 : -45, rotateAlways: window.innerWidth >= 768 && dates.length > 12, hideOverlappingLabels: window.innerWidth < 768 || dates.length > 12, style:{ colors:'#94A3B8', fontSize: window.innerWidth < 768 ? '9.5px' : '10px', fontFamily:'inherit' } },
+                labels:{ rotate: window.innerWidth < 768 ? -30 : -45, rotateAlways: window.innerWidth >= 768, hideOverlappingLabels: window.innerWidth < 768, style:{ colors:'#94A3B8', fontSize: window.innerWidth < 768 ? '9.5px' : '10px', fontFamily:'inherit' } },
                 axisBorder:{ show:false }, axisTicks:{ show:false }
             },
             yaxis:{

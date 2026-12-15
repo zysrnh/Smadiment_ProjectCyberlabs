@@ -930,7 +930,7 @@ function apxBase(colors, series, categories, height=340, onPointClick) {
     xaxis: {
       categories,
       axisBorder:{show:false}, axisTicks:{show:false},
-      labels:{rotate:_isMob?-30:0,hideOverlappingLabels:_isMob||categories.length>12,style:{fontFamily:'inherit',fontSize:_isMob?'9.5px':'11px',fontWeight:600,colors:'#94A3B8'}}
+      labels:{rotate:_isMob?-30:0,hideOverlappingLabels:_isMob,style:{fontFamily:'inherit',fontSize:_isMob?'9.5px':'11px',fontWeight:600,colors:'#94A3B8'}}
     },
     yaxis: {
       labels:{formatter:v=>numK(v),style:{fontFamily:'inherit',fontSize:'10px',fontWeight:600,colors:'#94A3B8'}},
@@ -953,13 +953,13 @@ function apxBase(colors, series, categories, height=340, onPointClick) {
       y:{formatter:v=>numFmt(v)+' mentions'}
     },
     dataLabels:{
-      enabled:!_isMob && categories.length<=16,
+      enabled:!_isMob,
       formatter:v=>v>0?numFmt(v):'',
       style:{fontSize:'10px',fontFamily:'inherit',fontWeight:'700'},
       background:{enabled:true,borderRadius:3,borderWidth:0,padding:3,opacity:0.9},
       offsetY:-6
     },
-    markers:{ size:(_isMob||categories.length>16)?3:5, strokeWidth:2, strokeColors:'#fff', hover:{size:7}, discrete:[] },
+    markers:{ size:_isMob?3:5, strokeWidth:2, strokeColors:'#fff', hover:{size:7}, discrete:[] },
     states:{
       hover:{ filter:{ type:'lighten', value:0.1 } },
       active:{ filter:{ type:'darken', value:0.35 } }

@@ -1244,13 +1244,13 @@
             ],
             colors: ['#4680ff', '#10B981', '#EF4444', '#94A3B8'],
 markers: {
-    size: (isMobile || totalPoints > 20) ? 3 : 5,
+    size: (isMobile || totalPoints > 31) ? 3 : 5,
     strokeWidth: 2,
     strokeColors: '#fff',
     hover: { size: 7 }
 },
 dataLabels: {
-    enabled: !isMobile && totalPoints <= 16,
+    enabled: !isMobile && totalPoints <= 31,
     enabledOnSeries: [0, 1, 2, 3],
     formatter: v => v > 0 ? numK(v) : '',
     offsetY: -8,
@@ -1271,7 +1271,7 @@ dataLabels: {
                 labels: {
                     rotate:                isMobile ? -30 : -45,
                     rotateAlways:          !isMobile && totalPoints > 12,
-                    hideOverlappingLabels: isMobile || totalPoints > 12,
+                    hideOverlappingLabels: isMobile,
                     showDuplicates:        false,
                     trim:                  false,
                     style: { fontFamily: 'inherit', fontSize: isMobile ? '9.5px' : '10px', fontWeight: 600, colors: '#94A3B8' }

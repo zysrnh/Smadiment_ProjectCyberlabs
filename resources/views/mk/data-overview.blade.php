@@ -2286,13 +2286,13 @@
                         padding: { left: 10, right: 10 }
                     },
                     markers: {
-                        size: (isMob || n > 20) ? 3 : 5,
+                        size: (isMob || n > 31) ? 3 : 5,
                         strokeWidth: 2,
                         strokeColors: '#fff',
                         hover: { size: 6 }
                     },
                     dataLabels: {
-                        enabled: !isMob && n <= 16,
+                        enabled: !isMob && n <= 31,
                         formatter: function(v) { return v > 0 ? numK(v) : ''; },
                         offsetY: -8,
                         style: { fontSize: '9px', fontFamily: 'inherit', fontWeight: '800' },
@@ -2307,8 +2307,8 @@
                         labels: {
                             show: true,
                             rotate: isMob ? -30 : -45,
-                            rotateAlways: !isMob && n > 12,
-                            hideOverlappingLabels: isMob || n > 12,
+                            rotateAlways: !isMob,
+                            hideOverlappingLabels: isMob,
                             showDuplicates: false,
                             trim: false,
                             style: { colors: '#94A3B8', fontSize: isMob ? '9.5px' : '10px', fontFamily: 'inherit' }
