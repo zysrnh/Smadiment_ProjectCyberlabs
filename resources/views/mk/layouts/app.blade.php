@@ -104,6 +104,33 @@
            and never creates a duplicate inner vertical scrollbar inside .pc-container or body */
         html {
             overflow-x: clip;
+            color-scheme: light;
+        }
+        /* Clean slim scrollbar for light theme (hides bulky dark Chrome track and arrows) */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-button {
+            display: none;
+            width: 0;
+            height: 0;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(148, 163, 184, 0.55);
+            border-radius: 999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(100, 116, 139, 0.8);
+        }
+        @supports not selector(::-webkit-scrollbar) {
+            html, * {
+                scrollbar-width: thin;
+                scrollbar-color: rgba(148, 163, 184, 0.55) transparent;
+            }
         }
         body {
             overflow-x: clip;
