@@ -61,9 +61,11 @@
     #sntPlatPicker{position:fixed;z-index:20000;background:#fff;border:1px solid var(--slate-200);border-radius:var(--radius);box-shadow:var(--shadow-lg);padding:5px;min-width:175px;animation:fadeUp .14s ease-out;display:none}#sntPlatPicker.visible{display:block}
     .sntpp-header{padding:4px 9px 6px;font-size:10px;font-weight:700;color:var(--slate-400);text-transform:uppercase;letter-spacing:.5px;border-bottom:1px solid var(--slate-100);margin-bottom:3px}.sntpp-btn{display:flex;align-items:center;gap:7px;padding:7px 10px;border-radius:var(--radius-sm);font-size:12px;font-weight:600;cursor:pointer;background:transparent;border:none;width:100%;text-align:left;color:var(--slate-500);transition:background .12s}.sntpp-btn:hover{background:var(--primary-lt);color:var(--primary)}.sntpp-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;margin-left:auto}
     .kpi-card-hover h3{font-size:1.2rem}
-    /* SAFARI FIX: chart-wrap containers need explicit height, not 100% in flex */
-    .snt-chart-wrap{position:relative;width:100%;}
-    .snt-chart-wrap > div[id^="ch"]{width:100%;display:block;}
+    /* Chart wrap containers: explicit height + strict clipping so canvases never bleed outside cards */
+    .snt-chart-wrap{position:relative;width:100%;max-width:100%;overflow:hidden;}
+    .snt-chart-wrap > div[id^="ch"]{width:100%!important;max-width:100%;display:block;}
+    #pageExportArea .card{overflow:hidden;}
+    .snt-media-bar{background:#fff;border:1px solid var(--slate-200);border-radius:var(--radius);padding:10px 14px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;box-shadow:var(--shadow-sm);}
 
     /* ════════════════════════════════════════
        EXPORT STYLES
@@ -115,10 +117,12 @@
   @include('mk.layouts.partials.filter-datepicker')
 
   {{-- Media Filter --}}
-  <div class="mb-3" style="margin-top:-8px;">
-    <div style="display:flex;flex-direction:column;gap:5px;">
-      <label style="font-size:10px;font-weight:700;color:var(--slate-500);text-transform:uppercase;letter-spacing:.5px;">Media</label>
-      <select class="form-select form-select-sm" id="sntMediaFilter" style="max-width:220px;">
+  <div class="snt-media-bar mb-3">
+    <div style="display:flex;align-items:center;gap:8px;">
+      <i class="ph ph-funnel" style="font-size:15px;color:var(--primary);"></i>
+      <label for="sntMediaFilter" style="font-size:11px;font-weight:700;color:var(--slate-600);text-transform:uppercase;letter-spacing:.5px;margin:0;">Filter Media</label>
+    </div>
+    <select class="form-select form-select-sm" id="sntMediaFilter" style="max-width:240px;">
         <option value="all" {{ $media === 'all' ? 'selected' : '' }}>All Media</option>
         <option value="doc" {{ $media === 'doc' ? 'selected' : '' }}>Mass Media (Online News)</option>
         <option value="twitter" {{ $media === 'twitter' ? 'selected' : '' }}>X / Twitter</option>
@@ -187,9 +191,9 @@
   </div>
 
   {{-- Overview Bar + SOV Doughnut --}}
-  <div class="row mb-3">
+  <div class="row g-3 mb-3">
     <div class="col-lg-8 col-12">
-      <div class="card mb-3" style="animation:fadeUp .38s ease-out .18s both;">
+      <div class="card h-100" style="animation:fadeUp .38s ease-out .18s both;">
         <div id="card-export-overview">
         <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
           <div class="d-flex align-items-center gap-2">
@@ -221,8 +225,8 @@
       </div>
     </div>
     <div class="col-lg-4 col-12">
-      <div class="card mb-3" style="animation:fadeUp .38s ease-out .22s both;">
-        <div id="card-export-sov">
+      <div class="card h-100" style="animation:fadeUp .38s ease-out .22s both;">
+        <div id="card-export-sov" class="h-100 d-flex flex-column">
         <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
           <div class="d-flex align-items-center gap-2">
             <div class="avtar avtar-xs bg-light-primary rounded"><i class="ph ph-chart-donut f-18 text-primary"></i></div>
@@ -236,9 +240,9 @@
             </div>
           </div>
         </div>
-        <div class="card-body" style="display:flex;flex-direction:column;align-items:center;">
-          <div class="snt-chart-wrap" style="height:210px;">
-            <div id="chSovTotal" style="width:100%;height:210px;"></div>
+        <div class="card-body d-flex flex-column justify-content-center align-items-center flex-grow-1">
+          <div class="snt-chart-wrap" style="height:240px;">
+            <div id="chSovTotal" style="width:100%;height:240px;"></div>
             <div class="snt-skel" style="position:absolute;inset:0;border-radius:8px;" id="skSovTotal"></div>
           </div>
         </div>
@@ -248,9 +252,9 @@
   </div>
 
   {{-- Mass Media + Social Media --}}
-  <div class="row mb-3">
+  <div class="row g-3 mb-3">
     <div class="col-lg-6 col-12">
-      <div class="card mb-3" style="animation:fadeUp .38s ease-out .26s both;">
+      <div class="card h-100" style="animation:fadeUp .38s ease-out .26s both;">
         <div id="card-export-mass">
         <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
           <div class="d-flex align-items-center gap-2">
@@ -281,7 +285,7 @@
       </div>
     </div>
     <div class="col-lg-6 col-12">
-      <div class="card mb-3" style="animation:fadeUp .38s ease-out .30s both;">
+      <div class="card h-100" style="animation:fadeUp .38s ease-out .30s both;">
         <div id="card-export-social">
         <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
           <div class="d-flex align-items-center gap-2">
@@ -314,9 +318,9 @@
   </div>
 
   {{-- By Type % + By Platform Grouped --}}
-  <div class="row mb-3">
+  <div class="row g-3 mb-3">
     <div class="col-lg-6 col-12">
-      <div class="card mb-3" style="animation:fadeUp .38s ease-out .34s both;">
+      <div class="card h-100" style="animation:fadeUp .38s ease-out .34s both;">
         <div id="card-export-bytype">
         <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
           <div class="d-flex align-items-center gap-2">
@@ -341,7 +345,7 @@
       </div>
     </div>
     <div class="col-lg-6 col-12">
-      <div class="card mb-3" style="animation:fadeUp .38s ease-out .38s both;">
+      <div class="card h-100" style="animation:fadeUp .38s ease-out .38s both;">
         <div id="card-export-byplat">
         <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
           <div class="d-flex align-items-center gap-2">
@@ -373,9 +377,9 @@
   <div id="exportPage2">
 
   {{-- Mass Pie + Social Pie --}}
-  <div class="row mb-3">
+  <div class="row g-3 mb-3">
     <div class="col-lg-6 col-12">
-      <div class="card mb-3" style="animation:fadeUp .38s ease-out .42s both;">
+      <div class="card h-100" style="animation:fadeUp .38s ease-out .42s both;">
         <div id="card-export-masspie">
         <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
           <div class="d-flex align-items-center gap-2">
@@ -400,7 +404,7 @@
       </div>
     </div>
     <div class="col-lg-6 col-12">
-      <div class="card mb-3" style="animation:fadeUp .38s ease-out .46s both;">
+      <div class="card h-100" style="animation:fadeUp .38s ease-out .46s both;">
         <div id="card-export-socialpie">
         <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
           <div class="d-flex align-items-center gap-2">
@@ -458,9 +462,9 @@
   </div>
 
   {{-- Weekday + Hour --}}
-  <div class="row mb-3">
+  <div class="row g-3 mb-3">
     <div class="col-lg-6 col-12">
-      <div class="card mb-3" style="animation:fadeUp .38s ease-out .58s both;">
+      <div class="card h-100" style="animation:fadeUp .38s ease-out .58s both;">
         <div id="card-export-weekday">
         <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
           <div class="d-flex align-items-center gap-2">
@@ -490,7 +494,7 @@
       </div>
     </div>
     <div class="col-lg-6 col-12">
-      <div class="card mb-3" style="animation:fadeUp .38s ease-out .62s both;">
+      <div class="card h-100" style="animation:fadeUp .38s ease-out .62s both;">
         <div id="card-export-hour">
         <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
           <div class="d-flex align-items-center gap-2">
@@ -615,8 +619,8 @@
     /* ── SAFARI: force explicit px size on chart DOM node ── */
     function _ensureDim(dom) {
       if (!dom) return;
-      if (dom.offsetHeight > 0 && dom.offsetWidth > 0) return;
-      // SAFARI FIX: cek computed style juga, bukan hanya inline style
+      dom.style.width = '100%';
+      if (dom.offsetHeight > 0) return;
       let el = dom.parentElement;
       while (el) {
         const inlineH = parseInt(el.style.height);
@@ -626,39 +630,47 @@
         el = el.parentElement;
       }
       if (!dom.style.height) dom.style.height = '300px';
-      const computedW = parseInt(getComputedStyle(dom.parentElement || dom).width);
-      if (!dom.offsetWidth) dom.style.width = (computedW > 0 ? computedW : 400) + 'px';
     }
 
-    /* ── ECHARTS REGISTRY ── */
+    /* ── ECHARTS REGISTRY (never pin fixed px width so sidebar toggle resizes cleanly) ── */
     const SNTCharts = {
       _i: {},
+      _ro: {},
       make(id) {
         if (this._i[id]) { try { this._i[id].dispose(); } catch(e) {} }
+        if (this._ro[id]) { try { this._ro[id].disconnect(); } catch(e) {} }
         const dom = document.getElementById(id);
         if (!dom) return null;
 
-        // SAFARI FIX: pastikan dimensi ada sebelum init
         _ensureDim(dom);
-
-        const w = dom.offsetWidth  || (dom.parentElement ? dom.parentElement.offsetWidth  : 400);
-        const h = dom.offsetHeight || (dom.parentElement ? dom.parentElement.offsetHeight : 300);
 
         const c = echarts.init(dom, null, {
           renderer: 'canvas',
-          width:  w > 0 ? w : undefined,
-          height: h > 0 ? h : undefined,
           devicePixelRatio: window.devicePixelRatio || 1,
         });
         this._i[id] = c;
 
-        // SAFARI FIX: force resize setelah init
-        if (_isSafari) setTimeout(() => { try { c.resize(); } catch(e){} }, 80);
+        if (typeof ResizeObserver !== 'undefined') {
+          const target = dom.parentElement || dom;
+          this._ro[id] = new ResizeObserver(() => {
+            try {
+              if (!c.isDisposed() && dom.clientWidth > 0 && dom.clientHeight > 0) {
+                c.resize({ width: 'auto', height: 'auto' });
+              }
+            } catch(e) {}
+          });
+          this._ro[id].observe(target);
+        }
+
+        requestAnimationFrame(() => { try { if (!c.isDisposed()) c.resize({ width: 'auto', height: 'auto' }); } catch(e){} });
+        if (_isSafari) setTimeout(() => { try { if (!c.isDisposed()) c.resize({ width: 'auto', height: 'auto' }); } catch(e){} }, 80);
 
         return c;
       },
       disposeAll() {
+        Object.values(this._ro).forEach(r => { try { r.disconnect(); } catch(e) {} });
         Object.values(this._i).forEach(c => { try { c.dispose(); } catch(e) {} });
+        this._ro = {};
         this._i = {};
       }
     };
@@ -667,7 +679,7 @@
     (function _setupResize() {
       const resizeAll = () => {
         Object.values(SNTCharts._i).forEach(c => {
-          try { if (!c.isDisposed()) c.resize(); } catch(e) {}
+          try { if (!c.isDisposed()) c.resize({ width: 'auto', height: 'auto' }); } catch(e) {}
         });
       };
       if (window.ResizeObserver) {
@@ -677,12 +689,19 @@
           if (area) ro.observe(area);
         });
       }
+      document.addEventListener('transitionend', e => {
+        if (e.target && (e.target.classList?.contains('pc-container') || e.target.classList?.contains('pc-sidebar'))) {
+          resizeAll();
+          if (_apexTrend) { try { window.dispatchEvent(new Event('resize')); } catch(err) {} }
+        }
+      });
       window.addEventListener('resize', resizeAll);
     })();
 
     let _apexTrend = null;
 
     const EC_TIP = {
+      confine: true,
       backgroundColor: '#1a202c', borderColor: '#334155', borderWidth: 1,
       padding: [10, 14], textStyle: { color: '#fff', fontFamily: "'Poppins',sans-serif", fontSize: 12 },
       extraCssText: 'border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.3);',
@@ -791,7 +810,7 @@
                   <div style="display:flex;justify-content:space-between;gap:20px;margin-top:3px;"><span style="color:#94a3b8;">Share</span><span style="font-weight:700;color:#34d399;">${pct(v,tot)}</span></div>`;
           }
         },
-        grid: { top:28, right:20, bottom:40, left:60 },
+        grid: { top:28, right:16, bottom:16, left:12, containLabel:true },
         xAxis: { type:'category', data:['Negative','Positive','Neutral'], axisLine:{show:false}, axisTick:{show:false}, axisLabel:{fontFamily:"'Poppins',sans-serif",fontSize:12,fontWeight:'600',color:'#374151'} },
         yAxis: { type:'value', axisLine:{show:false}, axisTick:{show:false}, splitLine:{lineStyle:{color:'#f1f5f9',type:'dashed'}}, axisLabel:{fontFamily:"'Poppins',sans-serif",fontSize:11,color:'#94a3b8',formatter:numK} },
         series: [{
@@ -804,7 +823,7 @@
           label:{ show:true, position:'top', fontFamily:"'Poppins',sans-serif", fontWeight:'700', fontSize:11, color:'#64748b', formatter: p => numK(p.value) }
         }]
       });
-      if (_isSafari) setTimeout(() => { try { chart.resize(); } catch(e){} }, 60);
+      if (_isSafari) setTimeout(() => { try { chart.resize({ width: 'auto', height: 'auto' }); } catch(e){} }, 60);
     }
 
     /* ─── SOV Doughnut ─── */
@@ -825,31 +844,33 @@
         },
         legend: { show:false },
         series: [{
-          type:'pie', radius:['42%','62%'], center:['50%','50%'],
+          type:'pie',
+          radius: (document.getElementById(domId)?.clientWidth || 360) < 340 ? ['34%','49%'] : ['38%','54%'],
+          center:['50%','50%'],
           avoidLabelOverlap:true, minAngle:5,
           itemStyle:{ borderColor:'#fff', borderWidth:3, borderRadius:5 },
           label: {
-            show:true, alignTo:'edge', edgeDistance:10, lineHeight:18,
-            fontFamily:"'Poppins',sans-serif", fontSize:11, color:'#374151',
+            show:true, alignTo:'edge', edgeDistance:12, lineHeight:15, overflow:'truncate',
+            fontFamily:"'Poppins',sans-serif", fontSize:10, color:'#374151',
             formatter: p => {
               const pc = tot > 0 ? (p.value/tot*100) : 0; if (pc < 3) return '';
               return `{name|${p.name}}\n{pct|${pc.toFixed(1)}%}`;
             },
             rich: {
-              name:{ fontWeight:'700', fontSize:11, color:'#1a202c', lineHeight:18 },
-              pct:{ fontWeight:'700', fontSize:10, color:'#038047', lineHeight:16, backgroundColor:'#edf7f3', borderRadius:4, padding:[1,5] },
+              name:{ fontWeight:'700', fontSize:10, color:'#1a202c', lineHeight:15 },
+              pct:{ fontWeight:'700', fontSize:9.5, color:'#038047', lineHeight:14, backgroundColor:'#edf7f3', borderRadius:4, padding:[1,4] },
             }
           },
-          labelLine:{ show:true, length:12, length2:16, smooth:.4, lineStyle:{color:'#c4cdd8',width:1.2} },
+          labelLine:{ show:true, length:8, length2:10, smooth:.35, lineStyle:{color:'#c4cdd8',width:1.2} },
           emphasis:{ scale:true, scaleSize:5, itemStyle:{shadowBlur:10,shadowColor:'rgba(0,0,0,.12)'} },
           data: labels.map((l,i) => ({ name:l, value:values[i], itemStyle:{color:colors[i]} }))
         }],
         graphic: [
-          { type:'text', left:'center', top:'44%', z:100, style:{ text:numK(tot), fill:'#0f172a', font:"800 17px 'Poppins',sans-serif", textAlign:'center' } },
-          { type:'text', left:'center', top:'53%', z:100, style:{ text:'TOTAL', fill:'#94a3b8', font:"600 8px 'Poppins',sans-serif", textAlign:'center', letterSpacing:2 } },
+          { type:'text', left:'center', top:'44%', z:100, style:{ text:numK(tot), fill:'#0f172a', font:"800 15px 'Poppins',sans-serif", textAlign:'center' } },
+          { type:'text', left:'center', top:'54%', z:100, style:{ text:'TOTAL', fill:'#94a3b8', font:"600 8px 'Poppins',sans-serif", textAlign:'center', letterSpacing:2 } },
         ]
       });
-      if (_isSafari) setTimeout(() => { try { chart.resize(); } catch(e){} }, 60);
+      if (_isSafari) setTimeout(() => { try { chart.resize({ width: 'auto', height: 'auto' }); } catch(e){} }, 60);
     }
 
     /* ─── Mass vs Social stacked bars ─── */
@@ -863,7 +884,7 @@
         const mLabels = massPlt.map(m => m.label), mNeg = massPlt.map(m => m.neg), mPos = massPlt.map(m => m.pos), mNeu = massPlt.map(m => m.neu), mTot = massPlt.map(m => m.neg+m.pos+m.neu);
         if (mLabels.length && mTot.some(v => v > 0)) massChart.setOption(makeStackedBarOption(mLabels,mNeg,mPos,mNeu,mLabels,mTot));
         else document.getElementById('chMass').parentElement.innerHTML = emptyHtml('Tidak ada data Mass Media');
-        if (_isSafari) setTimeout(() => { try { massChart.resize(); } catch(e){} }, 60);
+        if (_isSafari) setTimeout(() => { try { massChart.resize({ width: 'auto', height: 'auto' }); } catch(e){} }, 60);
       }
       hideSk('skSocial');
       const socialChart = SNTCharts.make('chSocial');
@@ -871,7 +892,7 @@
         const sLabels = socialPlt.map(m => m.label), sNeg = socialPlt.map(m => m.neg), sPos = socialPlt.map(m => m.pos), sNeu = socialPlt.map(m => m.neu), sTot = socialPlt.map(m => m.neg+m.pos+m.neu);
         if (sLabels.length && sTot.some(v => v > 0)) socialChart.setOption(makeStackedBarOption(sLabels,sNeg,sPos,sNeu,sLabels,sTot));
         else document.getElementById('chSocial').parentElement.innerHTML = emptyHtml('Tidak ada data Social Media');
-        if (_isSafari) setTimeout(() => { try { socialChart.resize(); } catch(e){} }, 60);
+        if (_isSafari) setTimeout(() => { try { socialChart.resize({ width: 'auto', height: 'auto' }); } catch(e){} }, 60);
       }
     }
 
@@ -919,7 +940,7 @@
           }
         },
         legend: { bottom:0, data:['Negative','Positive','Neutral'], textStyle:{fontFamily:"'Poppins',sans-serif",fontSize:11,fontWeight:'600',color:'#64748b'}, icon:'circle', itemWidth:10, itemHeight:10, itemGap:20 },
-        grid: { top:12, right:16, bottom:50, left:100 },
+        grid: { top:12, right:16, bottom:38, left:10, containLabel:true },
         xAxis: { type:'value', max:100, min:0, axisLine:{show:false}, axisTick:{show:false}, splitLine:{lineStyle:{color:'#f1f5f9',type:'dashed'}}, axisLabel:{fontFamily:"'Poppins',sans-serif",fontSize:11,color:'#94a3b8',formatter:v=>v+'%'} },
         yAxis: { type:'category', data:labels, inverse:false, axisLine:{show:false}, axisTick:{show:false}, axisLabel:{fontFamily:"'Poppins',sans-serif",fontSize:11,fontWeight:'600',color:'#374151',margin:10} },
         series: [
@@ -928,7 +949,7 @@
           { name:'Neutral',  type:'bar', stack:'pct', data:neuPcts, itemStyle:{color:'#94a3b8',borderRadius:[0,4,4,0]}, barMaxWidth:30, emphasis:{focus:'series'} },
         ]
       });
-      if (_isSafari) setTimeout(() => { try { chart.resize(); } catch(e){} }, 60);
+      if (_isSafari) setTimeout(() => { try { chart.resize({ width: 'auto', height: 'auto' }); } catch(e){} }, 60);
     }
 
     /* ─── By Platform Grouped ─── */
@@ -955,7 +976,7 @@
           }
         },
         legend: { bottom:0, data:['Negative','Positive','Neutral'], textStyle:{fontFamily:"'Poppins',sans-serif",fontSize:11,fontWeight:'600',color:'#64748b'}, icon:'circle', itemWidth:10, itemHeight:10, itemGap:20 },
-        grid: { top:24, right:16, bottom:50, left:72 },
+        grid: { top:24, right:16, bottom:38, left:12, containLabel:true },
         xAxis: { type:'category', data:groups, axisLine:{show:false}, axisTick:{show:false}, axisLabel:{fontFamily:"'Poppins',sans-serif",fontSize:13,fontWeight:'700',color:'#374151'} },
         yAxis: { type:'value', max:100, min:0, axisLine:{show:false}, axisTick:{show:false}, splitLine:{lineStyle:{color:'#f1f5f9',type:'dashed'}}, axisLabel:{fontFamily:"'Poppins',sans-serif",fontSize:11,color:'#94a3b8',formatter:v=>v+'%'} },
         series: [
@@ -964,7 +985,7 @@
           { name:'Negative', type:'bar', stack:'s', data:negPct.map(v=>parseFloat(v)), itemStyle:{color:'#ef4444',borderRadius:[4,4,0,0]}, barMaxWidth:90, emphasis:{focus:'series'}, label:{show:true,position:'inside',formatter:p=>p.value>8?p.value+'%':'',fontFamily:"'Poppins',sans-serif",fontSize:10,fontWeight:'700',color:'#fff'} },
         ]
       });
-      if (_isSafari) setTimeout(() => { try { chart.resize(); } catch(e){} }, 60);
+      if (_isSafari) setTimeout(() => { try { chart.resize({ width: 'auto', height: 'auto' }); } catch(e){} }, 60);
     }
 
     /* ─── Mass + Social Pies ─── */
@@ -1142,7 +1163,7 @@
                     </div>`;
           }
         },
-        grid: { top:24, right:16, bottom: isHour ? 65 : 40, left:56 },
+        grid: { top:24, right:12, bottom: isHour ? 18 : 12, left:10, containLabel:true },
         xAxis: {
           type:'category', data:labels, axisLine:{show:false}, axisTick:{show:false},
           axisLabel:{ fontFamily:"'Poppins',sans-serif", fontSize: isHour ? 10 : 11, fontWeight:'600', color:'#64748b', interval: isHour ? 2 : 0, rotate: isHour ? 45 : 0, margin: isHour ? 10 : 8 }
@@ -1160,7 +1181,7 @@
           }
         ]
       });
-      if (_isSafari) setTimeout(() => { try { chart.resize(); } catch(e){} }, 60);
+      if (_isSafari) setTimeout(() => { try { chart.resize({ width: 'auto', height: 'auto' }); } catch(e){} }, 60);
     }
 
     /* ═══════════════════════════════════════════════════════

@@ -589,7 +589,7 @@
                     try {
                         const inst = echarts.getInstanceByDom(dom);
                         if (inst && !inst.isDisposed() && dom.clientWidth > 0 && dom.clientHeight > 0) {
-                            inst.resize();
+                            inst.resize({ width: 'auto', height: 'auto' });
                         }
                     } catch (e) {}
                 });
@@ -611,7 +611,7 @@
             document.querySelectorAll('[_echarts_instance_]').forEach(dom => {
                 try {
                     const inst = echarts.getInstanceByDom(dom);
-                    if (inst && !inst.isDisposed()) inst.resize();
+                    if (inst && !inst.isDisposed()) inst.resize({ width: 'auto', height: 'auto' });
                 } catch (e) {}
             });
         });
