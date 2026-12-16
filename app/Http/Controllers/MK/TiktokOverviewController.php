@@ -1247,8 +1247,8 @@ class TiktokOverviewController extends Controller
                 }
 
                 $posts[] = [
-                    'name'          => $authorName,
-                    'content'       => substr(strip_tags($content), 0, 150),
+                    'name'          => \App\Services\MK\OfflineDateFallbackService::truncateClean((string) $authorName, 0),
+                    'content'       => \App\Services\MK\OfflineDateFallbackService::truncateClean(strip_tags((string) $content), 150),
                     'views'         => $views,
                     'likes'         => $likes,
                     'comments'      => $comments,

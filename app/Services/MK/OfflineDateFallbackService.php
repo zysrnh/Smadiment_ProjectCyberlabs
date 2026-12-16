@@ -292,4 +292,22 @@ class OfflineDateFallbackService
         $s = preg_replace('/[\x{FFFD}]/u', '', $s) ?? $s;
         return trim($s);
     }
+
+    /**
+     * Normalize, sanitize invalid UTF-8 sequences, and multibyte-truncate text for safe JSON responses.
+     */
+    public static function truncateClean(?string $text, int $limit = 150): string
+    {
+        $s = self::cleanText($text);
+        if ($s === '') {
+            return '';
+        }
+
+        $s = mb_convert_encoding($s, 'UTF-8', 'UTF-8');
+        if ($limit > 0 && mb_strlen($s, 'UTF-8') > $limit) {
+            return trim(mb_substr($s, 0, $limit, 'UTF-8'));
+        }
+
+        return $s;
+    }
 }

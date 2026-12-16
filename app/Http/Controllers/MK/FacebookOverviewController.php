@@ -1252,8 +1252,8 @@ public function aiAnalysisData(Request $request)
                 $content = trim(preg_replace('/<b>.*?<\/b>\s*/', '', $content));
             }
             $posts[] = [
-                'name'          => $authorName,
-                'content'       => substr(strip_tags($content), 0, 150),
+                'name'          => \App\Services\MK\OfflineDateFallbackService::truncateClean((string) $authorName, 0),
+                'content'       => \App\Services\MK\OfflineDateFallbackService::truncateClean(strip_tags((string) $content), 150),
                 'likes'         => (int) ($item['num_likes']    ?? $item['likes']    ?? 0),
                 'shares'        => (int) ($item['num_shares']   ?? $item['shares']   ?? 0),
                 'comments'      => (int) ($item['num_comments'] ?? $item['comments'] ?? 0),

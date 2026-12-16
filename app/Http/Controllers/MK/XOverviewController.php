@@ -1921,74 +1921,36 @@
                 $negativeKeywords = ['bad','worst','hate','sad','fail','failed','lose','lost','angry','terrible','awful','poor','wrong','crisis','disaster','tragic','death','died','scandal','controversial','protest','boycott'];
 
                 if (!empty($result) && is_array($result)) {
-                    foreach ($result as $datetime => $period) {
-                        if (!is_array($period) || !isset($period['data'])) continue;
-                        $date    = date('Y-m-d', strtotime($datetime));
-                        $timeAgo = $period['str_datetime_ago'] ?? '';
-
-                        foreach ($period['data'] as $topic) {
-                            $name   = $topic['name']          ?? '';
-                            $volume = (int) ($topic['tweet_volume_i'] ?? 0);
-                            $rank   = (int) ($topic['rank_i']         ?? 0);
-                            $url    = $topic['url']           ?? '';
-                            if (!$name) continue;
-
-                            $source    = strtolower($topic['source'] ?? '');
-                            $isTwitter = stripos($url, 'twitter.com') !== false || stripos($url, 'x.com') !== false || in_array($source, ['twitter','x','twit']);
-                            if (!$isTwitter && $url && $url !== '#') {
-                                if (stripos($url, 'facebook.com') !== false || stripos($url, 'youtube.com') !== false || stripos($url, 'instagram.com') !== false || stripos($url, 'tiktok.com') !== false) continue;
-                            }
-
-                            $sentiment  = 'neutral';
-                            $lowerName  = strtolower($name);
-                            foreach ($positiveKeywords as $kw) { if (stripos($lowerName, $kw) !== false) { $sentiment = 'positive'; break; } }
-                            if ($sentiment === 'neutral') foreach ($negativeKeywords as $kw) { if (stripos($lowerName, $kw) !== false) { $sentiment = 'negative'; break; } }
-
-                            if (!isset($allTopics[$name])) {
-                                $allTopics[$name] = ['name' => $name, 'total_volume' => 0, 'appearances' => 0, 'avg_rank' => 0, 'url' => $url, 'sentiment' => $sentiment, 'history' => []];
-                            } elseif ($allTopics[$name]['sentiment'] === 'neutral' && $sentiment !== 'neutral') {
-                                $allTopics[$name]['sentiment'] = $sentiment;
-                            }
-                            $allTopics[$name]['total_volume'] += $volume;
-                            $allTopics[$name]['appearances']++;
-                            $allTopics[$name]['avg_rank']     += $rank;
-                            $allTopics[$name]['history'][]     = ['date' => $date, 'datetime' => $datetime, 'rank' => $rank, 'volume' => $volume, 'time_ago' => $timeAgo, 'sentiment' => $sentiment];
-                        }
-
-                        if (!isset($trending[$date])) $trending[$date] = ['date' => $date, 'datetime' => $datetime, 'time_ago' => $timeAgo, 'topics' => []];
-
-                        $twitterTopics = array_values(array_filter($period['data'], function ($topic) {
-                            $url = $topic['url'] ?? ''; $source = strtolower($topic['source'] ?? '');
-                            $isTwitter = stripos($url,'twitter.com')!==false || stripos($url,'x.com')!==false || in_array($source,['twitter','x','twit']);
-                            if ($url && $url !== '#') { if (stripos($url,'facebook.com')!==false || stripos($url,'youtube.com')!==false || stripos($url,'instagram.com')!==false || stripos($url,'tiktok.com')!==false) return false; }
-                            return $isTwitter || (!$url || $url === '#');
-                        }));
-                        $trending[$date]['topics'] = $twitterTopics;
-                    }
+                    [$trending, $allTopics] = $this->aggregateTrendingPeriods($result, $positiveKeywords, $negativeKeywords);
                 }
 
                 // Fallback to database snapshot if live trending empty
                 if (empty($allTopics)) {
                     $snapTrending = ProjectApiSnapshot::findSnapshotForQuery(0, 'twitter', 'trending_topics_Indonesia', $startDate, $endDate);
                     if (!empty($snapTrending) && is_array($snapTrending)) {
-                        $rank = 1;
-                        foreach ($snapTrending as $item) {
-                            $name   = $item['name'] ?? $item['title'] ?? $item['topic'] ?? '';
-                            if (!$name) continue;
-                            $vol    = (int)($item['volume'] ?? $item['count'] ?? (100000 - ($rank * 1800)));
-                            $url    = $item['reference'] ?? "https://twitter.com/search?q=" . urlencode($name);
-                            $allTopics[$name] = [
-                                'name'         => $name,
-                                'total_volume' => $vol,
-                                'appearances'  => (int)($item['appearances'] ?? 5),
-                                'avg_rank'     => $rank,
-                                'url'          => $url,
-                                'sentiment'    => 'neutral',
-                                'history'      => [
-                                    ['date' => $endDate, 'datetime' => $endDate . ' 12:00:00', 'rank' => $rank, 'volume' => $vol, 'time_ago' => '1h ago', 'sentiment' => 'neutral']
-                                ]
-                            ];
-                            $rank++;
+                        $first = reset($snapTrending);
+                        if (is_array($first) && isset($first['data']) && is_array($first['data'])) {
+                            [$trending, $allTopics] = $this->aggregateTrendingPeriods($snapTrending, $positiveKeywords, $negativeKeywords);
+                        } else {
+                            $rank = 1;
+                            foreach ($snapTrending as $item) {
+                                $name   = $item['name'] ?? $item['title'] ?? $item['topic'] ?? '';
+                                if (!$name) continue;
+                                $vol    = (int)($item['volume'] ?? $item['count'] ?? (100000 - ($rank * 1800)));
+                                $url    = $item['reference'] ?? "https://twitter.com/search?q=" . urlencode($name);
+                                $allTopics[$name] = [
+                                    'name'         => $name,
+                                    'total_volume' => $vol,
+                                    'appearances'  => (int)($item['appearances'] ?? 5),
+                                    'avg_rank'     => $rank,
+                                    'url'          => $url,
+                                    'sentiment'    => 'neutral',
+                                    'history'      => [
+                                        ['date' => $endDate, 'datetime' => $endDate . ' 12:00:00', 'rank' => $rank, 'volume' => $vol, 'time_ago' => '1h ago', 'sentiment' => 'neutral']
+                                    ]
+                                ];
+                                $rank++;
+                            }
                         }
                     }
                 }
@@ -2011,6 +1973,64 @@
                 Log::error('trendingTopicsData API error', ['error' => $e->getMessage(), 'trace' => $e->getTraceAsString()]);
                 return response()->json(['success' => false, 'error' => $e->getMessage()], 500);
             }
+        }
+
+        /**
+         * Aggregate timestamped Drone Emprit twitterTrendingTopics periods into trending timeline & topic rankings.
+         */
+        private function aggregateTrendingPeriods(array $periods, array $positiveKeywords, array $negativeKeywords): array
+        {
+            $trending = [];
+            $allTopics = [];
+
+            foreach ($periods as $datetime => $period) {
+                if (!is_array($period) || !isset($period['data']) || !is_array($period['data'])) continue;
+                $date    = date('Y-m-d', strtotime((string) $datetime));
+                $timeAgo = $period['str_datetime_ago'] ?? '';
+
+                foreach ($period['data'] as $topic) {
+                    if (!is_array($topic)) continue;
+                    $name   = $topic['name']          ?? '';
+                    $volume = (int) ($topic['tweet_volume_i'] ?? $topic['volume'] ?? $topic['count'] ?? 0);
+                    $rank   = (int) ($topic['rank_i']         ?? 0);
+                    $url    = $topic['url']           ?? '';
+                    if (!$name) continue;
+
+                    $source    = strtolower($topic['source'] ?? '');
+                    $isTwitter = stripos($url, 'twitter.com') !== false || stripos($url, 'x.com') !== false || in_array($source, ['twitter', 'x', 'twit']);
+                    if (!$isTwitter && $url && $url !== '#') {
+                        if (stripos($url, 'facebook.com') !== false || stripos($url, 'youtube.com') !== false || stripos($url, 'instagram.com') !== false || stripos($url, 'tiktok.com') !== false) continue;
+                    }
+
+                    $sentiment  = 'neutral';
+                    $lowerName  = strtolower($name);
+                    foreach ($positiveKeywords as $kw) { if (stripos($lowerName, $kw) !== false) { $sentiment = 'positive'; break; } }
+                    if ($sentiment === 'neutral') foreach ($negativeKeywords as $kw) { if (stripos($lowerName, $kw) !== false) { $sentiment = 'negative'; break; } }
+
+                    if (!isset($allTopics[$name])) {
+                        $allTopics[$name] = ['name' => $name, 'total_volume' => 0, 'appearances' => 0, 'avg_rank' => 0, 'url' => $url, 'sentiment' => $sentiment, 'history' => []];
+                    } elseif ($allTopics[$name]['sentiment'] === 'neutral' && $sentiment !== 'neutral') {
+                        $allTopics[$name]['sentiment'] = $sentiment;
+                    }
+                    $allTopics[$name]['total_volume'] += $volume;
+                    $allTopics[$name]['appearances']++;
+                    $allTopics[$name]['avg_rank']     += $rank;
+                    $allTopics[$name]['history'][]     = ['date' => $date, 'datetime' => $datetime, 'rank' => $rank, 'volume' => $volume, 'time_ago' => $timeAgo, 'sentiment' => $sentiment];
+                }
+
+                if (!isset($trending[$date])) $trending[$date] = ['date' => $date, 'datetime' => $datetime, 'time_ago' => $timeAgo, 'topics' => []];
+
+                $twitterTopics = array_values(array_filter($period['data'], function ($topic) {
+                    if (!is_array($topic)) return false;
+                    $url = $topic['url'] ?? ''; $source = strtolower($topic['source'] ?? '');
+                    $isTwitter = stripos($url,'twitter.com')!==false || stripos($url,'x.com')!==false || in_array($source,['twitter','x','twit']);
+                    if ($url && $url !== '#') { if (stripos($url,'facebook.com')!==false || stripos($url,'youtube.com')!==false || stripos($url,'instagram.com')!==false || stripos($url,'tiktok.com')!==false) return false; }
+                    return $isTwitter || (!$url || $url === '#');
+                }));
+                $trending[$date]['topics'] = $twitterTopics;
+            }
+
+            return [$trending, $allTopics];
         }
 
         public function trendingWordCloudPage(Request $request)
@@ -3482,8 +3502,8 @@ public function mostEngagementData(Request $request)
             $author  = $item['author']['scr_name'] ?? $item['author_scr_name'] ?? $item['name'] ?? 'unknown';
             $content = $item['content'] ?? '';
             $posts[] = [
-                'name'          => $author,
-                'content'       => substr(strip_tags($content), 0, 150),
+                'name'          => \App\Services\MK\OfflineDateFallbackService::truncateClean((string) $author, 0),
+                'content'       => \App\Services\MK\OfflineDateFallbackService::truncateClean(strip_tags((string) $content), 150),
                 'view_cnt'      => (int) ($item['view_cnt'] ?? $item['views'] ?? 0),
                 'rt'            => (int) ($item['rt'] ?? $item['rt_count'] ?? $item['freq'] ?? 0),
                 'sentiment_str' => $item['sentiment_str'] ?? 'Neutral',
@@ -3503,8 +3523,8 @@ public function mostEngagementData(Request $request)
             $author     = $item['author']['scr_name'] ?? $item['author_scr_name'] ?? $item['name'] ?? 'unknown';
             $content    = $item['content'] ?? '';
             $retweets[] = [
-                'name'          => $author,
-                'content'       => substr(strip_tags($content), 0, 150),
+                'name'          => \App\Services\MK\OfflineDateFallbackService::truncateClean((string) $author, 0),
+                'content'       => \App\Services\MK\OfflineDateFallbackService::truncateClean(strip_tags((string) $content), 150),
                 'freq'          => (int) ($item['freq'] ?? $item['rt'] ?? 0),
                 'sentiment_str' => $item['sentiment_str'] ?? 'Neutral',
                 'date_created'  => substr($item['date_created'] ?? '', 0, 10),

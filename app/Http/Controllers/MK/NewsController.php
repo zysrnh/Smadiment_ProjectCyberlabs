@@ -1404,16 +1404,7 @@ public function articlesData(Request $request)
                         $rawMentions = $this->mkClient->mentions($projectId, $startDate, $endDate, 0, 23, true, $start, $rows);
                         $mentions    = $this->extractArray($rawMentions);
 
-                        $data = array_values(array_filter($mentions, function ($item) {
-                            $mt  = strtolower((string) ($item['media_type_id'] ?? $item['media_type'] ?? $item['tcode'] ?? ''));
-                            $id  = (string) ($item['id'] ?? $item['docid'] ?? '');
-                            $url = (string) ($item['url'] ?? '');
-                            return $mt === '3'
-                                || str_contains($mt, 'ig')
-                                || str_contains($mt, 'instagram')
-                                || str_starts_with($id, 'in-')
-                                || str_contains($url, 'instagram.com');
-                        }));
+                        $data = $this->filterMentionsByPlatform($mentions, 'instagram');
 
                         usort($data, fn($a, $b) =>
                             (int)($b['num_likes'] ?? $b['likes'] ?? $b['freq'] ?? 0)
@@ -1474,21 +1465,10 @@ public function articlesData(Request $request)
         }
 
         if (empty($posts)) {
-            $mentionsSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_1200', $startDate, $endDate)
-                         ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_500', $startDate, $endDate)
-                         ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions', $startDate, $endDate);
-            $rawList = is_array($mentionsSnap) ? ($mentionsSnap['data'] ?? (isset($mentionsSnap[0]) ? $mentionsSnap : [])) : [];
-            $posts = array_values(array_filter($rawList, function ($item) {
-                if (!is_array($item)) return false;
-                $mt  = strtolower((string) ($item['media_type_id'] ?? $item['media_type'] ?? $item['tcode'] ?? ''));
-                $id  = (string) ($item['id'] ?? $item['docid'] ?? '');
-                $url = (string) ($item['url'] ?? '');
-                return $mt === '3'
-                    || str_contains($mt, 'ig')
-                    || str_contains($mt, 'instagram')
-                    || str_starts_with($id, 'in-')
-                    || str_contains($url, 'instagram.com');
-            }));
+            $posts = $this->filterMentionsByPlatform(
+                $this->getSnapshotMentionsRaw($projectId, $startDate, $endDate),
+                'instagram'
+            );
         }
 
         if (empty($posts)) {
@@ -1520,9 +1500,13 @@ public function articlesData(Request $request)
 
     private function normaliseInstagram(array $item): array
     {
-        $handle    = $item['author_scr_name'] ?? $item['author_id'] ?? $item['username'] ?? '';
-        $name      = $item['author_name'] ?? $item['name'] ?? $handle;
-        $authorId  = $item['author_id'] ?? $handle;
+        $handle    = !empty($item['author_id']) ? (string) $item['author_id']
+                   : (!empty($item['author_scr_name']) ? (string) $item['author_scr_name']
+                   : (string) ($item['username'] ?? ''));
+        $name      = !empty($item['author_name']) ? (string) $item['author_name']
+                   : (!empty($item['author_scr_name']) ? (string) $item['author_scr_name']
+                   : (!empty($item['name']) ? (string) $item['name'] : $handle));
+        $authorId  = !empty($item['author_id']) ? (string) $item['author_id'] : $handle;
         $rawImage  = $item['avatar_url'] ?? $item['image'] ?? '';
 
         $avatarUrl = ($rawImage && str_starts_with($rawImage, 'http'))
@@ -1531,8 +1515,8 @@ public function articlesData(Request $request)
 
         return [
             '_platform'       => 'ig',
-            'media_type_id'   => '3',
-            'id'              => $item['id'] ?? $item['docid'] ?? '',
+            'media_type_id'   => '16',
+            'id'              => !empty($item['docid']) ? $item['docid'] : ($item['id'] ?? ''),
             'url'             => $item['url'] ?? '',
             'content'         => strip_tags($item['content'] ?? $item['caption'] ?? $item['name'] ?? ''),
             'author_name'     => $name,
@@ -1592,17 +1576,7 @@ public function articlesData(Request $request)
                         $rawMentions = $this->mkClient->mentions($projectId, $startDate, $endDate, 0, 23, true, $start, $rows);
                         $mentions    = $this->extractArray($rawMentions);
 
-                        $data = array_values(array_filter($mentions, function ($item) {
-                            $mt    = strtolower((string) ($item['media_type'] ?? ''));
-                            $tcode = strtolower((string) ($item['tcode'] ?? ''));
-                            $id    = (string) ($item['id'] ?? '');
-                            $url   = (string) ($item['url'] ?? '');
-                            return $mt === 'fb' || $mt === 'facebook'
-                                || str_starts_with($tcode, 'fb-')
-                                || str_starts_with($id, 'fb-')
-                                || str_contains($url, 'facebook.com')
-                                || str_contains($url, 'fb.com');
-                        }));
+                        $data = $this->filterMentionsByPlatform($mentions, 'facebook');
 
                         usort($data, fn($a, $b) =>
                             (int)($b['num_likes'] ?? $b['likes'] ?? 0)
@@ -1661,22 +1635,10 @@ public function articlesData(Request $request)
         }
 
         if (empty($posts)) {
-            $mentionsSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_1200', $startDate, $endDate)
-                         ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_500', $startDate, $endDate)
-                         ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions', $startDate, $endDate);
-            $rawList = is_array($mentionsSnap) ? ($mentionsSnap['data'] ?? (isset($mentionsSnap[0]) ? $mentionsSnap : [])) : [];
-            $posts = array_values(array_filter($rawList, function ($item) {
-                if (!is_array($item)) return false;
-                $mt    = strtolower((string) ($item['media_type'] ?? ''));
-                $tcode = strtolower((string) ($item['tcode'] ?? ''));
-                $id    = (string) ($item['id'] ?? '');
-                $url   = (string) ($item['url'] ?? '');
-                return $mt === 'fb' || $mt === 'facebook'
-                    || str_starts_with($tcode, 'fb-')
-                    || str_starts_with($id, 'fb-')
-                    || str_contains($url, 'facebook.com')
-                    || str_contains($url, 'fb.com');
-            }));
+            $posts = $this->filterMentionsByPlatform(
+                $this->getSnapshotMentionsRaw($projectId, $startDate, $endDate),
+                'facebook'
+            );
         }
 
         if (empty($posts)) {
@@ -1880,17 +1842,7 @@ public function articlesData(Request $request)
                         $rawMentions = $this->mkClient->mentions($projectId, $startDate, $endDate, 0, 23, true, $start, $rows);
                         $mentions    = $this->extractArray($rawMentions);
 
-                        $data = array_values(array_filter($mentions, function ($item) {
-                            $mt  = strtolower((string) ($item['media_type_id'] ?? $item['media_type'] ?? $item['tcode'] ?? ''));
-                            $id  = (string) ($item['id'] ?? $item['docid'] ?? '');
-                            $url = (string) ($item['url'] ?? '');
-                            return $mt === '4'
-                                || str_contains($mt, 'ytb')
-                                || str_contains($mt, 'youtube')
-                                || str_starts_with($id, 'yt-')
-                                || str_contains($url, 'youtube.com')
-                                || str_contains($url, 'youtu.be');
-                        }));
+                        $data = $this->filterMentionsByPlatform($mentions, 'youtube');
 
                         usort($data, fn($a, $b) =>
                             (int)($b['num_likes'] ?? 0) - (int)($a['num_likes'] ?? 0)
@@ -1929,6 +1881,60 @@ public function articlesData(Request $request)
         }
     }
 
+    /**
+     * Load raw mentions items from cached DB snapshots for offline platform fallback.
+     */
+    private function getSnapshotMentionsRaw(int $projectId, ?string $startDate, ?string $endDate): array
+    {
+        $mentionsSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_1200', $startDate, $endDate)
+                     ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_2000', $startDate, $endDate)
+                     ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_500', $startDate, $endDate)
+                     ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions', $startDate, $endDate);
+        return is_array($mentionsSnap) ? ($mentionsSnap['data'] ?? (isset($mentionsSnap[0]) ? $mentionsSnap : [])) : [];
+    }
+
+    /**
+     * Filter mention items by Drone Emprit platform identifiers without short-circuiting docid/media_type.
+     */
+    private function filterMentionsByPlatform(array $items, string $platform): array
+    {
+        return array_values(array_filter($items, function ($item) use ($platform) {
+            if (!is_array($item)) return false;
+
+            $mtId   = strtolower((string) ($item['media_type_id'] ?? ''));
+            $mtName = strtolower((string) ($item['media_type'] ?? $item['media_type_name'] ?? $item['tcode'] ?? ''));
+            $tcode  = strtolower((string) ($item['tcode'] ?? ''));
+            $docId  = strtolower((string) ($item['docid'] ?? ''));
+            $id     = strtolower((string) ($item['id'] ?? ''));
+            $url    = strtolower((string) ($item['url'] ?? ''));
+
+            return match ($platform) {
+                'instagram' => $mtId === '16'
+                    || str_contains($mtName, 'ig')
+                    || str_contains($mtName, 'instagram')
+                    || str_starts_with($docId, 'in-')
+                    || str_starts_with($id, 'in-')
+                    || str_contains($url, 'instagram.com'),
+                'facebook' => $mtId === '4'
+                    || $mtName === 'fb'
+                    || str_contains($mtName, 'facebook')
+                    || str_starts_with($tcode, 'fb-')
+                    || str_starts_with($docId, 'fb-')
+                    || str_starts_with($id, 'fb-')
+                    || str_contains($url, 'facebook.com')
+                    || str_contains($url, 'fb.com'),
+                'youtube' => $mtId === '13'
+                    || str_contains($mtName, 'ytb')
+                    || str_contains($mtName, 'youtube')
+                    || str_starts_with($docId, 'yt-')
+                    || str_starts_with($id, 'yt-')
+                    || str_contains($url, 'youtube.com')
+                    || str_contains($url, 'youtu.be'),
+                default => false,
+            };
+        }));
+    }
+
     protected function getYoutubeSnapshotFallback(int $projectId, string $sub = 'postbyview', int $rows = 300, ?string $startDate = null, ?string $endDate = null): array
     {
         if ($startDate && $endDate) {
@@ -1948,22 +1954,10 @@ public function articlesData(Request $request)
         }
 
         if (empty($posts)) {
-            $mentionsSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_1200', $startDate, $endDate)
-                         ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_500', $startDate, $endDate)
-                         ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions', $startDate, $endDate);
-            $rawList = is_array($mentionsSnap) ? ($mentionsSnap['data'] ?? (isset($mentionsSnap[0]) ? $mentionsSnap : [])) : [];
-            $posts = array_values(array_filter($rawList, function ($item) {
-                if (!is_array($item)) return false;
-                $mt  = strtolower((string) ($item['media_type_id'] ?? $item['media_type'] ?? $item['tcode'] ?? ''));
-                $id  = (string) ($item['id'] ?? $item['docid'] ?? '');
-                $url = (string) ($item['url'] ?? '');
-                return $mt === '4'
-                    || str_contains($mt, 'ytb')
-                    || str_contains($mt, 'youtube')
-                    || str_starts_with($id, 'yt-')
-                    || str_contains($url, 'youtube.com')
-                    || str_contains($url, 'youtu.be');
-            }));
+            $posts = $this->filterMentionsByPlatform(
+                $this->getSnapshotMentionsRaw($projectId, $startDate, $endDate),
+                'youtube'
+            );
         }
 
         if (empty($posts)) {
@@ -2387,8 +2381,8 @@ public function aiAnalysisData(Request $request)
                     $narasumber = trim($q['Narasumber'] ?? $q['narasumber'] ?? $q['source'] ?? $q['speaker'] ?? '');
                     if ($kutipan) {
                         $quotes[] = [
-                            'text'   => substr($kutipan, 0, 200),
-                            'source' => $narasumber,
+                            'text'   => \App\Services\MK\OfflineDateFallbackService::truncateClean((string) $kutipan, 200),
+                            'source' => \App\Services\MK\OfflineDateFallbackService::truncateClean((string) $narasumber, 0),
                         ];
                     }
                 }
@@ -2400,11 +2394,11 @@ public function aiAnalysisData(Request $request)
             $rawCont  = $article['content'] ?? $article['description'] ?? $article['summary'] ?? '';
 
             $parsedArticles[] = [
-                'title'     => substr(strip_tags((string) $rawTitle), 0, 140),
-                'publisher' => substr((string) $rawPub, 0, 50),
+                'title'     => \App\Services\MK\OfflineDateFallbackService::truncateClean(strip_tags((string) $rawTitle), 140),
+                'publisher' => \App\Services\MK\OfflineDateFallbackService::truncateClean((string) $rawPub, 50),
                 'date'      => substr((string) $rawDate, 0, 10),
                 'sentiment' => $bucket,
-                'content'   => substr(strip_tags((string) $rawCont), 0, 250),
+                'content'   => \App\Services\MK\OfflineDateFallbackService::truncateClean(strip_tags((string) $rawCont), 250),
                 'quotes'    => $quotes,
                 'url'       => $article['url'] ?? $article['link'] ?? '',
             ];
