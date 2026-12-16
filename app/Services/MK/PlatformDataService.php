@@ -121,36 +121,35 @@ class PlatformDataService
             }
         }
 
-        // Supplement sentiment from dedicated API or DB Daily Sentiments
+        // Resolve sentiment from local DB Daily Sentiments / multi-month snapshots first
         try {
-            $raw = $this->client->sentimentTotal($projectId, $startDate, $endDate);
-            $parsed = $this->parseSentiment($raw);
-            if (!empty($parsed) && array_sum($parsed) > 0) {
-                $sentiment = $parsed;
+            $sDate = $startDate ?: now()->subDays(30)->format('Y-m-d');
+            $eDate = $endDate   ?: now()->format('Y-m-d');
+            $row = ProjectDailySentiment::where('project_id', (int) $projectId)
+                ->whereBetween('date', [$sDate, $eDate])
+                ->selectRaw('SUM(positive) as pos, SUM(negative) as neg, SUM(neutral) as neu')
+                ->first();
+            if ($row) {
+                $pos = (int) ($row->pos ?? 0);
+                $neg = (int) ($row->neg ?? 0);
+                $neu = (int) ($row->neu ?? 0);
+                if ($pos + $neg + $neu > 0) {
+                    $sentiment = ['positive' => $pos, 'negative' => $neg, 'neutral' => $neu];
+                }
             }
-        } catch (\Throwable $e) {
-            Log::warning("PlatformDataService: sentimentTotal API failed for {$projectId}: {$e->getMessage()}");
+        } catch (\Throwable $dbErr) {
+            Log::warning("PlatformDataService: DB sentiment lookup error: {$dbErr->getMessage()}");
         }
 
-        // Database Fallback for authentic official totals before falling back to sampled posts
         if (array_sum($sentiment) === 0) {
             try {
-                $sDate = $startDate ?: now()->subDays(30)->format('Y-m-d');
-                $eDate = $endDate   ?: now()->format('Y-m-d');
-                $row = ProjectDailySentiment::where('project_id', (int)$projectId)
-                    ->whereBetween('date', [$sDate, $eDate])
-                    ->selectRaw('SUM(positive) as pos, SUM(negative) as neg, SUM(neutral) as neu')
-                    ->first();
-                if ($row) {
-                    $pos = (int) ($row->pos ?? 0);
-                    $neg = (int) ($row->neg ?? 0);
-                    $neu = (int) ($row->neu ?? 0);
-                    if ($pos + $neg + $neu > 0) {
-                        $sentiment = ['positive' => $pos, 'negative' => $neg, 'neutral' => $neu];
-                    }
+                $raw = $this->client->sentimentTotal($projectId, $startDate, $endDate);
+                $parsed = $this->parseSentiment($raw);
+                if (!empty($parsed) && array_sum($parsed) > 0) {
+                    $sentiment = $parsed;
                 }
-            } catch (\Throwable $dbErr) {
-                Log::warning("PlatformDataService: DB sentiment fallback error: {$dbErr->getMessage()}");
+            } catch (\Throwable $e) {
+                Log::warning("PlatformDataService: sentimentTotal API failed for {$projectId}: {$e->getMessage()}");
             }
         }
 
@@ -173,17 +172,14 @@ class PlatformDataService
     public function getNewsData(string $projectId, ?string $startDate, ?string $endDate): array
     {
         return $this->cached($projectId, 'news', $startDate, $endDate, function () use ($projectId, $startDate, $endDate) {
-            $items = [];
-            try {
-                $raw   = $this->client->articles($projectId, 'doc', $startDate, $endDate, 0, 23, 0, self::LIMIT, true);
-                $items = $this->toArray($raw);
-            } catch (\Throwable $e) {
-                $items = [];
-            }
-
-            // Database Snapshot Fallback
+            $items = $this->getSnapshotItems($projectId, 'news', $startDate, $endDate);
             if (empty($items)) {
-                $items = $this->getSnapshotItems($projectId, 'news', $startDate, $endDate);
+                try {
+                    $raw   = $this->client->articles($projectId, 'doc', $startDate, $endDate, 0, 23, 0, self::LIMIT, true);
+                    $items = $this->toArray($raw);
+                } catch (\Throwable $e) {
+                    $items = [];
+                }
             }
 
             return array_map(fn ($a) => $this->normalizeItem($projectId, 'news', [
@@ -206,36 +202,22 @@ class PlatformDataService
     public function getTwitterData(string $projectId, ?string $startDate, ?string $endDate): array
     {
         return $this->cached($projectId, 'twitter', $startDate, $endDate, function () use ($projectId, $startDate, $endDate) {
-            $items = [];
-            try {
-                $raw   = $this->client->mostStatus($projectId, 'twitter', $startDate, $endDate, 0, 23, self::LIMIT, 'postbyview');
-                $items = $this->toArray($raw);
-
-                if (empty($items)) {
-                    $raw   = $this->client->mostStatus($projectId, 'twitter', $startDate, $endDate, 0, 23, self::LIMIT, 'postbyrt');
-                    $items = $this->toArray($raw);
-                }
-
-                if (empty($items)) {
-                    $raw   = $this->client->mostRetweets($projectId, $startDate, $endDate);
-                    $items = array_slice($this->toArray($raw), 0, self::LIMIT);
-                }
-
-                if (empty($items)) {
-                    $raw      = $this->client->mentions($projectId, $startDate, $endDate, 0, 23, true, 0, self::LIMIT);
-                    $allItems = $this->toArray($raw);
-                    $items    = array_values(array_filter($allItems, function ($item) {
-                        $tc = strtolower($item['tcode'] ?? $item['media_type'] ?? $item['media'] ?? '');
-                        return str_starts_with($tc, 'tw') || in_array($tc, ['twitter', 'x', 'rt']);
-                    }));
-                }
-            } catch (\Throwable $e) {
-                $items = [];
-            }
-
-            // Database Snapshot Fallback
+            $items = $this->getSnapshotItems($projectId, 'twitter', $startDate, $endDate);
             if (empty($items)) {
-                $items = $this->getSnapshotItems($projectId, 'twitter', $startDate, $endDate);
+                try {
+                    $raw   = $this->client->mostStatus($projectId, 'twitter', $startDate, $endDate, 0, 23, self::LIMIT, 'postbyview');
+                    $items = $this->toArray($raw);
+                    if (empty($items)) {
+                        $raw   = $this->client->mostStatus($projectId, 'twitter', $startDate, $endDate, 0, 23, self::LIMIT, 'postbyrt');
+                        $items = $this->toArray($raw);
+                    }
+                    if (empty($items)) {
+                        $raw   = $this->client->mostRetweets($projectId, $startDate, $endDate);
+                        $items = array_slice($this->toArray($raw), 0, self::LIMIT);
+                    }
+                } catch (\Throwable $e) {
+                    $items = [];
+                }
             }
 
             return array_map(fn ($t) => $this->normalizeItem($projectId, 'twitter', [
@@ -263,17 +245,14 @@ class PlatformDataService
     public function getFacebookData(string $projectId, ?string $startDate, ?string $endDate): array
     {
         return $this->cached($projectId, 'facebook', $startDate, $endDate, function () use ($projectId, $startDate, $endDate) {
-            $items = [];
-            try {
-                $raw   = $this->client->fbTopStatus($projectId, $startDate, $endDate, 0, 23, self::LIMIT, 'fblike');
-                $items = $this->toArray($raw);
-            } catch (\Throwable $e) {
-                $items = [];
-            }
-
-            // Database Snapshot Fallback
+            $items = $this->getSnapshotItems($projectId, 'facebook', $startDate, $endDate);
             if (empty($items)) {
-                $items = $this->getSnapshotItems($projectId, 'facebook', $startDate, $endDate);
+                try {
+                    $raw   = $this->client->fbTopStatus($projectId, $startDate, $endDate, 0, 23, self::LIMIT, 'fblike');
+                    $items = $this->toArray($raw);
+                } catch (\Throwable $e) {
+                    $items = [];
+                }
             }
 
             return array_map(fn ($p) => $this->normalizeItem($projectId, 'facebook', [
@@ -301,17 +280,14 @@ class PlatformDataService
     public function getInstagramData(string $projectId, ?string $startDate, ?string $endDate): array
     {
         return $this->cached($projectId, 'instagram', $startDate, $endDate, function () use ($projectId, $startDate, $endDate) {
-            $items = [];
-            try {
-                $raw   = $this->client->igTopStatus($projectId, $startDate, $endDate, 0, 23, self::LIMIT, 'postbylike');
-                $items = $this->toArray($raw);
-            } catch (\Throwable $e) {
-                $items = [];
-            }
-
-            // Database Snapshot Fallback
+            $items = $this->getSnapshotItems($projectId, 'instagram', $startDate, $endDate);
             if (empty($items)) {
-                $items = $this->getSnapshotItems($projectId, 'instagram', $startDate, $endDate);
+                try {
+                    $raw   = $this->client->igTopStatus($projectId, $startDate, $endDate, 0, 23, self::LIMIT, 'postbylike');
+                    $items = $this->toArray($raw);
+                } catch (\Throwable $e) {
+                    $items = [];
+                }
             }
 
             return array_map(fn ($p) => $this->normalizeItem($projectId, 'instagram', [
@@ -339,17 +315,14 @@ class PlatformDataService
     public function getYoutubeData(string $projectId, ?string $startDate, ?string $endDate): array
     {
         return $this->cached($projectId, 'youtube', $startDate, $endDate, function () use ($projectId, $startDate, $endDate) {
-            $items = [];
-            try {
-                $raw   = $this->client->ytbTopStatus($projectId, $startDate, $endDate, 0, 23, self::LIMIT, 'postbyview');
-                $items = $this->toArray($raw);
-            } catch (\Throwable $e) {
-                $items = [];
-            }
-
-            // Database Snapshot Fallback
+            $items = $this->getSnapshotItems($projectId, 'youtube', $startDate, $endDate);
             if (empty($items)) {
-                $items = $this->getSnapshotItems($projectId, 'youtube', $startDate, $endDate);
+                try {
+                    $raw   = $this->client->ytbTopStatus($projectId, $startDate, $endDate, 0, 23, self::LIMIT, 'postbyview');
+                    $items = $this->toArray($raw);
+                } catch (\Throwable $e) {
+                    $items = [];
+                }
             }
 
             return array_map(fn ($v) => $this->normalizeItem($projectId, 'youtube', [
@@ -377,17 +350,14 @@ class PlatformDataService
     public function getTiktokData(string $projectId, ?string $startDate, ?string $endDate): array
     {
         return $this->cached($projectId, 'tiktok', $startDate, $endDate, function () use ($projectId, $startDate, $endDate) {
-            $items = [];
-            try {
-                $raw   = $this->client->tiktokTopStatus($projectId, $startDate, $endDate, 0, 23, self::LIMIT, 'postbylike');
-                $items = $this->toArray($raw);
-            } catch (\Throwable $e) {
-                $items = [];
-            }
-
-            // Database Snapshot Fallback
+            $items = $this->getSnapshotItems($projectId, 'tiktok', $startDate, $endDate);
             if (empty($items)) {
-                $items = $this->getSnapshotItems($projectId, 'tiktok', $startDate, $endDate);
+                try {
+                    $raw   = $this->client->tiktokTopStatus($projectId, $startDate, $endDate, 0, 23, self::LIMIT, 'postbylike');
+                    $items = $this->toArray($raw);
+                } catch (\Throwable $e) {
+                    $items = [];
+                }
             }
 
             return array_map(fn ($p) => $this->normalizeItem($projectId, 'tiktok', [

@@ -82,7 +82,7 @@ function clearActivePrompt() {
 // ═══════════════════════════════════════════════════════════════════
 // STATE
 // ═══════════════════════════════════════════════════════════════════
-let chatHistory = [], isLoading = false, cachedDataset = null, dataReady = false, preloadPromise = null;
+let chatHistory = [], isLoading = false, cachedDataset = null, cachedRawData = null, dataReady = false, preloadPromise = null;
 
 document.addEventListener('DOMContentLoaded', () => {
     renderSidebar();
@@ -101,6 +101,10 @@ function preloadProjectData() {
             const json = await res.json();
             if (!json.success) throw new Error(json.error || 'Gagal memuat data');
             cachedDataset = json.data.text_dataset ?? json.data.dataset;
+            cachedRawData = {
+                summary: json.data.summary || {},
+                dataset: Array.isArray(json.data.dataset) ? json.data.dataset.slice(0, 120) : [],
+            };
             dataReady     = true;
             const s   = json.data.summary || {};
             const pos = s.sentiment?.positive ?? s.total_positive ?? 0;
@@ -111,12 +115,13 @@ function preloadProjectData() {
             const pctPos = s.pct_positive ?? Math.round((pos/tot)*100);
             const pctNeg = s.pct_negative ?? Math.round((neg/tot)*100);
             setReady(
-                `${Number(posts).toLocaleString('id-ID')} posts · +${pctPos}% / -${pctNeg}% · ${START_DATE} → ${END_DATE}`
+                `${Number(posts).toLocaleString('id-ID')} items · +${pctPos}% / -${pctNeg}% · DB Lokal (${START_DATE} → ${END_DATE})`
             );
         } catch (err) {
             cachedDataset = `Project ID: ${PROJECT_ID}, Platform: ${PLATFORM}, Periode: ${START_DATE} s/d ${END_DATE}`;
+            cachedRawData = null;
             dataReady = true;
-            setReady('Data live siap — mode analisis aktif', false);
+            setReady('Mode DB Lokal aktif', false);
         }
     })();
     return preloadPromise;
@@ -135,8 +140,9 @@ function isAnalyticalMessage(text) {
 async function sendMessage() {
     if (isLoading) return;
     const chatInput = document.getElementById('chatInput').value.trim();
-    let promptText = '', displayLabel = '';
+    let promptText = '', displayLabel = '', usedPromptKey = '';
     if (activeChip && PROMPTS[activeChip]) {
+        usedPromptKey = activeChip;
         promptText   = chatInput || PROMPTS[activeChip].text;
         displayLabel = PROMPTS[activeChip].label;
     } else if (chatInput) {
@@ -194,7 +200,17 @@ async function sendMessage() {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf },
             credentials: 'same-origin',
-            body: JSON.stringify({ max_tokens: 8192, system: buildSystemPrompt(), messages: chatHistory }),
+            body: JSON.stringify({
+                max_tokens: 8192,
+                system: buildSystemPrompt(),
+                messages: chatHistory,
+                prompt_key: usedPromptKey,
+                project_id: PROJECT_ID,
+                start_date: START_DATE,
+                end_date: END_DATE,
+                platform: PLATFORM,
+                raw_dataset: cachedRawData,
+            }),
         });
         const data = await res.json();
         typingEl.remove();

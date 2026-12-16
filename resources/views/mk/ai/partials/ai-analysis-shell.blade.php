@@ -34,8 +34,8 @@
             <div class="ai-header-left">
                 <div class="ai-avatar" style="background:{{ $pColor }};">{!! $pIcon !!}</div>
                 <div class="ai-header-info">
-                    <h4>{{ $pName }} AI Research</h4>
-                    <p id="headerSubtitle">{{ $projectId ?? '-' }} &middot; {{ $startDate ?? '-' }} to {{ $endDate ?? '-' }}</p>
+                    <h4>{{ $pName }} Database Research</h4>
+                    <p id="headerSubtitle">{{ $projectId ?? '-' }} &middot; {{ $startDate ?? '-' }} to {{ $endDate ?? '-' }} &middot; Pure DB Mode</p>
                 </div>
             </div>
             <div class="ai-header-right">

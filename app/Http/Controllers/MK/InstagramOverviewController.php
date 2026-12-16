@@ -1666,110 +1666,14 @@ class InstagramOverviewController extends Controller
     }
 
     // ─────────────────────────────────────────────────────
-    // AI PROXY (Gemini — sama persis dengan FB)
+    // AI PROXY (Pure Local DB Analysis)
     // ─────────────────────────────────────────────────────
 
     public function aiAnalysisProxy(Request $request)
     {
         try {
-            $apiKey = env('GEMINI_API_KEY');
-
-            if (!$apiKey) {
-                return response()->json(['error' => 'GEMINI_API_KEY belum diset di .env'], 500);
-            }
-
-            $messages  = $request->input('messages', []);
-            $system    = $request->input('system', '');
-            $maxTokens = (int) $request->input('max_tokens', 8192);
-
-            if (empty($messages)) {
-                return response()->json(['error' => 'Messages tidak boleh kosong'], 400);
-            }
-
-            $contents   = [];
-            $firstAdded = false;
-
-            foreach ($messages as $msg) {
-                $role    = $msg['role'] === 'assistant' ? 'model' : 'user';
-                $content = $msg['content'];
-
-                if (!$firstAdded && $role === 'user' && !empty($system)) {
-                    $content    = $system . "\n\n---\n\n" . $content;
-                    $firstAdded = true;
-                }
-
-                $contents[] = [
-                    'role'  => $role,
-                    'parts' => [['text' => $content]],
-                ];
-            }
-
-            $models = [
-                'gemini-2.5-flash',
-                'gemini-3.5-flash',
-                'gemini-3.6-flash',
-                'gemini-3.5-flash-lite',
-                'gemini-flash-lite-latest',
-                'gemini-flash-latest',
-            ];
-
-            $text      = '';
-            $usedModel = '';
-
-            foreach ($models as $model) {
-                $endpoint = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key={$apiKey}";
-
-                try {
-                    $response = \Illuminate\Support\Facades\Http::withHeaders([
-                        'Content-Type' => 'application/json',
-                    ])->timeout(60)->post($endpoint, [
-                        'contents'         => $contents,
-                        'generationConfig' => [
-                            'maxOutputTokens' => 8192,
-                            'temperature'     => 0.7,
-                        ],
-                    ]);
-
-                    if ($response->status() === 429) {
-                        Log::warning("Gemini {$model} quota exceeded");
-                        continue;
-                    }
-
-                    if ($response->status() === 404) {
-                        Log::warning("Gemini {$model} not found");
-                        continue;
-                    }
-
-                    if ($response->failed()) {
-                        Log::error('Gemini Error', ['model' => $model, 'status' => $response->status()]);
-                        continue;
-                    }
-
-                    $data = $response->json();
-                    $text = $data['candidates'][0]['content']['parts'][0]['text'] ?? '';
-
-                    if (!empty($text)) {
-                        $usedModel = $model;
-                        Log::info("✅ Gemini OK (Instagram)", ['model' => $model]);
-                        break;
-                    }
-
-                } catch (\Exception $e) {
-                    Log::warning("Gemini {$model} error: " . $e->getMessage());
-                    continue;
-                }
-            }
-
-            if (empty($text)) {
-                return response()->json(['error' => 'Semua model Gemini tidak tersedia. Coba lagi.'], 429);
-            }
-
-            return response()->json([
-                'content' => [['type' => 'text', 'text' => $text]],
-                'model'   => $usedModel,
-            ]);
-
-        } catch (\Exception $e) {
+            return app(\App\Services\MK\LocalDbAnalysisService::class)->handleProxyRequest($request, 'Instagram');
+        } catch (\Throwable $e) {
             Log::error('IG AI Proxy Error', ['error' => $e->getMessage()]);
             return response()->json(['error' => $e->getMessage()], 500);
         }

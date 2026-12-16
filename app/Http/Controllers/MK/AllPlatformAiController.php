@@ -118,36 +118,13 @@ class AllPlatformAiController extends Controller
     }
 
     // =========================================================================
-    // PROXY — Gemini AI
+    // PROXY — Pure Local DB Analysis
     // =========================================================================
 
     public function proxy(Request $request): JsonResponse
     {
         try {
-            $apiKey = env('GEMINI_API_KEY');
-            if (!$apiKey) {
-                return response()->json(['error' => 'GEMINI_API_KEY is not configured.'], 500);
-            }
-
-            $messages  = $request->input('messages', []);
-            $system    = $request->input('system', '');
-            $maxTokens = (int) $request->input('max_tokens', 8192);
-
-            if (empty($messages)) {
-                return response()->json(['error' => 'messages must not be empty.'], 400);
-            }
-
-            [$text, $usedModel] = $this->callGemini($apiKey, $messages, $system, $maxTokens);
-
-            if (empty($text)) {
-                return response()->json(['error' => 'All Gemini models are unavailable or quota exhausted.'], 429);
-            }
-
-            return response()->json([
-                'content' => [['type' => 'text', 'text' => $text]],
-                'model'   => $usedModel,
-            ]);
-
+            return app(\App\Services\MK\LocalDbAnalysisService::class)->handleProxyRequest($request, 'All Platform');
         } catch (\Throwable $e) {
             Log::error('AllPlatformAi proxy error', ['error' => $e->getMessage()]);
             return response()->json(['error' => $e->getMessage()], 500);
@@ -287,76 +264,5 @@ class AllPlatformAiController extends Controller
         $lines[] = '=== END DATASET ===';
 
         return implode("\n", $lines);
-    }
-
-    /**
-     * Call Gemini API with a model fallback chain.
-     *
-     * @return array{string, string} [responseText, modelUsed]
-     */
-    private function callGemini(string $apiKey, array $messages, string $system, int $maxTokens): array
-    {
-        // Build Gemini-compatible contents array.
-        $contents   = [];
-        $firstAdded = false;
-
-        foreach ($messages as $msg) {
-            $role    = $msg['role'] === 'assistant' ? 'model' : 'user';
-            $content = $msg['content'];
-
-            // Prepend system prompt to the first user message.
-            if (!$firstAdded && $role === 'user' && $system !== '') {
-                $content    = $system . "\n\n---\n\n" . $content;
-                $firstAdded = true;
-            }
-
-            $contents[] = ['role' => $role, 'parts' => [['text' => $content]]];
-        }
-
-        $models = [
-            'gemini-2.5-flash',
-            'gemini-3.5-flash',
-            'gemini-3.6-flash',
-            'gemini-3.5-flash-lite',
-            'gemini-flash-lite-latest',
-            'gemini-flash-latest',
-        ];
-
-        foreach ($models as $model) {
-            $endpoint = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key={$apiKey}";
-
-            try {
-                $response = Http::withHeaders(['Content-Type' => 'application/json'])
-                    ->timeout(60)
-                    ->post($endpoint, [
-                        'contents'         => $contents,
-                        'generationConfig' => [
-                            'maxOutputTokens' => $maxTokens,
-                            'temperature'     => 0.7,
-                        ],
-                    ]);
-
-                if (in_array($response->status(), [404, 429])) {
-                    Log::warning("Gemini {$model} skipped", ['status' => $response->status()]);
-                    continue;
-                }
-
-                if ($response->failed()) {
-                    Log::warning("Gemini {$model} failed", ['status' => $response->status()]);
-                    continue;
-                }
-
-                $text = $response->json('candidates.0.content.parts.0.text', '');
-                if ($text !== '') {
-                    Log::info("Gemini OK", ['model' => $model]);
-                    return [$text, $model];
-                }
-
-            } catch (\Throwable $e) {
-                Log::warning("Gemini {$model} exception", ['error' => $e->getMessage()]);
-            }
-        }
-
-        return ['', ''];
     }
 }
