@@ -43,8 +43,8 @@
     .kpi-icon-bg { width:48px;height:48px;border-radius:12px;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.2);font-size:24px;color:#fff;flex-shrink:0; }
 
     /* ══ Chart Container ══ */
-    .tm-chart-wrap { position:relative;min-height:500px; }
-    .wordcloud-container { min-height:560px;height:560px;position:relative;background:linear-gradient(135deg,#ffffff 0%,#f8fafc 100%);border-radius:var(--radius);display:flex;align-items:center;justify-content:center;overflow:hidden; }
+    .tm-chart-wrap { position:relative;min-height:460px; }
+    .wordcloud-container { min-height:490px;height:490px;position:relative;background:linear-gradient(135deg,#ffffff 0%,#f8fafc 100%);border-radius:var(--radius);display:flex;align-items:center;justify-content:center;overflow:hidden; }
     #wordCloudChart { width:100%!important;height:100%!important;cursor:pointer;position:absolute;top:0;left:0;z-index:1; }
     .wordcloud-hint { position:absolute;bottom:12px;right:16px;z-index:2;display:none;align-items:center;gap:5px;font-size:11px;color:var(--slate-400);pointer-events:none; }
     .wordcloud-hint i { font-size:13px; }
@@ -120,7 +120,9 @@
     .export-toast.error{background:#991b1b}
 
     @media(max-width:768px) {
-      .wordcloud-container { min-height:480px;height:480px; }
+      .wordcloud-container { min-height:380px;height:380px; }
+      .bar-chart-wrapper, .pie-chart-wrapper { height:360px; }
+      .tm-switch-btn { padding:5px 10px;font-size:11px; }
     }
   </style>
 @endsection
@@ -136,7 +138,7 @@
   <div id="pageExportArea">
 
    {{-- ══ KPI Cards ══ --}}
-<div class="row mb-3">
+<div class="row g-3 mb-3">
   <div class="col-md-4">
     <div class="card h-100 text-white kpi-card-hover fade-up fade-up-d1" style="background:#06B6D4;">
       <div class="card-body">
@@ -169,9 +171,9 @@
     <div class="card h-100 text-white kpi-card-hover fade-up fade-up-d2" style="background:#4CAF50;">
       <div class="card-body">
         <div class="d-flex align-items-center">
-          <div class="flex-grow-1">
+          <div class="flex-grow-1" style="min-width:0;">
             <p class="mb-1 text-white text-opacity-75 f-12">Top Topic</p>
-            <h3 class="mb-0 text-white f-w-300" id="statTopTopic" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:190px;">—</h3>
+            <h3 class="mb-0 text-white f-w-300" id="statTopTopic" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">—</h3>
             <p class="mb-0 mt-2 text-white text-opacity-75 f-12"><i class="ph ph-trend-up me-1"></i>Most mentioned</p>
           </div>
           <div class="flex-shrink-0 ms-3"><div class="kpi-icon-bg"><i class="ph ph-star"></i></div></div>
@@ -412,15 +414,21 @@
 
       function _cleanWord(str) {
         if (!str) return '';
+        if (/ð(?:Ÿ|[\u0080-\u02FF])|â[^\p{L}\p{N}\s]|ï¸|\uFFFD/u.test(str)) return '';
         const txt = document.createElement('textarea');
         txt.innerHTML = str;
         let val = txt.value || str;
         val = val.replace(/&[a-zA-Z0-9#]+;/g, ' ')
                  .replace(/<[^>]*>/g, ' ')
+                 .replace(/[\p{So}\p{Cs}\uFE0E\uFE0F\u200D]+/gu, ' ')
                  .replace(/[#@_]/g, ' ')
                  .replace(/^[\s\-–—,.;:!?_"'`()\[\]{}]+|[\s\-–—,.;:!?_"'`()\[\]{}]+$/g, '')
                  .replace(/\s+/g, ' ')
                  .trim();
+        if (!val || val.length < 2) return '';
+        if (!val.includes(' ') && /^(?=.{7,18}$)(?=.*[a-z])(?=.*[A-Z])(?:.*[A-Z].*[a-z].*[A-Z].*[a-z]*[A-Z]|.*\d.*[A-Za-z]|.*[A-Za-z].*\d)/.test(val) && !/^[A-Z][a-z]+[A-Z]{2,}$/.test(val)) {
+          return '';
+        }
         return val;
       }
 
@@ -433,17 +441,21 @@
         loadingEl.style.display = 'none';
         chartDiv.style.display  = 'block';
         hintEl.style.display    = 'flex';
-        const top      = topics.slice(0, 100);
+        const top      = topics.slice(0, 120);
         const primary  = getPrimary();
+        const isMobile = window.innerWidth < 640;
         const colors   = [primary,'#0284c7','#10B981','#8b5cf6','#f59e0b','#ef4444','#06b6d4','#6366f1','#ec4899','#14b8a6','#f97316'];
         const wordData = top.map(t => {
           const cleanName = _cleanWord(t.name);
+          if (!cleanName || /^[\d\W_]+$/.test(cleanName)) return null;
           return {
-            name  : cleanName || t.name,
-            value : Math.pow(t.count, 0.55),
+            name  : cleanName,
+            value : Math.pow(Math.max(1, t.count), 0.45),
             _topic: t,
           };
-        }).filter(w => w.name && w.name.length >= 2 && !/^[\d\W_]+$/.test(w.name));
+        }).filter(Boolean);
+
+        if (!wordData.length) { _showEmpty('Tidak ada topik bersih untuk periode ini.'); return; }
 
         if (wordCloudInst) wordCloudInst.dispose();
         wordCloudInst = echarts.init(chartDiv, null, { renderer:'canvas', devicePixelRatio:window.devicePixelRatio || 1 });
@@ -460,9 +472,10 @@
           },
           series:[{
             type:'wordCloud', shape:'circle', keepAspect:false, left:'center', top:'center',
-            width:'98%', height:'98%', right:null, bottom:null,
-            sizeRange:[22, 85], rotationRange:[-30, 30], rotationStep:30, gridSize:8,
-            drawOutOfBound:false, layoutAnimation:true,
+            width:'96%', height:'94%', right:null, bottom:null,
+            sizeRange: isMobile ? [12, 42] : [14, 62],
+            rotationRange:[-15, 15], rotationStep:15, gridSize: isMobile ? 5 : 6,
+            drawOutOfBound:false, shrinkToFit:true, layoutAnimation:false,
             textStyle:{ fontFamily:'Poppins, Inter, sans-serif', fontWeight:'600', color:()=>colors[Math.floor(Math.random()*colors.length)] },
             emphasis:{ focus:'self', textStyle:{ textShadowBlur:10, textShadowColor:'rgba(0,0,0,0.3)', fontWeight:'bold' } },
             data:wordData,
