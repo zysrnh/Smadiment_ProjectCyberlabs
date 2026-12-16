@@ -68,6 +68,35 @@ class OfflineDateFallbackService
             ];
         }
 
+        // Cross-month queries (up to 3 months): aggregate canonical monthly snapshots across every month in range
+        if (substr($sDate, 0, 7) !== substr($eDate, 0, 7) && $sDate <= $eDate) {
+            $trendAgg = self::aggregateTrendPoints($projectId, $sDate, $eDate);
+            $chartData = [];
+            foreach ($trendAgg[$normPlatform] ?? [] as $d => $c) {
+                $chartData[] = ['date' => $d, 'count' => $c];
+            }
+            $platAgg = self::aggregateMentionByPlatform($projectId, $sDate, $eDate);
+            $total = 0;
+            foreach ($platAgg['platforms'] ?? [] as $p) {
+                if (in_array(strtolower($p['media'] ?? ''), $aliases, true)) {
+                    $total = (int) ($p['count'] ?? 0);
+                    break;
+                }
+            }
+            if ($total === 0 && !empty($chartData)) {
+                $total = array_sum(array_column($chartData, 'count'));
+            }
+            if (empty($chartData) && $total > 0 && $dailySum > 0) {
+                foreach ($dailyRows as $r) {
+                    $d = $r->date instanceof Carbon ? $r->date->format('Y-m-d') : substr((string) $r->date, 0, 10);
+                    $chartData[] = ['date' => $d, 'count' => (int) round($total * ((int) $r->total / $dailySum))];
+                }
+            }
+            if ($total > 0 || !empty($chartData)) {
+                return ['total' => $total, 'chart' => $chartData];
+            }
+        }
+
         // 1. Try authentic trend_mentions snapshot
         $chartData = [];
         $trendSnap = ProjectApiSnapshot::getSnapshot($projectId, 'all', 'trend_mentions', $sDate, $eDate)
@@ -157,6 +186,29 @@ class OfflineDateFallbackService
 
         if ($dailyCount > 0 && $dailySum === 0) {
             return ['positive' => 0, 'negative' => 0, 'neutral' => 0];
+        }
+
+        if (substr($sDate, 0, 7) !== substr($eDate, 0, 7) && $sDate <= $eDate) {
+            $sntAgg = self::aggregateSentimentMedia($projectId, $sDate, $eDate);
+            foreach ($sntAgg['by_media'] ?? [] as $sm) {
+                if (in_array(strtolower((string) ($sm['key'] ?? '')), $aliases, true)) {
+                    return [
+                        'positive' => (int) ($sm['pos'] ?? 0),
+                        'negative' => (int) ($sm['neg'] ?? 0),
+                        'neutral'  => (int) ($sm['neu'] ?? 0),
+                    ];
+                }
+            }
+            if ($normPlatform === 'all') {
+                $t = $sntAgg['totals'] ?? [];
+                if (($t['pos'] ?? 0) + ($t['neg'] ?? 0) + ($t['neu'] ?? 0) > 0) {
+                    return [
+                        'positive' => (int) ($t['pos'] ?? 0),
+                        'negative' => (int) ($t['neg'] ?? 0),
+                        'neutral'  => (int) ($t['neu'] ?? 0),
+                    ];
+                }
+            }
         }
 
         $sntSnap = ProjectApiSnapshot::getSnapshot($projectId, 'all', 'snt_totals_all', $sDate, $eDate)
@@ -309,5 +361,540 @@ class OfflineDateFallbackService
         }
 
         return $s;
+    }
+
+    /**
+     * Build calendar-month slices overlapping [sDate, eDate].
+     */
+    public static function getMonthSlices(string $sDate, string $eDate): array
+    {
+        $cur = Carbon::parse($sDate)->startOfMonth();
+        $endMonth = Carbon::parse($eDate)->startOfMonth();
+        $slices = [];
+        while ($cur->lte($endMonth)) {
+            $mStart = $cur->copy()->startOfMonth()->format('Y-m-d');
+            $mEnd   = $cur->copy()->endOfMonth()->format('Y-m-d');
+            $clipS  = max($sDate, $mStart);
+            $clipE  = min($eDate, $mEnd);
+            $slices[] = [
+                'mStart' => $mStart,
+                'mEnd'   => $mEnd,
+                'clipS'  => $clipS,
+                'clipE'  => $clipE,
+                'isFull' => ($sDate <= $mStart && $eDate >= $mEnd),
+            ];
+            $cur->addMonth();
+        }
+        return $slices;
+    }
+
+    /**
+     * Fetch the canonical (exact or widest in-month) snapshot payload for a calendar month.
+     */
+    private static function loadMonthSnapshot(
+        int $projectId,
+        string $media,
+        string $endpointKey,
+        string $mStart,
+        string $mEnd
+    ): mixed {
+        $exact = ProjectApiSnapshot::getSnapshot($projectId, $media, $endpointKey, $mStart, $mEnd);
+        if ($exact !== null) {
+            return $exact;
+        }
+
+        $candidates = ProjectApiSnapshot::where('project_id', $projectId)
+            ->where('media', strtolower($media))
+            ->where('endpoint_key', $endpointKey)
+            ->where('start_date', '>=', $mStart)
+            ->where('end_date', '<=', $mEnd)
+            ->get();
+
+        if ($candidates->isEmpty()) {
+            $candidates = ProjectApiSnapshot::where('project_id', $projectId)
+                ->where('media', strtolower($media))
+                ->where('endpoint_key', $endpointKey)
+                ->where('start_date', '<=', $mEnd)
+                ->where('end_date', '>=', $mStart)
+                ->get();
+        }
+
+        if ($candidates->isEmpty()) {
+            return null;
+        }
+
+        $best = $candidates->sortByDesc(function ($r) use ($mStart, $mEnd) {
+            $cs = max($mStart, $r->start_date->format('Y-m-d'));
+            $ce = min($mEnd, $r->end_date->format('Y-m-d'));
+            return Carbon::parse($cs)->diffInDays(Carbon::parse($ce));
+        })->first();
+
+        if (!$best || empty($best->payload)) {
+            return null;
+        }
+        $dec = json_decode($best->payload, true);
+        return $dec !== null ? $dec : $best->payload;
+    }
+
+    /**
+     * Collect daily [platform => [date => count]] series across all months in [sDate, eDate].
+     */
+    private static function aggregateTrendPoints(int $projectId, string $sDate, string $eDate): array
+    {
+        $platKeys = ['twitter', 'tiktok', 'facebook', 'instagram', 'youtube', 'doc'];
+        $byPlat = array_fill_keys($platKeys, []);
+
+        foreach (self::getMonthSlices($sDate, $eDate) as $slice) {
+            $snap = self::loadMonthSnapshot($projectId, 'all', 'trend_mentions', $slice['mStart'], $slice['mEnd'])
+                 ?? self::loadMonthSnapshot($projectId, 'all', 'trend_by_media_all', $slice['mStart'], $slice['mEnd']);
+            if (!is_array($snap) || empty($snap['data'])) continue;
+
+            foreach ($snap['data'] as $series) {
+                $rawK = strtolower((string) ($series['key'] ?? $series['keyword'] ?? ''));
+                [$normK] = self::normalizePlatform($rawK);
+                if (!isset($byPlat[$normK])) continue;
+
+                foreach ($series['data'] ?? [] as $pt) {
+                    $d = substr((string) ($pt['date'] ?? ''), 0, 10);
+                    if ($d >= $slice['clipS'] && $d <= $slice['clipE']) {
+                        $byPlat[$normK][$d] = (int) ($pt['count'] ?? 0);
+                    }
+                }
+            }
+        }
+
+        foreach ($byPlat as &$pts) {
+            ksort($pts);
+        }
+        unset($pts);
+
+        return $byPlat;
+    }
+
+    /**
+     * Aggregate mention_by_platform across 1-3 months accurately using monthly totals + daily boundary clips.
+     */
+    public static function aggregateMentionByPlatform(int $projectId, string $sDate, string $eDate): array
+    {
+        $platDefs = [
+            ['doc',       'Mass Media',  'mass_media'],
+            ['twitter',   'X (Twitter)', 'social_media'],
+            ['youtube',   'YouTube',     'social_media'],
+            ['instagram', 'Instagram',   'social_media'],
+            ['facebook',  'Facebook',    'social_media'],
+            ['tiktok',    'TikTok',      'social_media'],
+        ];
+        $counts = array_fill_keys(array_column($platDefs, 0), 0);
+
+        foreach (self::getMonthSlices($sDate, $eDate) as $slice) {
+            $usedFull = false;
+            if ($slice['isFull']) {
+                $mSnap = self::loadMonthSnapshot($projectId, 'all', 'mention_by_platform', $slice['mStart'], $slice['mEnd']);
+                if (!empty($mSnap['platforms']) && is_array($mSnap['platforms'])) {
+                    foreach ($mSnap['platforms'] as $p) {
+                        [$nk] = self::normalizePlatform((string) ($p['media'] ?? ''));
+                        if (isset($counts[$nk])) {
+                            $counts[$nk] += (int) ($p['count'] ?? 0);
+                        }
+                    }
+                    $usedFull = true;
+                }
+            }
+
+            if (!$usedFull) {
+                $trend = self::aggregateTrendPoints($projectId, $slice['clipS'], $slice['clipE']);
+                foreach ($trend as $nk => $pts) {
+                    if (isset($counts[$nk])) {
+                        $counts[$nk] += array_sum($pts);
+                    }
+                }
+            }
+        }
+
+        $platforms = [];
+        $massTotal = 0;
+        $socTotal = 0;
+        foreach ($platDefs as [$pk, $lbl, $cat]) {
+            $c = $counts[$pk];
+            $platforms[] = ['media' => $pk, 'label' => $lbl, 'count' => $c, 'category' => $cat];
+            if ($cat === 'mass_media') $massTotal += $c; else $socTotal += $c;
+        }
+
+        return [
+            'platforms'    => $platforms,
+            'mass_total'   => $massTotal,
+            'social_total' => $socTotal,
+            'grand_total'  => $massTotal + $socTotal,
+        ];
+    }
+
+    /**
+     * Extract normalized [platform => [pos, neg, neu]] map from a monthly sentiment snapshot.
+     */
+    private static function extractMonthlySentimentMap(array $snap): array
+    {
+        $map = [];
+        if (!empty($snap['bymedia']) && is_array($snap['bymedia'])) {
+            foreach ($snap['bymedia'] as $k => $v) {
+                if (!is_array($v)) continue;
+                [$nk] = self::normalizePlatform((string) $k);
+                $map[$nk] = [
+                    'pos' => (int) ($v['pos'] ?? $v['positive'] ?? 0),
+                    'neg' => (int) ($v['neg'] ?? $v['negative'] ?? 0),
+                    'neu' => (int) ($v['net'] ?? $v['neu'] ?? $v['neutral'] ?? 0),
+                ];
+            }
+        }
+        $rows = $snap['by_media'] ?? $snap['sentiment_media'] ?? $snap['media_data'] ?? [];
+        if (!empty($rows) && is_array($rows)) {
+            foreach ($rows as $row) {
+                if (!is_array($row)) continue;
+                $rk = (string) ($row['key'] ?? $row['media_key'] ?? $row['media'] ?? '');
+                if ($rk === '') continue;
+                [$nk] = self::normalizePlatform($rk);
+                $map[$nk] = [
+                    'pos' => (int) ($row['pos'] ?? $row['positive'] ?? 0),
+                    'neg' => (int) ($row['neg'] ?? $row['negative'] ?? 0),
+                    'neu' => (int) ($row['neu'] ?? $row['net'] ?? $row['neutral'] ?? 0),
+                ];
+            }
+        }
+        return $map;
+    }
+
+    /**
+     * Aggregate per-media & overall sentiment breakdown across 1-3 months.
+     */
+    public static function aggregateSentimentMedia(int $projectId, string $sDate, string $eDate): array
+    {
+        $labels = [
+            'doc'       => 'Mass Media',
+            'twitter'   => 'X / Twitter',
+            'facebook'  => 'Facebook',
+            'instagram' => 'Instagram',
+            'youtube'   => 'YouTube',
+            'tiktok'    => 'TikTok',
+        ];
+        $acc = [];
+        foreach (array_keys($labels) as $k) {
+            $acc[$k] = ['pos' => 0, 'neg' => 0, 'neu' => 0];
+        }
+
+        foreach (self::getMonthSlices($sDate, $eDate) as $slice) {
+            $snap = self::loadMonthSnapshot($projectId, 'all', 'snt_totals_all', $slice['mStart'], $slice['mEnd'])
+                 ?? self::loadMonthSnapshot($projectId, 'all', 'sentiment_by_media', $slice['mStart'], $slice['mEnd']);
+            if (!is_array($snap) || empty($snap)) continue;
+
+            $ratio = 1.0;
+            if (!$slice['isFull']) {
+                $fullSum = (int) ProjectDailySentiment::where('project_id', $projectId)
+                    ->whereBetween('date', [$slice['mStart'], $slice['mEnd']])->sum('total');
+                $clipSum = (int) ProjectDailySentiment::where('project_id', $projectId)
+                    ->whereBetween('date', [$slice['clipS'], $slice['clipE']])->sum('total');
+                $ratio = $fullSum > 0 ? ($clipSum / $fullSum) : 0.0;
+            }
+
+            foreach (self::extractMonthlySentimentMap($snap) as $nk => $v) {
+                if (!isset($acc[$nk])) continue;
+                $acc[$nk]['pos'] += (int) round($v['pos'] * $ratio);
+                $acc[$nk]['neg'] += (int) round($v['neg'] * $ratio);
+                $acc[$nk]['neu'] += (int) round($v['neu'] * $ratio);
+            }
+        }
+
+        $byMedia = [];
+        $mediaData = [];
+        $totPos = 0; $totNeg = 0; $totNeu = 0;
+        foreach ($labels as $k => $lbl) {
+            $p = $acc[$k]['pos']; $n = $acc[$k]['neg']; $u = $acc[$k]['neu'];
+            $tot = $p + $n + $u;
+            if ($tot === 0) continue;
+            $totPos += $p; $totNeg += $n; $totNeu += $u;
+            $byMedia[] = ['key' => $k, 'label' => $lbl, 'pos' => $p, 'neg' => $n, 'neu' => $u];
+            $mediaData[] = [
+                'media'               => $lbl,
+                'media_key'           => $k === 'twitter' ? 'twit' : ($k === 'facebook' ? 'fb' : $k),
+                'positive'            => $p,
+                'neutral'             => $u,
+                'negative'            => $n,
+                'total'               => $tot,
+                'positive_percentage' => round(($p / $tot) * 100, 1),
+                'neutral_percentage'  => round(($u / $tot) * 100, 1),
+                'negative_percentage' => round(($n / $tot) * 100, 1),
+            ];
+        }
+        usort($mediaData, fn($a, $b) => $b['total'] <=> $a['total']);
+
+        return [
+            'totals'     => ['pos' => $totPos, 'neg' => $totNeg, 'neu' => $totNeu],
+            'by_media'   => $byMedia,
+            'trend'      => [],
+            'total_all'  => $totPos + $totNeg + $totNeu,
+            'media_data' => $mediaData,
+        ];
+    }
+
+    /**
+     * Aggregate monthly DB snapshots cleanly for cross-month queries (up to 3 months / 93 days).
+     */
+    public static function aggregateMultiMonthEndpoint(
+        int $projectId,
+        string $media,
+        string $endpointKey,
+        string $sDate,
+        string $eDate
+    ): mixed {
+        if ($endpointKey === 'mention_by_platform') {
+            $res = self::aggregateMentionByPlatform($projectId, $sDate, $eDate);
+            return ($res['grand_total'] ?? 0) > 0 ? $res : null;
+        }
+
+        if ($endpointKey === 'volume_total') {
+            $res = self::aggregateMentionByPlatform($projectId, $sDate, $eDate);
+            if (($res['grand_total'] ?? 0) === 0) return null;
+            $bym = [];
+            foreach ($res['platforms'] as $p) {
+                $k = match ($p['media']) {
+                    'twitter'  => 'twit',
+                    'facebook' => 'fb',
+                    default    => $p['media'],
+                };
+                $bym[$k] = $p['count'];
+            }
+            return ['all' => $res['grand_total'], 'bymedia' => $bym];
+        }
+
+        if (str_starts_with($endpointKey, 'trend_mentions') || str_starts_with($endpointKey, 'trend_by_media_')) {
+            $platColors = [
+                'doc' => '#3b82f6', 'twitter' => '#38bdf8', 'facebook' => '#1877f2',
+                'instagram' => '#ec4899', 'youtube' => '#ff0000', 'tiktok' => '#2dd4bf',
+            ];
+            $platLabels = [
+                'doc' => 'Mass Media', 'twitter' => 'X (Twitter)', 'facebook' => 'Facebook',
+                'instagram' => 'Instagram', 'youtube' => 'YouTube', 'tiktok' => 'TikTok',
+            ];
+            $byPlat = self::aggregateTrendPoints($projectId, $sDate, $eDate);
+            $dates = [];
+            $curD = Carbon::parse($sDate);
+            $endD = Carbon::parse($eDate);
+            while ($curD->lte($endD)) {
+                $dates[] = $curD->format('Y-m-d');
+                $curD->addDay();
+            }
+
+            $filterMedia = null;
+            if (str_starts_with($endpointKey, 'trend_by_media_') && $endpointKey !== 'trend_by_media_all') {
+                [$filterMedia] = self::normalizePlatform(substr($endpointKey, strlen('trend_by_media_')));
+            }
+
+            $series = [];
+            $grand = 0;
+            foreach (['doc', 'twitter', 'facebook', 'instagram', 'youtube', 'tiktok'] as $pk) {
+                if ($filterMedia && $pk !== $filterMedia) continue;
+                $pts = [];
+                foreach ($dates as $d) {
+                    $c = $byPlat[$pk][$d] ?? 0;
+                    $pts[] = ['date' => $d, 'count' => $c];
+                    $grand += $c;
+                }
+                $series[] = [
+                    'key'     => $pk,
+                    'keyword' => $pk,
+                    'label'   => $platLabels[$pk],
+                    'color'   => $platColors[$pk],
+                    'data'    => $pts,
+                ];
+            }
+            return $grand > 0 ? ['data' => $series, 'meta' => ['total_fetched' => $grand, 'start_date' => $sDate, 'end_date' => $eDate]] : null;
+        }
+
+        if ($endpointKey === 'sentiment_by_media' || str_starts_with($endpointKey, 'snt_totals_')) {
+            $agg = self::aggregateSentimentMedia($projectId, $sDate, $eDate);
+            if (($agg['total_all'] ?? 0) === 0) return null;
+
+            if (str_starts_with($endpointKey, 'snt_totals_') && $endpointKey !== 'snt_totals_all') {
+                $sub = substr($endpointKey, strlen('snt_totals_'));
+                [$nk] = self::normalizePlatform($sub);
+                foreach ($agg['by_media'] as $bm) {
+                    if ($bm['key'] === $nk) {
+                        return [
+                            'totals'   => ['pos' => $bm['pos'], 'neg' => $bm['neg'], 'neu' => $bm['neu']],
+                            'by_media' => $agg['by_media'],
+                            'trend'    => [],
+                        ];
+                    }
+                }
+                return null;
+            }
+            return $agg;
+        }
+
+        if ($projectId === 0 && str_starts_with($endpointKey, 'trending_topics_')) {
+            $topicMap = [];
+            foreach (self::getMonthSlices($sDate, $eDate) as $slice) {
+                $snap = self::loadMonthSnapshot($projectId, $media, $endpointKey, $slice['mStart'], $slice['mEnd']);
+                if (!is_array($snap) || empty($snap)) continue;
+
+                $first = reset($snap);
+                $isPeriodMap = is_array($first) && isset($first['data']) && is_array($first['data']);
+                $rows = [];
+                if ($isPeriodMap) {
+                    foreach ($snap as $period) {
+                        if (!is_array($period) || empty($period['data'])) continue;
+                        foreach ($period['data'] as $t) {
+                            if (is_array($t)) $rows[] = $t;
+                        }
+                    }
+                } else {
+                    $rows = $snap['data'] ?? (array_is_list($snap) ? $snap : []);
+                }
+
+                foreach ($rows as $item) {
+                    if (!is_array($item)) continue;
+                    $name = trim((string) ($item['name'] ?? $item['title'] ?? $item['topic'] ?? ''));
+                    if ($name === '') continue;
+                    $lk = strtolower($name);
+                    $vol = (int) ($item['tweet_volume_i'] ?? $item['volume'] ?? $item['total'] ?? $item['count'] ?? 0);
+                    $app = (int) ($item['appearances'] ?? 1);
+                    $url = (string) ($item['url'] ?? $item['reference'] ?? ($item['urls'][0] ?? ''));
+                    if (!isset($topicMap[$lk])) {
+                        $topicMap[$lk] = [
+                            'title'       => $name,
+                            'name'        => $name,
+                            'topic'       => $name,
+                            'volume'      => 0,
+                            'count'       => 0,
+                            'total'       => 0,
+                            'appearances' => 0,
+                            'description' => '',
+                            'reference'   => $url ?: ('https://twitter.com/search?q=' . urlencode($name)),
+                            'urls'        => $url ? [$url] : [],
+                        ];
+                    }
+                    $topicMap[$lk]['volume']      += $vol;
+                    $topicMap[$lk]['count']       += $vol;
+                    $topicMap[$lk]['total']       += $vol;
+                    $topicMap[$lk]['appearances'] += $app;
+                }
+            }
+
+            if (!empty($topicMap)) {
+                $out = array_values($topicMap);
+                usort($out, fn($a, $b) => ($b['total'] <=> $a['total']) ?: ($b['appearances'] <=> $a['appearances']));
+                return array_slice($out, 0, 50);
+            }
+            return null;
+        }
+
+        if ($endpointKey === 'top_hashtags') {
+            $tagMap = [];
+            foreach (self::getMonthSlices($sDate, $eDate) as $slice) {
+                $snap = self::loadMonthSnapshot($projectId, $media, $endpointKey, $slice['mStart'], $slice['mEnd']);
+                if (!is_array($snap) || empty($snap)) continue;
+
+                $rawItems = $snap['data']['hashtags'] ?? $snap['data'] ?? (array_is_list($snap) ? $snap : []);
+                if (!is_array($rawItems)) continue;
+
+                foreach ($rawItems as $item) {
+                    if (!is_array($item)) continue;
+                    $rawName = trim((string) ($item['name'] ?? $item['hashtag'] ?? $item['tag'] ?? ''));
+                    $clean   = ltrim($rawName, '#');
+                    $cnt     = (int) ($item['size'] ?? $item['mention'] ?? $item['count'] ?? $item['y'] ?? 0);
+                    if ($clean === '' || $cnt === 0) continue;
+
+                    $lk = strtolower($clean);
+                    if (!isset($tagMap[$lk])) {
+                        $tagMap[$lk] = [
+                            'hashtag' => '#' . $clean,
+                            'name'    => '#' . $clean,
+                            'tag'     => $clean,
+                            'mention' => 0,
+                            'count'   => 0,
+                            'size'    => 0,
+                        ];
+                    }
+                    $tagMap[$lk]['mention'] += $cnt;
+                    $tagMap[$lk]['count']   += $cnt;
+                    $tagMap[$lk]['size']    += $cnt;
+                }
+            }
+            if (!empty($tagMap)) {
+                $out = array_values($tagMap);
+                usort($out, fn($a, $b) => $b['mention'] <=> $a['mention']);
+                return array_slice($out, 0, 50);
+            }
+            return null;
+        }
+
+        // Fallback: merge list-based or numeric-map monthly snapshots across [sDate, eDate]
+        $slices = self::getMonthSlices($sDate, $eDate);
+        $mergedList = [];
+        $seen = [];
+        $mergedAssoc = [];
+        $isAssoc = false;
+
+        foreach ($slices as $slice) {
+            $snap = self::loadMonthSnapshot($projectId, $media, $endpointKey, $slice['mStart'], $slice['mEnd']);
+            if (!is_array($snap) || empty($snap)) continue;
+
+            $items = $snap['posts'] ?? $snap['data']['data'] ?? $snap['data']['phrases'] ?? $snap['data'] ?? $snap['phrases'] ?? $snap;
+            if (!is_array($items) || empty($items)) continue;
+
+            if (!array_is_list($items)) {
+                $isAssoc = true;
+                foreach ($items as $k => $v) {
+                    if (is_numeric($v)) {
+                        $mergedAssoc[$k] = ($mergedAssoc[$k] ?? 0) + (float) $v;
+                    } elseif (is_array($v) && !isset($mergedAssoc[$k])) {
+                        $mergedAssoc[$k] = $v;
+                    }
+                }
+                continue;
+            }
+
+            foreach ($items as $it) {
+                if (!is_array($it)) continue;
+                $dt = substr((string) ($it['date_created'] ?? $it['date'] ?? $it['created_at'] ?? ''), 0, 10);
+                if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $dt) && ($dt < $sDate || $dt > $eDate)) {
+                    continue;
+                }
+                $dedupKey = (string) ($it['docid'] ?? $it['id'] ?? $it['url'] ?? '');
+                if ($dedupKey === '' && isset($it['name'])) {
+                    $dedupKey = 'n:' . strtolower((string) $it['name']);
+                    if (isset($seen[$dedupKey])) {
+                        $idx = $seen[$dedupKey];
+                        foreach (['size', 'count', 'total', 'volume', 'appearances', 'freq'] as $numK) {
+                            if (isset($it[$numK]) && is_numeric($it[$numK])) {
+                                $mergedList[$idx][$numK] = (int) ($mergedList[$idx][$numK] ?? 0) + (int) $it[$numK];
+                            }
+                        }
+                        continue;
+                    }
+                }
+                if ($dedupKey !== '' && isset($seen[$dedupKey])) continue;
+                if ($dedupKey !== '') $seen[$dedupKey] = count($mergedList);
+                $mergedList[] = $it;
+            }
+        }
+
+        if ($isAssoc && !empty($mergedAssoc)) {
+            $firstNumeric = is_numeric(reset($mergedAssoc));
+            if ($firstNumeric) {
+                arsort($mergedAssoc);
+                return array_slice($mergedAssoc, 0, 200, true);
+            }
+            return $mergedAssoc;
+        }
+
+        if (!empty($mergedList)) {
+            usort($mergedList, function ($a, $b) {
+                $scoreA = (int) ($a['num_likes'] ?? $a['likes'] ?? $a['view_cnt'] ?? $a['views'] ?? $a['rt'] ?? $a['freq'] ?? $a['size'] ?? $a['count'] ?? 0);
+                $scoreB = (int) ($b['num_likes'] ?? $b['likes'] ?? $b['view_cnt'] ?? $b['views'] ?? $b['rt'] ?? $b['freq'] ?? $b['size'] ?? $b['count'] ?? 0);
+                return $scoreB <=> $scoreA;
+            });
+            return array_slice($mergedList, 0, 300);
+        }
+
+        return null;
     }
 }

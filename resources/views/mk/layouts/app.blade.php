@@ -258,6 +258,13 @@
                 </div>
             </div>
 
+            @if(session('date_out_of_range_warning'))
+            <div id="mkDateRangeAlert" style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;margin-bottom:16px;background:#FEF2F2;border:1px solid #FECACA;border-radius:6px;color:#B91C1C;font-size:12.5px;font-weight:600;">
+                <span><i class="ph ph-warning-circle" style="margin-right:6px;"></i>{{ session('date_out_of_range_warning') }}</span>
+                <button type="button" onclick="this.parentElement.remove()" style="background:none;border:none;color:#B91C1C;font-size:16px;cursor:pointer;line-height:1;" aria-label="Tutup">&times;</button>
+            </div>
+            @endif
+
             @yield('content')
 
             @include('mk.layouts.partials.footer')
@@ -913,6 +920,113 @@
             extractYtId: extractYtId,
             resolve: resolve
         };
+    })();
+
+    (function () {
+        const MAX_DAYS = 93;
+
+        function parseIsoUtc(s) {
+            const m = String(s || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+            return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : null;
+        }
+
+        function spanDays(s1, s2) {
+            const u1 = parseIsoUtc(s1);
+            const u2 = parseIsoUtc(s2);
+            if (u1 === null || u2 === null) return null;
+            return Math.round((u2 - u1) / 86400000) + 1;
+        }
+
+        // Purge stale multi-month >93d entries in browser storage so sidebar/breadcrumbs never inject out-of-range dates
+        try {
+            const gs = localStorage.getItem('smadiment_g_start');
+            const ge = localStorage.getItem('smadiment_g_end');
+            if (gs && ge) {
+                const d = spanDays(gs, ge);
+                if (d === null || d < 1 || d > MAX_DAYS) {
+                    localStorage.removeItem('smadiment_g_start');
+                    localStorage.removeItem('smadiment_g_end');
+                }
+            }
+            const ss = sessionStorage.getItem('smadiment_start_date');
+            const se = sessionStorage.getItem('smadiment_end_date');
+            if (ss && se) {
+                const d = spanDays(ss, se);
+                if (d === null || d < 1 || d > MAX_DAYS) {
+                    sessionStorage.removeItem('smadiment_start_date');
+                    sessionStorage.removeItem('smadiment_end_date');
+                }
+            }
+        } catch (e) {}
+
+        function syncInlineModal(modal) {
+            if (!modal) return false;
+            const span = modal.querySelector('.date-picker-display span, #selectedRangeText, #trDpRangeText');
+            const btn = modal.querySelector('.apply-date-btn');
+            if (!span) return false;
+            const m = (span.textContent || '').match(/(\d{4}-\d{2}-\d{2})\s*[–-]\s*(\d{4}-\d{2}-\d{2})/);
+            if (!m) return false;
+            const days = spanDays(m[1], m[2]);
+            const invalid = days !== null && (days < 1 || days > MAX_DAYS);
+
+            let warn = modal.querySelector('.mk-inline-range-warn');
+            if (!warn) {
+                warn = document.createElement('div');
+                warn.className = 'mk-inline-range-warn';
+                warn.style.cssText = 'display:none;background:#FEF2F2;border:1px solid #FECACA;color:#B91C1C;border-radius:6px;padding:8px 12px;font-size:12px;font-weight:600;margin-bottom:10px;';
+                const footer = modal.querySelector('.date-picker-footer');
+                if (footer && footer.parentNode) {
+                    footer.parentNode.insertBefore(warn, footer);
+                }
+            }
+            if (invalid) {
+                warn.textContent = 'Out of range: rentang ' + days + ' hari melebihi batas maksimal 1–3 bulan (' + MAX_DAYS + ' hari).';
+                warn.style.display = 'block';
+            } else {
+                warn.style.display = 'none';
+            }
+            if (btn) {
+                btn.disabled = invalid;
+                btn.style.opacity = invalid ? '0.45' : '1';
+                btn.style.cursor = invalid ? 'not-allowed' : 'pointer';
+            }
+            return invalid;
+        }
+
+        document.addEventListener('DOMContentLoaded', function () {
+            document.querySelectorAll('.date-picker-modal').forEach(function (modal) {
+                syncInlineModal(modal);
+                const target = modal.querySelector('.date-picker-display');
+                if (target && typeof MutationObserver !== 'undefined') {
+                    new MutationObserver(function () { syncInlineModal(modal); }).observe(target, { childList: true, subtree: true, characterData: true });
+                }
+            });
+        });
+
+        // Capture-phase guard intercepts inline onclick / click listeners on page-specific modals
+        document.addEventListener('click', function (e) {
+            const applyBtn = e.target.closest('.date-picker-modal .apply-date-btn');
+            if (!applyBtn) return;
+            const modal = applyBtn.closest('.date-picker-modal');
+            if (syncInlineModal(modal)) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+            }
+        }, true);
+
+        document.addEventListener('submit', function (e) {
+            const form = e.target;
+            if (!form || !form.querySelector) return;
+            const sIn = form.querySelector('input[name="start_date"], #startDate');
+            const eIn = form.querySelector('input[name="end_date"], #endDate');
+            if (sIn && eIn && sIn.value && eIn.value) {
+                const days = spanDays(sIn.value, eIn.value);
+                if (days !== null && (days < 1 || days > MAX_DAYS)) {
+                    e.preventDefault();
+                    alert('Out of range: rentang ' + days + ' hari melebihi batas maksimal 1–3 bulan (' + MAX_DAYS + ' hari).');
+                }
+            }
+        }, true);
     })();
     </script>
 

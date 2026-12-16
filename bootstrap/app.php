@@ -13,8 +13,9 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         // Register admin middleware alias
         $middleware->alias([
-            'admin' => \App\Http\Middleware\AdminMiddleware::class,
+            'admin'       => \App\Http\Middleware\AdminMiddleware::class,
             'check.trial' => \App\Http\Middleware\CheckUserTrial::class,
+            'date.range'  => \App\Http\Middleware\ValidateDateRange::class,
         ]);
 
         // Append RememberSelectedProject ke semua web routes

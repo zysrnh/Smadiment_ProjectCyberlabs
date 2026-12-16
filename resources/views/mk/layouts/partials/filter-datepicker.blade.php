@@ -323,9 +323,10 @@
             <div class="do-dp-display">
                 <span id="doDpRangeText">{{ $startDate }} – {{ $endDate }}</span>
             </div>
+            <div id="doDpWarn" style="display:none;background:#FEF2F2;border:1px solid #FECACA;color:#B91C1C;border-radius:6px;padding:8px 12px;font-size:12px;font-weight:600;margin-bottom:10px;"></div>
             <div class="do-dp-footer">
                 <button type="button" class="do-dp-cancel" onclick="DPicker.close()">Cancel</button>
-                <button type="button" class="do-dp-apply"  onclick="DPicker.apply()">Apply</button>
+                <button type="button" class="do-dp-apply" id="doDpApply" onclick="DPicker.apply()">Apply</button>
             </div>
         </div>
     </div>
@@ -335,6 +336,7 @@
 <script>
 (function(){
 const _dpEl = id => document.getElementById(id);
+const MAX_RANGE_DAYS = 93;
 const DPicker = (()=>{
     let ds=null,de=null,m1=new Date(),m2=new Date(),pickStart=true;
     const MN=['January','February','March','April','May','June','July','August','September','October','November','December'];
@@ -344,6 +346,12 @@ const DPicker = (()=>{
         const p=String(s).split('-');
         if(p.length===3) return new Date(+p[0],+p[1]-1,+p[2]);
         return new Date(s);
+    }
+    function rangeDays(a,b){
+        if(!a||!b)return 0;
+        const u1=Date.UTC(a.getFullYear(),a.getMonth(),a.getDate());
+        const u2=Date.UTC(b.getFullYear(),b.getMonth(),b.getDate());
+        return Math.round((u2-u1)/86400000)+1;
     }
     function thisMonthRange(){
         const today=new Date(); today.setHours(0,0,0,0);
@@ -366,6 +374,9 @@ const DPicker = (()=>{
         if(urlS && urlE){
             ds=parseLocal(urlS);
             de=parseLocal(urlE);
+            if(rangeDays(ds,de)>MAX_RANGE_DAYS || rangeDays(ds,de)<1){
+                const tm=thisMonthRange();ds=tm.s;de=tm.e;
+            }
             /* Cek apakah range = this month → highlight preset */
             const tm=thisMonthRange();
             if(fmt(ds)===fmt(tm.s) && fmt(de)===fmt(tm.e)){
@@ -412,6 +423,11 @@ const DPicker = (()=>{
     function open(){_dpEl('doDpModal').classList.add('show');render();}
     function close(){_dpEl('doDpModal').classList.remove('show');}
     function apply(){
+        const days=rangeDays(ds,de);
+        if(days<1||days>MAX_RANGE_DAYS){
+            updDisp();
+            return;
+        }
         _dpEl('hiddenStartDate').value=fmt(ds);
         _dpEl('hiddenEndDate').value=fmt(de);
         _dpEl('doDateDisplay').textContent=fmt(ds)+' – '+fmt(de);
@@ -467,7 +483,28 @@ const DPicker = (()=>{
             });
         });
     }
-    function updDisp(){const el=_dpEl('doDpRangeText');if(el&&ds&&de)el.textContent=fmt(ds)+' – '+fmt(de);}
+    function updDisp(){
+        const el=_dpEl('doDpRangeText');
+        const warnEl=_dpEl('doDpWarn');
+        const applyBtn=_dpEl('doDpApply');
+        if(!ds||!de)return;
+        const days=rangeDays(ds,de);
+        const outOfRange=days<1||days>MAX_RANGE_DAYS;
+        if(el) el.textContent=`${fmt(ds)} – ${fmt(de)} (${days} hari · maks. 3 bulan / ${MAX_RANGE_DAYS} hari)`;
+        if(warnEl){
+            if(outOfRange){
+                warnEl.textContent=`Out of range: rentang ${days} hari melebihi batas maksimal 1–3 bulan (${MAX_RANGE_DAYS} hari).`;
+                warnEl.style.display='block';
+            } else {
+                warnEl.style.display='none';
+            }
+        }
+        if(applyBtn){
+            applyBtn.disabled=outOfRange;
+            applyBtn.style.opacity=outOfRange?'0.45':'1';
+            applyBtn.style.cursor=outOfRange?'not-allowed':'pointer';
+        }
+    }
     function fmt(d){if(!d)return '';return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
     function sD(a,b){return a&&b&&a.getFullYear()===b.getFullYear()&&a.getMonth()===b.getMonth()&&a.getDate()===b.getDate();}
     return{init,open,close,apply,nav};

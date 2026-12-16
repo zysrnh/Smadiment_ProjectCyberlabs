@@ -134,7 +134,24 @@ class ProjectApiSnapshot extends Model
                 ->first();
         }
 
-        // 3. Fallback to latest OVERLAPPING snapshot of exact endpoint_key (never cross disjoint ranges like Jul 1-15 vs Jul 16-31)
+        // 3. Cross-month aggregation (1-3 months / max 93 days): sum canonical monthly snapshots cleanly
+        if (substr($sDate, 0, 7) !== substr($eDate, 0, 7) && $sDate <= $eDate) {
+            $days = Carbon::parse($sDate)->diffInDays(Carbon::parse($eDate)) + 1;
+            if ($days <= \App\Http\Middleware\ValidateDateRange::MAX_DAYS) {
+                $aggregated = \App\Services\MK\OfflineDateFallbackService::aggregateMultiMonthEndpoint(
+                    $projectId,
+                    $media,
+                    $endpointKey,
+                    $sDate,
+                    $eDate
+                );
+                if ($aggregated !== null) {
+                    return $aggregated;
+                }
+            }
+        }
+
+        // 4. Fallback to latest OVERLAPPING snapshot of exact endpoint_key (never cross disjoint ranges like Jul 1-15 vs Jul 16-31)
         if (!$record) {
             $record = static::where('project_id', $projectId)
                 ->where('media', $media)

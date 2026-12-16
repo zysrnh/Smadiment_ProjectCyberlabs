@@ -68,6 +68,21 @@ class ApiDataVaultService
 
         $cacheKey = "vault_{$projectId}_{$media}_{$endpointKey}_{$sDate}_{$eDate}";
         $isLive = $this->isSubscriptionActive();
+        $isCrossMonth = substr($sDate, 0, 7) !== substr($eDate, 0, 7) && $sDate <= $eDate;
+
+        // Fast path for cross-month queries (up to 3 months / 93 days):
+        // Serve aggregated local DB snapshots immediately to avoid 60s DE timeouts on multi-month spans.
+        if ($isCrossMonth) {
+            $cached = Cache::get($cacheKey);
+            if ($cached !== null && !empty($cached)) {
+                return $cached;
+            }
+            $aggregated = $this->resolveSnapshotPayload($projectId, $media, $endpointKey, $sDate, $eDate);
+            if ($aggregated !== null && !empty($aggregated)) {
+                Cache::put($cacheKey, $aggregated, $cacheSeconds);
+                return $aggregated;
+            }
+        }
 
         // ══════════════════════════════════════════════════════════════
         // 1. LIVE MODE (Subscription Active)

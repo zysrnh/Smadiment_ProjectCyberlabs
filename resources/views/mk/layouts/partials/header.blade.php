@@ -1,6 +1,6 @@
 @php
-    $globalStartDate = request()->get('start_date', '2026-06-01');
-    $globalEndDate   = request()->get('end_date', '2026-09-26');
+    $globalStartDate = request()->get('start_date', now()->startOfMonth()->format('Y-m-d'));
+    $globalEndDate   = request()->get('end_date', now()->format('Y-m-d'));
 @endphp<style>
 .circle-btn {
     width: 56px !important; height: 56px !important; border-radius: 50% !important; padding: 0 !important; border: 2px solid #e2e8f0 !important; box-shadow: 0 4px 16px rgba(0,0,0,.14) !important; background: #f1f5f9 !important; display: flex !important; align-items: center !important; justify-content: center !important; position: relative !important; overflow: hidden !important; transition: all 0.25s cubic-bezier(.34,1.56,.64,1) !important; color: #475569 !important; text-decoration: none !important; line-height: 1 !important;
@@ -291,6 +291,7 @@
             <div class="gdp-display" id="gdpDisplay">
                 {{ $globalStartDate }} – {{ $globalEndDate }}
             </div>
+            <div id="gdpRangeWarn" style="display:none;background:#FEF2F2;border:1px solid #FECACA;color:#B91C1C;border-radius:6px;padding:8px 12px;font-size:12px;font-weight:600;"></div>
             <div class="gdp-footer">
                 <button type="button" class="btn btn-light btn-sm px-4" id="gdpCancel">Cancel</button>
                 <button type="button" class="btn btn-primary btn-sm px-4" id="gdpApply">Apply</button>
@@ -476,6 +477,7 @@ var GDPicker = (function () {
     var DAYS   = ['Su','Mo','Tu','We','Th','Fr','Sa'];
     var LS_S   = 'smadiment_g_start';
     var LS_E   = 'smadiment_g_end';
+    var MAX_RANGE_DAYS = 93;
 
     var startDate, endDate, vm1, vm2;
     var picking = 'start';
@@ -512,6 +514,13 @@ var GDPicker = (function () {
         return (d && d > maxDate) ? new Date(maxDate) : d;
     }
 
+    function rangeDays(a, b) {
+        if (!a || !b) return 0;
+        var u1 = Date.UTC(a.getFullYear(), a.getMonth(), a.getDate());
+        var u2 = Date.UTC(b.getFullYear(), b.getMonth(), b.getDate());
+        return Math.round((u2 - u1) / 86400000) + 1;
+    }
+
     /* ── init ── */
     function initDates() {
         if (!sessionStorage.getItem('smad_sess_v5')) {
@@ -533,6 +542,10 @@ var GDPicker = (function () {
         startDate = clamp(startDate);
         endDate   = clamp(endDate);
         if (startDate > endDate) endDate = new Date(startDate);
+        if (rangeDays(startDate, endDate) > MAX_RANGE_DAYS) {
+            startDate = defaultStart;
+            endDate   = defaultEnd;
+        }
         localStorage.setItem(LS_S, fmt(startDate));
         localStorage.setItem(LS_E, fmt(endDate));
         vm1 = new Date(startDate.getFullYear(), startDate.getMonth(), 1);
@@ -589,12 +602,29 @@ var GDPicker = (function () {
     function renderAll() {
         renderCal('gdpCal1', vm1);
         renderCal('gdpCal2', vm2);
-        var lbl = fmt(startDate) + ' \u2013 ' + fmt(endDate);
+        var days = rangeDays(startDate, endDate);
+        var outOfRange = days < 1 || days > MAX_RANGE_DAYS;
+        var lbl = fmt(startDate) + ' \u2013 ' + fmt(endDate) + ' (' + days + ' hari \u00b7 maks. 3 bulan / ' + MAX_RANGE_DAYS + ' hari)';
         var d   = document.getElementById('gdpDisplay');
+        var w   = document.getElementById('gdpRangeWarn');
+        var btn = document.getElementById('gdpApply');
         /* Update trigger title attribute as tooltip */
         var t   = document.getElementById('gdpTrigger');
         if (d) d.textContent = lbl;
-        if (t) t.setAttribute('title', lbl);
+        if (t) t.setAttribute('title', fmt(startDate) + ' \u2013 ' + fmt(endDate));
+        if (w) {
+            if (outOfRange) {
+                w.textContent = 'Out of range: rentang ' + days + ' hari melebihi batas maksimal 1\u20133 bulan (' + MAX_RANGE_DAYS + ' hari).';
+                w.style.display = 'block';
+            } else {
+                w.style.display = 'none';
+            }
+        }
+        if (btn) {
+            btn.disabled = outOfRange;
+            btn.style.opacity = outOfRange ? '0.45' : '1';
+            btn.style.cursor = outOfRange ? 'not-allowed' : 'pointer';
+        }
     }
 
     /* ── presets ── */
@@ -658,6 +688,11 @@ var GDPicker = (function () {
     }
 
     function applyAndReload() {
+        var days = rangeDays(startDate, endDate);
+        if (days < 1 || days > MAX_RANGE_DAYS) {
+            renderAll();
+            return;
+        }
         localStorage.setItem(LS_S, fmt(startDate));
         localStorage.setItem(LS_E, fmt(endDate));
         var url = new URL(window.location.href);
@@ -684,7 +719,8 @@ var GDPicker = (function () {
                 if (/\.(png|jpg|jpeg|gif|svg|pdf|zip|csv|xlsx)$/i.test(url.pathname)) return;
                 if (url.pathname.includes('/logout')||url.pathname.includes('/api/')) return;
                 var gs=localStorage.getItem(LS_S), ge=localStorage.getItem(LS_E);
-                if (gs&&ge){ url.searchParams.set('start_date',gs); url.searchParams.set('end_date',ge); link.href=url.toString(); }
+                var gsd = parseLocal(gs), ged = parseLocal(ge);
+                if (gs&&ge&&gsd&&ged&&rangeDays(gsd,ged)>=1&&rangeDays(gsd,ged)<=MAX_RANGE_DAYS){ url.searchParams.set('start_date',gs); url.searchParams.set('end_date',ge); link.href=url.toString(); }
             } catch(err){}
         }, true);
     }

@@ -45,7 +45,7 @@ Route::prefix('admin')->name('admin.')->group(function () {
     });
 });
 
-Route::prefix('mk')->name('mk.')->middleware(['auth', 'check.trial'])->group(function () {
+Route::prefix('mk')->name('mk.')->middleware(['auth', 'check.trial', 'date.range'])->group(function () {
 
     // ═══════════════════════════════════════════════════════
     // API ROUTES
