@@ -7,6 +7,8 @@ use App\Models\ProjectDailySentiment;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Pure local database intelligence engine replacing external Gemini calls.
@@ -58,6 +60,16 @@ class LocalDbAnalysisService
             $promptKey = $this->inferPromptKey($cleanPrompt);
         }
 
+        $maxTokens = min(8192, max(256, (int) $request->input('max_tokens', 4096)));
+        $openAiRes = $this->tryOpenAiWithDataset($messages, $system, $ctx, $cleanPrompt, $maxTokens);
+        if ($openAiRes !== null) {
+            return response()->json([
+                'content' => [['type' => 'text', 'text' => $openAiRes['text']]],
+                'model'   => $openAiRes['model'],
+                'source'  => 'openai',
+            ]);
+        }
+
         $markdown = $promptKey !== ''
             ? $this->renderPresetReport($promptKey, $ctx)
             : $this->renderFreeFormAnswer($cleanPrompt, $ctx);
@@ -69,7 +81,182 @@ class LocalDbAnalysisService
         return response()->json([
             'content' => [['type' => 'text', 'text' => $markdown]],
             'model'   => 'smadiment-local-db',
+            'source'  => 'local-db',
         ]);
+    }
+
+    /**
+     * Attempt OpenAI Chat Completions grounded on the real DB dataset when OPENAI_API_KEY is configured.
+     * Returns null immediately if no key is configured or on any upstream failure so local DB fallback runs seamlessly.
+     *
+     * @return array{text: string, model: string}|null
+     */
+    private function tryOpenAiWithDataset(
+        array $messages,
+        string $system,
+        array $ctx,
+        string $cleanPrompt,
+        int $maxTokens
+    ): ?array {
+        $apiKey = trim((string) config('services.openai.key', ''));
+        if ($apiKey === '') {
+            return null;
+        }
+
+        $model   = trim((string) config('services.openai.model', 'gpt-4o-mini')) ?: 'gpt-4o-mini';
+        $baseUrl = rtrim((string) config('services.openai.base_url', 'https://api.openai.com/v1'), '/');
+        $timeout = max(5, (int) config('services.openai.timeout', 45));
+
+        $datasetContext = $this->buildDatasetContextForLlm($ctx);
+        $systemContent  = trim($system . "\n\n"
+            . "ATURAN GROUNDING DATASET:\n"
+            . "- Gunakan HANYA fakta, angka, tren, topik, tagar, dan sampel konten dari dataset database Smadiment di bawah ini.\n"
+            . "- Jika data periode bernilai 0 mentions atau kata kunci tidak ada dalam arsip, sampaikan secara jujur tanpa mengarang angka atau kutipan.\n\n"
+            . $datasetContext);
+
+        $openAiMessages = [['role' => 'system', 'content' => $systemContent]];
+        foreach ($this->convertMessagesToOpenAi($messages, $cleanPrompt) as $m) {
+            $openAiMessages[] = $m;
+        }
+
+        try {
+            $resp = Http::withToken($apiKey)
+                ->timeout($timeout)
+                ->acceptJson()
+                ->post("{$baseUrl}/chat/completions", [
+                    'model'       => $model,
+                    'messages'    => $openAiMessages,
+                    'max_tokens'  => $maxTokens,
+                    'temperature' => 0.3,
+                ]);
+
+            if (!$resp->successful()) {
+                Log::warning('OpenAI analysis returned non-2xx, falling back to local DB', [
+                    'status' => $resp->status(),
+                ]);
+                return null;
+            }
+
+            $data = $resp->json();
+            $text = trim((string) data_get($data, 'choices.0.message.content', ''));
+            if ($text === '') {
+                Log::warning('OpenAI analysis returned empty message content, falling back to local DB');
+                return null;
+            }
+
+            return [
+                'text'  => $text,
+                'model' => (string) data_get($data, 'model', $model),
+            ];
+        } catch (\Throwable $e) {
+            Log::warning('OpenAI analysis request failed, falling back to local DB', [
+                'error' => $e->getMessage(),
+            ]);
+            return null;
+        }
+    }
+
+    /**
+     * Format chat history (including optional base64 images) for OpenAI Chat Completions.
+     */
+    private function convertMessagesToOpenAi(array $messages, string $cleanPrompt): array
+    {
+        $slice = array_slice($messages, -16);
+        $out   = [];
+
+        foreach ($slice as $msg) {
+            if (!is_array($msg)) continue;
+            $role = ($msg['role'] ?? '') === 'assistant' ? 'assistant' : 'user';
+            $c    = $msg['content'] ?? '';
+
+            if (is_array($c)) {
+                $parts = [];
+                foreach ($c as $block) {
+                    if (!is_array($block)) continue;
+                    $type = $block['type'] ?? '';
+                    if ($type === 'text' && !empty($block['text'])) {
+                        $txt = preg_replace('/\n{1,2}===\s*[A-Z0-9 _\/-]*DATASET\s*===[\s\S]*$/u', '', (string) $block['text']) ?? (string) $block['text'];
+                        $parts[] = ['type' => 'text', 'text' => trim($txt)];
+                    } elseif ($type === 'image' && !empty($block['source']['data'])) {
+                        $mime = $block['source']['media_type'] ?? 'image/png';
+                        $b64  = $block['source']['data'];
+                        $parts[] = [
+                            'type'      => 'image_url',
+                            'image_url' => ['url' => "data:{$mime};base64,{$b64}"],
+                        ];
+                    }
+                }
+                if (!empty($parts)) {
+                    $out[] = ['role' => $role, 'content' => $parts];
+                }
+                continue;
+            }
+
+            $txt = preg_replace('/\n{1,2}===\s*[A-Z0-9 _\/-]*DATASET\s*===[\s\S]*$/u', '', (string) $c) ?? (string) $c;
+            $txt = trim($txt);
+            if ($txt !== '') {
+                $out[] = ['role' => $role, 'content' => $txt];
+            }
+        }
+
+        if (empty($out) && $cleanPrompt !== '') {
+            $out[] = ['role' => 'user', 'content' => $cleanPrompt];
+        }
+
+        return $out;
+    }
+
+    /**
+     * Build a compact, authoritative SQLite dataset summary + top evidence items for ChatGPT context.
+     */
+    private function buildDatasetContextForLlm(array $ctx): string
+    {
+        $lines = [
+            '=== DATASET DATABASE SMADIMENT ===',
+            "Project ID: {$ctx['project_id']} | Platform: {$ctx['platform_label']} | Periode: {$ctx['start_date']} s/d {$ctx['end_date']} ({$ctx['days_count']} hari)",
+            "Total Mentions: " . $this->fmt($ctx['total_mentions'])
+            . " | Positif: {$ctx['pct_pos']}% (" . $this->fmt($ctx['positive']) . ")"
+            . " | Negatif: {$ctx['pct_neg']}% (" . $this->fmt($ctx['negative']) . ")"
+            . " | Netral: {$ctx['pct_neu']}% (" . $this->fmt($ctx['neutral']) . ")"
+            . " | Net Sentiment: {$ctx['net_sentiment']}%",
+            "Puncak Volume Harian: {$ctx['peak_day']['date']} (" . $this->fmt($ctx['peak_day']['total']) . " mentions) | Puncak Negatif: {$ctx['peak_neg_day']['date']} (" . $this->fmt($ctx['peak_neg_day']['neg']) . " negatif)",
+        ];
+
+        if (!empty($ctx['platforms'])) {
+            $platLines = [];
+            foreach ($ctx['platforms'] as $p) {
+                $platLines[] = "{$p['label']}: " . $this->fmt($p['count']) . " ({$p['share']}%, Pos {$p['pos_pct']}% / Neg {$p['neg_pct']}%)";
+            }
+            $lines[] = 'Breakdown Platform: ' . implode('; ', $platLines);
+        }
+
+        if (!empty($ctx['topics'])) {
+            $tp = array_map(fn($t) => "{$t['name']}({$t['appearances']}x" . ($t['volume'] > 0 ? ", vol " . $this->fmt($t['volume']) : '') . ")", array_slice($ctx['topics'], 0, 10));
+            $lines[] = 'Top Trending Topics: ' . implode(', ', $tp);
+        }
+
+        if (!empty($ctx['hashtags'])) {
+            $ht = array_map(fn($h) => "{$h['tag']}(" . $this->fmt($h['count']) . ")", array_slice($ctx['hashtags'], 0, 10));
+            $lines[] = 'Top Hashtags: ' . implode(', ', $ht);
+        }
+
+        if (!empty($ctx['keywords'])) {
+            $kw = [];
+            foreach (array_slice($ctx['keywords'], 0, 15, true) as $w => $c) {
+                $kw[] = "{$w}(" . $this->fmt((int) $c) . ")";
+            }
+            $lines[] = 'Top Keywords: ' . implode(', ', $kw);
+        }
+
+        if (!empty($ctx['items'])) {
+            $lines[] = 'Sampel Konten DB Asli (' . min(15, count($ctx['items'])) . ' teratas):';
+            foreach (array_slice($ctx['items'], 0, 15) as $idx => $it) {
+                $lines[] = '[' . ($idx + 1) . "] [{$it['platform_label']}|{$it['date']}|{$it['sentiment']}] {$it['author']} (eng {$it['eng']}): {$it['text']}";
+            }
+        }
+
+        $lines[] = '=== END DATASET ===';
+        return implode("\n", $lines);
     }
 
     private function extractUserPrompt(array $messages): array
@@ -1212,7 +1399,7 @@ class LocalDbAnalysisService
         $terms = [];
         foreach ($words as $w) {
             $clean = ltrim($w, '#');
-            if (mb_strlen($clean) < 3 || in_array($clean, self::STOPWORDS, true)) continue;
+            if (mb_strlen($clean) < 3 || is_numeric($clean) || in_array($clean, self::STOPWORDS, true)) continue;
             $terms[] = $clean;
         }
         return array_values(array_unique(array_slice($terms, 0, 6)));
@@ -1223,14 +1410,17 @@ class LocalDbAnalysisService
         $intentWords = [
             'negatif', 'positif', 'netral', 'krisis', 'akun', 'influencer', 'author', 'publisher',
             'aktor', 'tokoh', 'buzzer', 'media', 'tren', 'trend', 'tanggal', 'puncak', 'lonjak',
-            'lonjakan', 'spike', 'bandingkan', 'perbandingan', 'komparasi', 'ringkasan', 'rangkuman',
-            'summary', 'rekap', 'hashtag', 'tagar', 'topik', 'topic', 'isu', 'keyword', 'kata',
-            'kunci', 'sentimen', 'rekomendasi', 'saran', 'strategi', 'evaluasi', 'laporan',
-            'narasi', 'framing', 'opini', 'publik', 'keluh', 'keluhan', 'kritik', 'buruk', 'bagus',
-            'paling', 'aktif', 'tinggi', 'rendah', 'banyak', 'sedikit', 'dominan', 'utama',
-            'tertinggi', 'terbanyak', 'terpopuler', 'viral', 'penyebab', 'alasan', 'faktor',
-            'pemicu', 'dampak', 'overview', 'statistik', 'angka', 'jumlah', 'total', 'persentase',
-            'proporsi', 'berapa', 'seberapa', 'muncul', 'temukan', 'sebutkan', 'tampilkan', 'cek',
+            'lonjakan', 'spike', 'bandingkan', 'perbandingan', 'komparasi', 'ringkas', 'ringkasan',
+            'rangkum', 'rangkuman', 'summary', 'rekap', 'kesimpulan', 'kondisi', 'situasi', 'hashtag',
+            'tagar', 'topik', 'topic', 'isu', 'keyword', 'kata', 'kunci', 'sentimen', 'rekomendasi',
+            'saran', 'strategi', 'evaluasi', 'laporan', 'narasi', 'framing', 'opini', 'publik',
+            'keluh', 'keluhan', 'kritik', 'buruk', 'bagus', 'paling', 'aktif', 'tinggi', 'rendah',
+            'banyak', 'sedikit', 'dominan', 'utama', 'tertinggi', 'terbanyak', 'terpopuler', 'viral',
+            'penyebab', 'alasan', 'faktor', 'pemicu', 'dampak', 'overview', 'statistik', 'angka',
+            'jumlah', 'total', 'persentase', 'proporsi', 'berapa', 'seberapa', 'muncul', 'temukan',
+            'sebutkan', 'tampilkan', 'cek', 'januari', 'februari', 'maret', 'april', 'mei', 'juni',
+            'juli', 'agustus', 'september', 'oktober', 'november', 'desember', 'january', 'february',
+            'march', 'may', 'june', 'july', 'august', 'october', 'december',
         ];
         return array_values(array_diff($this->extractQueryTerms($low), $intentWords));
     }
