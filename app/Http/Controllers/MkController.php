@@ -537,10 +537,15 @@
         // ══════════════════════════════════════════════════════════════
         public function projects(Request $request, MediaKernelsClient $mk)
         {
+            $start    = max(0, (int) $request->query('start', 0));
+            $limit    = max(1, (int) $request->query('limit', 20));
             $projects = $this->getProjects($mk);
 
             return view('mk.projects', [
                 'projects' => $projects,
+                'start'    => $start,
+                'limit'    => $limit,
+                'raw'      => ['data' => $projects],
             ]);
         }
 

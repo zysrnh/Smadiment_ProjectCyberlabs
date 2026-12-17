@@ -548,8 +548,6 @@ function renderWC() {
 
         wcChart = echarts.init(ch, null, {
             renderer: 'canvas',
-            width:    rect.width,
-            height:   rect.height,
         });
 
         /* Warna berdasarkan sentimen aktif */

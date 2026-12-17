@@ -152,6 +152,9 @@
             min-width: 0;
             max-width: 100%;
         }
+        .pc-content .card:has([_echarts_instance_]) {
+            overflow: hidden;
+        }
         @media (max-width: 1024.98px) {
             .pc-sidebar:not(.mob-sidebar-active) {
                 left: -264px !important;
@@ -614,6 +617,17 @@
                     if (inst && !inst.isDisposed()) inst.resize({ width: 'auto', height: 'auto' });
                 } catch (e) {}
             });
+        });
+        document.addEventListener('transitionend', e => {
+            if (typeof echarts === 'undefined' || !e.target) return;
+            if (e.target.classList?.contains('pc-container') || e.target.classList?.contains('pc-sidebar')) {
+                document.querySelectorAll('[_echarts_instance_]').forEach(dom => {
+                    try {
+                        const inst = echarts.getInstanceByDom(dom);
+                        if (inst && !inst.isDisposed()) inst.resize({ width: 'auto', height: 'auto' });
+                    } catch (err) {}
+                });
+            }
         });
         document.addEventListener('DOMContentLoaded', scanECharts);
     })();

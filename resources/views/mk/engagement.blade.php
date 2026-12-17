@@ -746,7 +746,7 @@ function renderBarChart() {
                 </div>`;
       }
     },
-    grid: { top:24, right:20, bottom:60, left:70 },
+    grid: { top:24, right:16, bottom:20, left:12, containLabel:true },
     xAxis: {
       type: 'category', data: labels,
       axisLine: { show:false }, axisTick: { show:false },
@@ -944,7 +944,7 @@ function renderTrendChart() {
       }
     },
     legend: { show:false },
-    grid: { top:28, right:20, bottom:24, left:68 },
+    grid: { top:28, right:16, bottom:16, left:12, containLabel:true },
     xAxis: {
       type: 'category', data:xLabels, boundaryGap:false,
       axisLine:{ lineStyle:{ color:'#e2e8f0' } }, axisTick:{ show:false },
@@ -1020,7 +1020,7 @@ function renderGroupedBars(domId, skelId, platforms, dates, groupLabel) {
                 </div>`;
       }
     },
-    grid: { top:24, right:20, bottom:40, left:68 },
+    grid: { top:24, right:16, bottom:16, left:12, containLabel:true },
     xAxis: {
       type: 'category', data: totals.map(p=>p.label),
       axisLine:{show:false}, axisTick:{show:false},

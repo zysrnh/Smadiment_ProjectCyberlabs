@@ -585,7 +585,7 @@ function renderWC() {
             return;
         }
 
-        wcChart = echarts.init(ch, null, { renderer: 'canvas', width: rect.width, height: rect.height });
+        wcChart = echarts.init(ch, null, { renderer: 'canvas' });
 
         /* ★ Warna berdasarkan tab sentimen aktif ★ */
         const colorsBySent = {

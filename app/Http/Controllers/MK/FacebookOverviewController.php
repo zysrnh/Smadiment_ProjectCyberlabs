@@ -808,18 +808,23 @@ class FacebookOverviewController extends Controller
                 return response()->json(['error' => 'Missing required parameters'], 400);
             }
 
-            $result = $this->client->authorsAge($projectId, 'facebook', $startDate, $endDate);
+            $result = null;
+            try {
+                $result = $this->client->authorsAge($projectId, 'facebook', $startDate, $endDate);
+            } catch (\Throwable $e) {
+                Log::warning('FB authorsAge live failed, checking snapshot', ['error' => $e->getMessage()]);
+            }
+            if (empty($result)) {
+                $result = \App\Models\ProjectApiSnapshot::findSnapshotForQuery((int) $projectId, 'facebook', 'authors_age', $startDate, $endDate)
+                       ?? \App\Models\ProjectApiSnapshot::findSnapshotForQuery((int) $projectId, 'fb', 'authors_age', $startDate, $endDate)
+                       ?? [];
+            }
 
-            Log::info('FB authorsAge API response', [
-                'count'  => is_array($result) ? count($result) : 0,
-                'sample' => is_array($result) ? array_slice($result, 0, 2, true) : [],
-            ]);
-
-            return response()->json($result);
+            return response()->json(is_array($result) ? $result : []);
 
         } catch (\Exception $e) {
             Log::error('FB authorsAge API error', ['error' => $e->getMessage(), 'project_id' => $request->query('project_id')]);
-            return response()->json(['error' => $e->getMessage()], 500);
+            return response()->json([]);
         }
     }
 
@@ -834,18 +839,23 @@ class FacebookOverviewController extends Controller
                 return response()->json(['error' => 'Missing required parameters'], 400);
             }
 
-            $result = $this->client->authorsGender($projectId, 'facebook', $startDate, $endDate);
+            $result = null;
+            try {
+                $result = $this->client->authorsGender($projectId, 'facebook', $startDate, $endDate);
+            } catch (\Throwable $e) {
+                Log::warning('FB authorsGender live failed, checking snapshot', ['error' => $e->getMessage()]);
+            }
+            if (empty($result)) {
+                $result = \App\Models\ProjectApiSnapshot::findSnapshotForQuery((int) $projectId, 'facebook', 'authors_gender', $startDate, $endDate)
+                       ?? \App\Models\ProjectApiSnapshot::findSnapshotForQuery((int) $projectId, 'fb', 'authors_gender', $startDate, $endDate)
+                       ?? [];
+            }
 
-            Log::info('FB authorsGender API response', [
-                'count'  => is_array($result) ? count($result) : 0,
-                'sample' => is_array($result) ? array_slice($result, 0, 2, true) : [],
-            ]);
-
-            return response()->json($result);
+            return response()->json(is_array($result) ? $result : []);
 
         } catch (\Exception $e) {
             Log::error('FB authorsGender API error', ['error' => $e->getMessage(), 'project_id' => $request->query('project_id')]);
-            return response()->json(['error' => $e->getMessage()], 500);
+            return response()->json([]);
         }
     }
 
@@ -860,18 +870,23 @@ class FacebookOverviewController extends Controller
                 return response()->json(['error' => 'Missing required parameters'], 400);
             }
 
-            $result = $this->client->authorsType($projectId, 'facebook', $startDate, $endDate);
+            $result = null;
+            try {
+                $result = $this->client->authorsType($projectId, 'facebook', $startDate, $endDate);
+            } catch (\Throwable $e) {
+                Log::warning('FB authorsType live failed, checking snapshot', ['error' => $e->getMessage()]);
+            }
+            if (empty($result)) {
+                $result = \App\Models\ProjectApiSnapshot::findSnapshotForQuery((int) $projectId, 'facebook', 'authors_type', $startDate, $endDate)
+                       ?? \App\Models\ProjectApiSnapshot::findSnapshotForQuery((int) $projectId, 'fb', 'authors_type', $startDate, $endDate)
+                       ?? [];
+            }
 
-            Log::info('FB authorsType API response', [
-                'count'  => is_array($result) ? count($result) : 0,
-                'sample' => is_array($result) ? array_slice($result, 0, 2, true) : [],
-            ]);
-
-            return response()->json($result);
+            return response()->json(is_array($result) ? $result : []);
 
         } catch (\Exception $e) {
             Log::error('FB authorsType API error', ['error' => $e->getMessage(), 'project_id' => $request->query('project_id')]);
-            return response()->json(['error' => $e->getMessage()], 500);
+            return response()->json([]);
         }
     }
 

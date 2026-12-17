@@ -592,8 +592,6 @@ const data = raw.map(t => ({
 
         wcChart = echarts.init(ch, null, {
             renderer: 'canvas',
-            width:    rect.width,
-            height:   rect.height,
         });
 
         /* Palet warna — lebih cerah dan variatif seperti kode 2 */

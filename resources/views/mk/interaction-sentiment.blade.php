@@ -1015,7 +1015,7 @@ function renderOverviewBar() {
                 <div style="display:flex;justify-content:space-between;gap:20px;margin-top:3px;"><span style="color:#94a3b8;">Share</span><span style="font-weight:700;color:#34d399;">${pct(v,tot)}</span></div>`;
       }
     },
-    grid:{top:20,right:20,bottom:40,left:60},
+    grid:{top:20,right:16,bottom:16,left:12,containLabel:true},
     xAxis:{
       type:'category', data:['Negative','Positive','Neutral'],
       axisLine:{show:false}, axisTick:{show:false},
@@ -1158,7 +1158,7 @@ function makeStackedBarOption(xLabels, negData, posData, neuData, totals) {
         return `<div style="font-weight:700;font-size:13px;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid rgba(255,255,255,.1);">${xLabels[idx]||''}</div>${rows}<div style="border-top:1px solid rgba(255,255,255,.1);margin-top:6px;padding-top:6px;display:flex;justify-content:space-between;gap:16px;"><span style="font-size:11px;color:#94a3b8;">Total</span><span style="font-weight:700;">${numFmt(tot)}</span></div>`;
       }
     },
-    grid:{top:28,right:16,bottom:36,left:60},
+    grid:{top:28,right:16,bottom:16,left:12,containLabel:true},
     xAxis:{type:'category',data:xLabels,axisLine:{show:false},axisTick:{show:false},axisLabel:{fontFamily:"'Poppins',sans-serif",fontSize:11,fontWeight:'600',color:'#64748b',interval:0,formatter:v=>v.length>11?v.slice(0,10)+'…':v}},
     yAxis:{type:'value',axisLine:{show:false},axisTick:{show:false},splitLine:{lineStyle:{color:'#f1f5f9',type:'dashed'}},axisLabel:{fontFamily:"'Poppins',sans-serif",fontSize:11,color:'#94a3b8',formatter:numK}},
     series:[
@@ -1191,7 +1191,7 @@ function renderByTypePct() {
       }
     },
     legend:{bottom:0,data:['Negative','Positive','Neutral'],textStyle:{fontFamily:"'Poppins',sans-serif",fontSize:11,fontWeight:'600',color:'#64748b'},icon:'circle',itemWidth:10,itemHeight:10,itemGap:20},
-    grid:{top:12,right:16,bottom:50,left:100},
+    grid:{top:12,right:16,bottom:38,left:12,containLabel:true},
     xAxis:{type:'value',max:100,min:0,axisLine:{show:false},axisTick:{show:false},splitLine:{lineStyle:{color:'#f1f5f9',type:'dashed'}},axisLabel:{fontFamily:"'Poppins',sans-serif",fontSize:11,color:'#94a3b8',formatter:v=>v+'%'}},
     yAxis:{type:'category',data:labels,axisLine:{show:false},axisTick:{show:false},axisLabel:{fontFamily:"'Poppins',sans-serif",fontSize:11,fontWeight:'600',color:'#374151',margin:10}},
     series:[
@@ -1232,7 +1232,7 @@ function renderByPlatGrouped() {
       }
     },
     legend:{bottom:0,data:['Negative','Positive','Neutral'],textStyle:{fontFamily:"'Poppins',sans-serif",fontSize:11,fontWeight:'600',color:'#64748b'},icon:'circle',itemWidth:10,itemHeight:10,itemGap:20},
-    grid:{top:24,right:16,bottom:50,left:72},
+    grid:{top:24,right:16,bottom:38,left:12,containLabel:true},
     xAxis:{type:'category',data:['Mass Media','Social Media'],axisLine:{show:false},axisTick:{show:false},axisLabel:{fontFamily:"'Poppins',sans-serif",fontSize:13,fontWeight:'700',color:'#374151'}},
     yAxis:{type:'value',max:100,min:0,axisLine:{show:false},axisTick:{show:false},splitLine:{lineStyle:{color:'#f1f5f9',type:'dashed'}},axisLabel:{fontFamily:"'Poppins',sans-serif",fontSize:11,color:'#94a3b8',formatter:v=>v+'%'}},
     series:[
@@ -1336,7 +1336,7 @@ function renderTrend() {
       }
     },
     legend:{bottom:0,data:['Negative','Positive','Neutral'],textStyle:{fontFamily:"'Poppins',sans-serif",fontSize:11,fontWeight:'600',color:'#64748b'},icon:'circle',itemWidth:10,itemHeight:10,itemGap:24},
-    grid:{top:28,right:20,bottom:50,left:64},
+    grid:{top:28,right:16,bottom:34,left:12,containLabel:true},
     xAxis:{type:'category',data:xLabels,boundaryGap:false,axisLine:{lineStyle:{color:'#e2e8f0'}},axisTick:{show:false},axisLabel:{fontFamily:"'Poppins',sans-serif",fontSize:11,fontWeight:'600',color:'#64748b'}},
     yAxis:{type:'value',axisLine:{show:false},axisTick:{show:false},splitLine:{lineStyle:{color:'#f1f5f9',type:'solid',width:1}},axisLabel:{fontFamily:"'Poppins',sans-serif",fontSize:11,color:'#94a3b8',formatter:numK}},
     series:[makeSeries('Negative',trend.map(d=>d.neg||0),'#ef4444'),makeSeries('Positive',trend.map(d=>d.pos||0),'#2FC6F6'),makeSeries('Neutral',trend.map(d=>d.neu||0),'#94a3b8')]
@@ -1371,7 +1371,7 @@ function renderTimeChart(domId, skelId, labels, negData, posData, neuData, total
         return `<div style="font-weight:700;font-size:13px;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid rgba(255,255,255,.1);">${isHour?'Jam ':''}${lbl}</div>${rows}<div style="border-top:1px solid rgba(255,255,255,.1);margin-top:6px;padding-top:6px;display:flex;justify-content:space-between;"><span style="font-size:11px;color:#94a3b8;">Total</span><span style="font-weight:700;">${numFmt(tot)}</span></div>`;
       }
     },
-    grid:{top:24,right:16,bottom:40,left:56},
+    grid:{top:24,right:16,bottom:16,left:12,containLabel:true},
     xAxis:{type:'category',data:labels,axisLine:{show:false},axisTick:{show:false},axisLabel:{fontFamily:"'Poppins',sans-serif",fontSize:isHour?9:11,fontWeight:'600',color:'#64748b',interval:isHour?1:0,rotate:isHour?45:0}},
     yAxis:{type:'value',axisLine:{show:false},axisTick:{show:false},splitLine:{lineStyle:{color:'#f1f5f9',type:'dashed'}},axisLabel:{fontFamily:"'Poppins',sans-serif",fontSize:11,color:'#94a3b8',formatter:numK}},
     series:[

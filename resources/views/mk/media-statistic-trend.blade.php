@@ -797,7 +797,7 @@ const series = trendRaw.map(p => {
         textStyle: { fontFamily: "'Poppins', sans-serif", fontSize: 11, fontWeight: '600', color: '#64748b' },
         icon: 'circle', itemWidth: 10, itemHeight: 10, itemGap: 20,
       },
-      grid: { top: 32, right: 72, bottom: 50, left: 64 },
+      grid: { top: 32, right: 16, bottom: 38, left: 16, containLabel: true },
       xAxis: {
         type: 'category', data: xLabels, boundaryGap: false,
         axisLine: { lineStyle: { color: '#e2e8f0' } }, axisTick: { show: false },
@@ -879,7 +879,7 @@ function _renderTrendChart() {
       }
     },
     legend:{ bottom:0, type:'scroll', data:_trendRaw.filter(p=>_trendActive.has(p.key)).map(p=>p.label), textStyle:{fontFamily:"'Poppins',sans-serif",fontSize:11,fontWeight:'600',color:'#64748b'}, icon:'circle', itemWidth:10, itemHeight:10, itemGap:20 },
-  grid:{ top:32, right:72, bottom:50, left:64 },
+  grid:{ top:32, right:16, bottom:38, left:16, containLabel:true },
     xAxis:{ type:'category', data:lbls, boundaryGap:false, axisLine:{lineStyle:{color:'#e2e8f0'}}, axisTick:{show:false}, axisLabel:{fontFamily:"'Poppins',sans-serif",fontSize:11,fontWeight:'600',color:'#64748b', interval: skipInterval} },
     yAxis:[
       { type:'value', position:'left', name:'Twitter', nameGap:8, nameTextStyle:{color:'#1d9bf066',fontSize:10,fontWeight:'700',fontFamily:"'Poppins',sans-serif",align:'right'}, axisLine:{show:true,lineStyle:{color:'#1d9bf018',width:1}}, axisTick:{show:false}, splitLine:{show:false}, axisLabel:{fontFamily:"'Poppins',sans-serif",fontSize:10,color:'#1d9bf0bb',formatter:numK} },
@@ -947,7 +947,7 @@ async function loadWeekHour() {
             }
           },
           legend:{ bottom:0, data:platItems.map(p=>p.label), textStyle:{fontFamily:"'Poppins',sans-serif",fontSize:11,fontWeight:'600',color:'#64748b'}, icon:'circle', itemWidth:9, itemHeight:9, itemGap:14 },
-          grid:{top:24,right:16,bottom:60,left:56},
+          grid:{top:24,right:16,bottom:38,left:12,containLabel:true},
           xAxis:{ type:'category', data:wdNames, axisLine:{show:false}, axisTick:{show:false}, axisLabel:{fontFamily:"'Poppins',sans-serif",fontSize:12,fontWeight:'600',color:'#64748b'} },
           yAxis:{ type:'value', axisLine:{show:false}, axisTick:{show:false}, splitLine:{lineStyle:{color:'#f1f5f9',type:'dashed'}}, axisLabel:{fontFamily:"'Poppins',sans-serif",fontSize:11,color:'#94a3b8',formatter:numK} },
           series,
@@ -961,7 +961,7 @@ async function loadWeekHour() {
       hourChart.setOption({
         animation:false,
         graphic:[{type:'text',left:'center',top:'middle',style:{text:'Data per jam tidak tersedia dari API',font:"600 12px 'Poppins',sans-serif",fill:'#94a3b8'}}],
-        grid:{top:16,right:16,bottom:36,left:56},
+        grid:{top:16,right:16,bottom:16,left:12,containLabel:true},
         xAxis:{type:'category',data:Array.from({length:24},(_,i)=>String(i).padStart(2,'0')+':00'),axisLine:{show:false},axisTick:{show:false},axisLabel:{color:'#e2e8f0',fontSize:10,interval:3}},
         yAxis:{type:'value',splitLine:{lineStyle:{color:'#f8fafc'}},axisLabel:{color:'#e2e8f0'}},
         series:[{type:'bar',data:Array(24).fill(0),itemStyle:{color:'#f1f5f9',borderRadius:[4,4,0,0]},barMaxWidth:20}]

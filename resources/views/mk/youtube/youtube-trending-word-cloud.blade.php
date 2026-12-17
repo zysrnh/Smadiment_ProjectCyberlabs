@@ -580,7 +580,7 @@ function renderWC() {
         if(ld) ld.style.display='none';
         const rect=ch.getBoundingClientRect();
         if(rect.width===0||rect.height===0){ if(ld)ld.style.display='flex'; setTimeout(()=>renderWC(),120); return; }
-        wcChart=echarts.init(ch,null,{renderer:'canvas',width:rect.width,height:rect.height});
+        wcChart=echarts.init(ch,null,{renderer:'canvas'});
         const colorsBySent = {
             positive: ['#10B981','#059669','#34d399','#065f46','#064e3b','#a7f3d0'],
             negative: ['#273B4A','#475569','#64748B','#1E293B','#334155','#94A3B8'],

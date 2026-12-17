@@ -990,12 +990,22 @@ class InstagramOverviewController extends Controller
                 return response()->json(['error' => 'Missing required parameters'], 400);
             }
 
-            $result = $this->client->authorsAge($projectId, 'instagram', $startDate, $endDate);
-            return response()->json($result);
+            $result = null;
+            try {
+                $result = $this->client->authorsAge($projectId, 'instagram', $startDate, $endDate);
+            } catch (\Throwable $e) {
+                Log::warning('IG authorsAge live failed, checking snapshot', ['error' => $e->getMessage()]);
+            }
+            if (empty($result)) {
+                $result = \App\Models\ProjectApiSnapshot::findSnapshotForQuery((int) $projectId, 'instagram', 'authors_age', $startDate, $endDate)
+                       ?? \App\Models\ProjectApiSnapshot::findSnapshotForQuery((int) $projectId, 'ig', 'authors_age', $startDate, $endDate)
+                       ?? [];
+            }
+            return response()->json(is_array($result) ? $result : []);
 
         } catch (\Exception $e) {
             Log::error('IG authorsAge API error', ['error' => $e->getMessage()]);
-            return response()->json(['error' => $e->getMessage()], 500);
+            return response()->json([]);
         }
     }
 
@@ -1010,12 +1020,22 @@ class InstagramOverviewController extends Controller
                 return response()->json(['error' => 'Missing required parameters'], 400);
             }
 
-            $result = $this->client->authorsGender($projectId, 'instagram', $startDate, $endDate);
-            return response()->json($result);
+            $result = null;
+            try {
+                $result = $this->client->authorsGender($projectId, 'instagram', $startDate, $endDate);
+            } catch (\Throwable $e) {
+                Log::warning('IG authorsGender live failed, checking snapshot', ['error' => $e->getMessage()]);
+            }
+            if (empty($result)) {
+                $result = \App\Models\ProjectApiSnapshot::findSnapshotForQuery((int) $projectId, 'instagram', 'authors_gender', $startDate, $endDate)
+                       ?? \App\Models\ProjectApiSnapshot::findSnapshotForQuery((int) $projectId, 'ig', 'authors_gender', $startDate, $endDate)
+                       ?? [];
+            }
+            return response()->json(is_array($result) ? $result : []);
 
         } catch (\Exception $e) {
             Log::error('IG authorsGender API error', ['error' => $e->getMessage()]);
-            return response()->json(['error' => $e->getMessage()], 500);
+            return response()->json([]);
         }
     }
 
@@ -1030,12 +1050,22 @@ class InstagramOverviewController extends Controller
                 return response()->json(['error' => 'Missing required parameters'], 400);
             }
 
-            $result = $this->client->authorsType($projectId, 'instagram', $startDate, $endDate);
-            return response()->json($result);
+            $result = null;
+            try {
+                $result = $this->client->authorsType($projectId, 'instagram', $startDate, $endDate);
+            } catch (\Throwable $e) {
+                Log::warning('IG authorsType live failed, checking snapshot', ['error' => $e->getMessage()]);
+            }
+            if (empty($result)) {
+                $result = \App\Models\ProjectApiSnapshot::findSnapshotForQuery((int) $projectId, 'instagram', 'authors_type', $startDate, $endDate)
+                       ?? \App\Models\ProjectApiSnapshot::findSnapshotForQuery((int) $projectId, 'ig', 'authors_type', $startDate, $endDate)
+                       ?? [];
+            }
+            return response()->json(is_array($result) ? $result : []);
 
         } catch (\Exception $e) {
             Log::error('IG authorsType API error', ['error' => $e->getMessage()]);
-            return response()->json(['error' => $e->getMessage()], 500);
+            return response()->json([]);
         }
     }
 
@@ -1121,7 +1151,18 @@ class InstagramOverviewController extends Controller
                 return response()->json(['success' => false, 'error' => 'Missing required parameters'], 400);
             }
 
-            $result = $this->client->geoTwitterUserSentiment($projectId, 'ig', $startDate, $endDate);
+            $result = null;
+            try {
+                $result = $this->client->geoTwitterUserSentiment($projectId, 'ig', $startDate, $endDate);
+            } catch (\Throwable $e) {
+                Log::warning('IG geoSentiment live failed, checking snapshot', ['error' => $e->getMessage()]);
+            }
+
+            if (empty($result)) {
+                $result = \App\Models\ProjectApiSnapshot::findSnapshotForQuery((int) $projectId, 'instagram', 'geo_sentiment', $startDate, $endDate)
+                       ?? \App\Models\ProjectApiSnapshot::findSnapshotForQuery((int) $projectId, 'ig', 'geo_sentiment', $startDate, $endDate)
+                       ?? ['data' => []];
+            }
 
             if (isset($result['data']) && is_array($result['data'])) {
                 $result['data'] = array_values(array_filter($result['data'], function ($item) {
@@ -1135,7 +1176,7 @@ class InstagramOverviewController extends Controller
 
         } catch (\Exception $e) {
             Log::error('IG geoSentiment API error', ['error' => $e->getMessage()]);
-            return response()->json(['success' => false, 'error' => $e->getMessage()], 500);
+            return response()->json(['success' => true, 'data' => ['data' => []]]);
         }
     }
 

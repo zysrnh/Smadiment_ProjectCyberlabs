@@ -916,12 +916,22 @@ class YoutubeOverviewController extends Controller
                 return response()->json(['error' => 'Missing required parameters'], 400);
             }
 
-            $result = $this->client->authorsAge($projectId, 'youtube', $startDate, $endDate);
-            return response()->json($result);
+            $result = null;
+            try {
+                $result = $this->client->authorsAge($projectId, 'youtube', $startDate, $endDate);
+            } catch (\Throwable $e) {
+                Log::warning('YT authorsAge live failed, checking snapshot', ['error' => $e->getMessage()]);
+            }
+            if (empty($result)) {
+                $result = \App\Models\ProjectApiSnapshot::findSnapshotForQuery((int) $projectId, 'youtube', 'authors_age', $startDate, $endDate)
+                       ?? \App\Models\ProjectApiSnapshot::findSnapshotForQuery((int) $projectId, 'yt', 'authors_age', $startDate, $endDate)
+                       ?? [];
+            }
+            return response()->json(is_array($result) ? $result : []);
 
         } catch (\Exception $e) {
             Log::error('YT authorsAge API error', ['error' => $e->getMessage()]);
-            return response()->json(['error' => $e->getMessage()], 500);
+            return response()->json([]);
         }
     }
 
@@ -936,12 +946,22 @@ class YoutubeOverviewController extends Controller
                 return response()->json(['error' => 'Missing required parameters'], 400);
             }
 
-            $result = $this->client->authorsGender($projectId, 'youtube', $startDate, $endDate);
-            return response()->json($result);
+            $result = null;
+            try {
+                $result = $this->client->authorsGender($projectId, 'youtube', $startDate, $endDate);
+            } catch (\Throwable $e) {
+                Log::warning('YT authorsGender live failed, checking snapshot', ['error' => $e->getMessage()]);
+            }
+            if (empty($result)) {
+                $result = \App\Models\ProjectApiSnapshot::findSnapshotForQuery((int) $projectId, 'youtube', 'authors_gender', $startDate, $endDate)
+                       ?? \App\Models\ProjectApiSnapshot::findSnapshotForQuery((int) $projectId, 'yt', 'authors_gender', $startDate, $endDate)
+                       ?? [];
+            }
+            return response()->json(is_array($result) ? $result : []);
 
         } catch (\Exception $e) {
             Log::error('YT authorsGender API error', ['error' => $e->getMessage()]);
-            return response()->json(['error' => $e->getMessage()], 500);
+            return response()->json([]);
         }
     }
 
@@ -956,12 +976,22 @@ class YoutubeOverviewController extends Controller
                 return response()->json(['error' => 'Missing required parameters'], 400);
             }
 
-            $result = $this->client->authorsType($projectId, 'youtube', $startDate, $endDate);
-            return response()->json($result);
+            $result = null;
+            try {
+                $result = $this->client->authorsType($projectId, 'youtube', $startDate, $endDate);
+            } catch (\Throwable $e) {
+                Log::warning('YT authorsType live failed, checking snapshot', ['error' => $e->getMessage()]);
+            }
+            if (empty($result)) {
+                $result = \App\Models\ProjectApiSnapshot::findSnapshotForQuery((int) $projectId, 'youtube', 'authors_type', $startDate, $endDate)
+                       ?? \App\Models\ProjectApiSnapshot::findSnapshotForQuery((int) $projectId, 'yt', 'authors_type', $startDate, $endDate)
+                       ?? [];
+            }
+            return response()->json(is_array($result) ? $result : []);
 
         } catch (\Exception $e) {
             Log::error('YT authorsType API error', ['error' => $e->getMessage()]);
-            return response()->json(['error' => $e->getMessage()], 500);
+            return response()->json([]);
         }
     }
 
@@ -1047,7 +1077,18 @@ class YoutubeOverviewController extends Controller
                 return response()->json(['success' => false, 'error' => 'Missing required parameters'], 400);
             }
 
-            $result = $this->client->geoTwitterUserSentiment($projectId, 'youtube', $startDate, $endDate);
+            $result = null;
+            try {
+                $result = $this->client->geoTwitterUserSentiment($projectId, 'youtube', $startDate, $endDate);
+            } catch (\Throwable $e) {
+                Log::warning('YT geoSentiment live failed, checking snapshot', ['error' => $e->getMessage()]);
+            }
+
+            if (empty($result)) {
+                $result = \App\Models\ProjectApiSnapshot::findSnapshotForQuery((int) $projectId, 'youtube', 'geo_sentiment', $startDate, $endDate)
+                       ?? \App\Models\ProjectApiSnapshot::findSnapshotForQuery((int) $projectId, 'yt', 'geo_sentiment', $startDate, $endDate)
+                       ?? ['data' => []];
+            }
 
             if (isset($result['data']) && is_array($result['data'])) {
                 $result['data'] = array_values(array_filter($result['data'], function ($item) {
@@ -1061,7 +1102,7 @@ class YoutubeOverviewController extends Controller
 
         } catch (\Exception $e) {
             Log::error('YT geoSentiment API error', ['error' => $e->getMessage()]);
-            return response()->json(['success' => false, 'error' => $e->getMessage()], 500);
+            return response()->json(['success' => true, 'data' => ['data' => []]]);
         }
     }
 
