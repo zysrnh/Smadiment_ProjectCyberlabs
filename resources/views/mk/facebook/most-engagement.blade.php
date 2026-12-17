@@ -169,7 +169,7 @@
 .do-dp2-stat { background:var(--slate-50);border-radius:var(--radius-sm);padding:8px 10px;border:1px solid var(--slate-200);text-align:center; }
 .do-dp2-stat-val { font-size:14px;font-weight:700;color:var(--slate-900); }
 .do-dp2-stat-lbl { font-size:9px;font-weight:700;color:var(--slate-400);text-transform:uppercase;letter-spacing:.4px;margin-top:1px; }
-.do-dp2-link { display:flex;align-items:center;justify-content:center;gap:6px;padding:9px 14px;background:#1877f2;color:#fff;border-radius:var(--radius-sm);font-size:12px;font-weight:700;text-decoration:none;transition:filter .14px;margin-top:4px; }
+.do-dp2-link { display:flex;align-items:center;justify-content:center;gap:6px;padding:9px 14px;background:var(--primary);color:#fff;border-radius:var(--radius-sm);font-size:12px;font-weight:700;text-decoration:none;transition:filter .14s;margin-top:4px; }
 .do-dp2-link:hover { filter:brightness(1.1);color:#fff; }
 
 .tme-rows-sel { padding:4px 9px;border:1px solid var(--slate-200);border-radius:var(--radius-sm);font-size:11px;font-weight:600;color:var(--slate-600);background:var(--slate-50);outline:none;cursor:pointer;transition:border-color .14s; }
@@ -576,7 +576,8 @@ const FMETab={
 const FMEData={
     async loadAll(){
         if(!FMECfg.pid){['kpiLikes','kpiShares','kpiCmts'].forEach(id=>{const e=_$(id);if(e)e.textContent='—';});['list-like','list-share','list-comment'].forEach(id=>{const e=_$(id);if(e)e.innerHTML=this._emptyHtml('Pilih project terlebih dahulu');});return;}
-        FMETab._loaded.like=true;await this.loadTab('like');
+        ['like','share','comment'].forEach(t=>{FMETab._loaded[t]=true;});
+        await Promise.all(['like','share','comment'].map(t=>this.loadTab(t)));
     },
     async loadTab(type){
         const subMap={like:'fblike',share:'fbshare',comment:'fbcomment'};

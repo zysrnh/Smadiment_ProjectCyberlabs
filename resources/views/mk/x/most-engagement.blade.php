@@ -866,8 +866,8 @@ const XMVData = {
             ['list-view','list-retweet','list-follower','list-sentiment'].forEach(id => { const e=_$(id); if(e) e.innerHTML=this._emptyHtml('Pilih project terlebih dahulu'); });
             return;
         }
-        XMVTab._loaded.view = true;
-        await this.loadTab('view');
+        ['view','retweet','follower','sentiment'].forEach(t => { XMVTab._loaded[t] = true; });
+        await Promise.all(['view','retweet','follower','sentiment'].map(t => this.loadTab(t)));
     },
 
     async loadTab(type) {

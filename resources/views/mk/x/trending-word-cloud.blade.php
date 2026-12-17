@@ -628,18 +628,18 @@ const data = raw.map(t => ({
     shape:  'circle',
     left:   'center',
     top:    'center',
-    width:  '92%',
-    height: '92%',
+    width:  '90%',
+    height: '86%',
 
     // ★ Samakan sizeRange dengan Global
-    sizeRange: [14, 58],
+    sizeRange: [14, 54],
 
     // ★ Samakan rotation dengan Global
-    rotationRange: [-30, 30],
-    rotationStep:  30,
+    rotationRange: [-15, 15],
+    rotationStep:  15,
 
     // ★ gridSize kecil agar kata lebih rapat & proporsional (seperti Global)
-    gridSize: 8,
+    gridSize: 7,
 
     drawOutOfBound:  false,
     shrinkToFit:     true,

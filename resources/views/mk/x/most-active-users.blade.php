@@ -893,7 +893,7 @@ function renderRankedList() {
     const name=u.name||u.username||'Unknown', uname=u.username||'';
     const src=avUrl(u), init=getInit(name);
     const avH=src
-      ? `<img src="${esc(src)}" onerror="this.src=''" alt="">`
+      ? `<img src="${esc(src)}" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';" alt=""><div style="width:100%;height:100%;display:none;align-items:center;justify-content:center;background:var(--primary-lt);color:var(--primary);font-weight:700;font-size:11px;">${esc(init)}</div>`
       : `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;background:var(--primary-lt);color:var(--primary);font-weight:700;font-size:11px;">${esc(init)}</div>`;
     h+=`<div class="ht-item" onclick="Panel.open(allData[${start+i}])">
       <div class="ht-rank${rc}">${rk}</div>
@@ -950,7 +950,7 @@ function renderTable() {
       <td>${avH}</td>
       <td><a href="https://twitter.com/${uname}" target="_blank" class="username-link" onclick="event.stopPropagation();">@${uname}</a></td>
       <td><a href="https://twitter.com/${uname}" target="_blank" class="account-name-link" onclick="event.stopPropagation();">${esc(name)}</a></td>
-      <td class="activity-stat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>${numF(u.followers||0)}</td>
+      <td><span class="activity-stat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>${numF(u.followers||0)}</span></td>
       <td style="color:var(--slate-600);font-weight:600;">${numF(u.mentions||0)}</td>
       <td style="color:var(--slate-600);font-weight:600;">${numF(u.replies||0)}</td>
       <td style="color:var(--slate-600);font-weight:600;">${numF(u.retweets||0)}</td>

@@ -2887,10 +2887,11 @@
                     'sentiment'   => $bucket,
                     'author'      => $twScr,
                     'author_name' => OfflineDateFallbackService::cleanText((string) ($item['author_name'] ?? $item['author']['name'] ?? $item['name'] ?? '')),
+                    'avatar_url'  => (string) ($item['avatar_url'] ?? $item['profile_image_url'] ?? $item['author']['image'] ?? ''),
                     'timestamp'   => $item['date_created'] ?? '',
-                    'likes'       => (int) ($item['fav_count'] ?? $item['likes'] ?? $item['fav'] ?? 0),
+                    'likes'       => (int) ($item['fav_count'] ?? $item['num_likes'] ?? $item['likes'] ?? $item['fav'] ?? 0),
                     'retweets'    => (int) ($item['rt_count'] ?? $item['rt'] ?? $item['freq'] ?? $item['num_shares'] ?? 0),
-                    'replies'     => (int) ($item['reply_count'] ?? $item['replies'] ?? $item['num_comments'] ?? 0),
+                    'replies'     => (int) ($item['reply_count'] ?? $item['num_replies'] ?? $item['replies'] ?? $item['num_comments'] ?? 0),
                     'url'         => $twUrl,
                 ];
             }

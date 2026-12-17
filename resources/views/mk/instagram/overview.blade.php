@@ -855,9 +855,10 @@ const OVDetail = {
         if(!panel||!body) return;
         const color=OVCfg.colors[type]||OVCfg.primary, name=OVData._getName(item),
               av=OVData._getAvatar(item), ac=OVData._getColor(item),
-              d='/assets/images/user/dummy.jpg',
-              aH=(av&&av.startsWith('http'))?`<img src="${esc(av)}" onerror="this.src='${d}'">`:`<img src="${d}">`;
-        const handle=item.author_scr_name||item.author_id||'';
+              ini=esc(((name.trim().split(/\s+/)[0]?.[0]||'')+(name.trim().split(/\s+/)[1]?.[0]||name.trim().split(/\s+/)[0]?.[1]||'')).toUpperCase()||'IG'),
+              aH=(av&&av.startsWith('http'))?`<img src="${esc(av)}" onerror="this.style.display='none';this.parentElement.textContent='${ini}';">`:ini;
+        const rawHandle=(item.author_scr_name||item.username||item.author?.scr_name||'').replace(/^@/,'').trim();
+        const handle=(rawHandle && !/\s/.test(rawHandle) && !/^\d{10,}$/.test(rawHandle)) ? rawHandle : '';
         const raw=(item.content||item.caption||'').replace(/<[^>]*>/g,'').trim(),
               ct=raw?dec(raw):'', url=item.url||item.link||'', dt=item.date_created||'';
         const l=parseInt(item.num_likes||item.likes||0), c=parseInt(item.num_comments||item.comments||0);

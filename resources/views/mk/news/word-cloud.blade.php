@@ -125,6 +125,20 @@
       .tm-switch-btn { padding:5px 10px;font-size:11px; }
     }
   </style>
+  {{-- ══ Slide Drawer for Topic Articles ══ --}}
+  <div id="wcDrawerOverlay" onclick="TMApp.closeDrawer()" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,.42);backdrop-filter:blur(3px);z-index:9000;"></div>
+  <div id="wcDrawer" style="display:none;position:fixed;top:0;right:0;bottom:0;width:460px;max-width:100vw;background:#fff;z-index:9001;box-shadow:-8px 0 32px rgba(15,23,42,.18);flex-direction:column;border-left:1px solid #e2e8f0;">
+    <div style="display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid #e2e8f0;background:#f8fafc;">
+      <div class="avtar avtar-xs bg-light-primary rounded-circle"><i class="ph ph-newspaper f-16 text-primary"></i></div>
+      <div style="flex:1;min-width:0;">
+        <div id="wcDrawerTitle" style="font-size:14px;font-weight:700;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Topic</div>
+        <div id="wcDrawerSub" style="font-size:11px;color:#64748b;">Memuat artikel…</div>
+      </div>
+      <button onclick="TMApp.closeDrawer()" style="width:28px;height:28px;border-radius:4px;border:1px solid #e2e8f0;background:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;color:#64748b;"><i class="ph ph-x"></i></button>
+    </div>
+    <div id="wcDrawerBody" style="flex:1;overflow-y:auto;padding:12px 16px;"></div>
+  </div>
+
 @endsection
 
 @section('page-title', 'Word Cloud')
@@ -244,7 +258,7 @@
         <div class="wordcloud-container">
           <div class="tm-loading" id="wordCloudLoading"><div class="tm-spinner"></div><span>Loading topics…</span></div>
           <div id="wordCloudChart" style="display:none;"></div>
-          <div class="wordcloud-hint" id="wordCloudHint"><i class="ph ph-cursor-click"></i> Hover to view details</div>
+          <div class="wordcloud-hint" id="wordCloudHint"><i class="ph ph-cursor-click"></i> Klik kata untuk melihat berita terkait</div>
         </div>
       </div>
 
@@ -318,6 +332,20 @@
         <div id="modalTopicList"></div>
       </div>
     </div>
+  </div>
+
+  {{-- ══ Slide Drawer for Topic Articles ══ --}}
+  <div id="wcDrawerOverlay" onclick="TMApp.closeDrawer()" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,.42);backdrop-filter:blur(3px);z-index:9000;"></div>
+  <div id="wcDrawer" style="display:none;position:fixed;top:0;right:0;bottom:0;width:460px;max-width:100vw;background:#fff;z-index:9001;box-shadow:-8px 0 32px rgba(15,23,42,.18);flex-direction:column;border-left:1px solid #e2e8f0;">
+    <div style="display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid #e2e8f0;background:#f8fafc;">
+      <div class="avtar avtar-xs bg-light-primary rounded-circle"><i class="ph ph-newspaper f-16 text-primary"></i></div>
+      <div style="flex:1;min-width:0;">
+        <div id="wcDrawerTitle" style="font-size:14px;font-weight:700;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Topic</div>
+        <div id="wcDrawerSub" style="font-size:11px;color:#64748b;">Memuat artikel…</div>
+      </div>
+      <button onclick="TMApp.closeDrawer()" style="width:28px;height:28px;border-radius:4px;border:1px solid #e2e8f0;background:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;color:#64748b;"><i class="ph ph-x"></i></button>
+    </div>
+    <div id="wcDrawerBody" style="flex:1;overflow-y:auto;padding:12px 16px;"></div>
   </div>
 
 @endsection
@@ -481,6 +509,9 @@
             data:wordData,
           }],
         }, true);
+        wordCloudInst.on('click', p => {
+          if (p && p.name) openDrawer(p.name);
+        });
         let rtimer;
         window.addEventListener('resize', () => { clearTimeout(rtimer); rtimer=setTimeout(()=>{ if(wordCloudInst) wordCloudInst.resize(); }, 250); });
       }
@@ -538,7 +569,7 @@
         if (!topics.length) { listEl.innerHTML=`<div class="tm-empty"><i class="ph ph-folder-open"></i><span>Tidak ada topik</span></div>`; viewAllWrap.style.display='none'; return; }
         listEl.innerHTML = topics.slice(0, 10).map((t,i) => {
           const rank = i + 1;
-          return `<div class="topic-item"><span class="topic-rank${rank<=3?' top-3':''}">#${rank}</span><span class="topic-name">${t.name}</span><span class="topic-count">${nF(t.count)}</span></div>`;
+          return `<div class="topic-item" style="cursor:pointer;" onclick="TMApp.openDrawer('${t.name.replace(/'/g, "\\'")}')"><span class="topic-rank${rank<=3?' top-3':''}">#${rank}</span><span class="topic-name">${t.name}</span><span class="topic-count">${nF(t.count)}</span></div>`;
         }).join('');
         viewAllWrap.style.display = topics.length > 10 ? '' : 'none';
       }
@@ -547,7 +578,7 @@
         const overlay = $('tmModalOverlay'), listEl = $('modalTopicList');
         listEl.innerHTML = topicsData.map((t,i) => {
           const rank = i + 1;
-          return `<div class="topic-item" data-name="${t.name.toLowerCase()}"><span class="topic-rank${rank<=3?' top-3':''}">#${rank}</span><span class="topic-name">${t.name}</span><span class="topic-count">${nF(t.count)}</span></div>`;
+          return `<div class="topic-item" style="cursor:pointer;" data-name="${t.name.toLowerCase()}" onclick="TMApp.closeModal();TMApp.openDrawer('${t.name.replace(/'/g, "\\'")}')"><span class="topic-rank${rank<=3?' top-3':''}">#${rank}</span><span class="topic-name">${t.name}</span><span class="topic-count">${nF(t.count)}</span></div>`;
         }).join('');
         overlay.classList.add('active');
         document.body.style.overflow = 'hidden';
@@ -567,11 +598,60 @@
         $('viewAllWrap').style.display    = 'none';
       }
 
+      function _esc(s) {
+        return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+      }
+
+      async function openDrawer(topic) {
+        const ov = $('wcDrawerOverlay'), dr = $('wcDrawer'), body = $('wcDrawerBody');
+        if (!ov || !dr || !body) return;
+        $('wcDrawerTitle').textContent = `Topic: "${topic}"`;
+        $('wcDrawerSub').textContent = 'Memuat artikel berita…';
+        body.innerHTML = '<div class="tm-loading"><div class="tm-spinner"></div><span>Memuat…</span></div>';
+        ov.style.display = 'block';
+        dr.style.display = 'flex';
+        try {
+          const url = `/mk/api/topic-mentions?project_id=${projectId}&media=doc&start_date=${startDate}&end_date=${endDate}&topic=${encodeURIComponent(topic)}`;
+          const r = await fetch(url);
+          const j = await r.json();
+          const items = j.data || [];
+          $('wcDrawerSub').textContent = `${items.length} artikel berita ditemukan`;
+          if (!items.length) {
+            body.innerHTML = '<div class="tm-empty"><i class="ph ph-newspaper"></i><span>Tidak ada artikel ditemukan untuk topik ini.</span></div>';
+            return;
+          }
+          body.innerHTML = items.map(it => {
+            const title = _esc(it.title || it.content || 'Untitled');
+            const snip = _esc((it.snippet || it.content || '').slice(0, 180));
+            const pub = _esc(it.publisher || it.author || 'Online News');
+            const dt = _esc((it.date || '').slice(0, 10));
+            const link = it.url || `https://www.google.com/search?q=${encodeURIComponent(it.title || topic)}`;
+            return `<div style="border:1px solid #e2e8f0;border-radius:6px;padding:12px;margin-bottom:10px;background:#fff;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
+                <span style="font-size:10px;font-weight:700;color:#038047;background:#e6f4ed;padding:2px 7px;border-radius:3px;">${pub}</span>
+                ${dt ? `<span style="font-size:11px;color:#94a3b8;">${dt}</span>` : ''}
+              </div>
+              <div style="font-size:13px;font-weight:700;color:#0f172a;line-height:1.4;margin-bottom:5px;">${title}</div>
+              ${snip && snip !== title ? `<div style="font-size:12px;color:#64748b;line-height:1.45;margin-bottom:8px;">${snip}</div>` : ''}
+              <a href="${_esc(link)}" target="_blank" rel="noopener noreferrer" style="font-size:11px;font-weight:600;color:#038047;text-decoration:none;"><i class="ph ph-arrow-square-out me-1"></i>Buka Berita Asli</a>
+            </div>`;
+          }).join('');
+        } catch (e) {
+          body.innerHTML = '<div class="tm-empty"><i class="ph ph-warning-circle"></i><span>Gagal memuat artikel.</span></div>';
+        }
+      }
+
+      function closeDrawer() {
+        const ov = $('wcDrawerOverlay'), dr = $('wcDrawer');
+        if (ov) ov.style.display = 'none';
+        if (dr) dr.style.display = 'none';
+      }
+
       /* expose wordCloudInst & barChartInst for export resize */
       function getInsts() { return { wordCloudInst, barChartInst, pieChartInst, currentChart }; }
 
       document.addEventListener('DOMContentLoaded', init);
-      return { switchChart, openModal, closeModal, closeModalOnOverlay, getInsts };
+      return { switchChart, openModal, closeModal, closeModalOnOverlay, openDrawer, closeDrawer, getInsts };
     })();
 
   /* ════════════════════════════════════════════════════════
@@ -848,4 +928,18 @@ const WCExport = (() => {
     return { run, runCard };
 })();
   </script>
+  {{-- ══ Slide Drawer for Topic Articles ══ --}}
+  <div id="wcDrawerOverlay" onclick="TMApp.closeDrawer()" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,.42);backdrop-filter:blur(3px);z-index:9000;"></div>
+  <div id="wcDrawer" style="display:none;position:fixed;top:0;right:0;bottom:0;width:460px;max-width:100vw;background:#fff;z-index:9001;box-shadow:-8px 0 32px rgba(15,23,42,.18);flex-direction:column;border-left:1px solid #e2e8f0;">
+    <div style="display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid #e2e8f0;background:#f8fafc;">
+      <div class="avtar avtar-xs bg-light-primary rounded-circle"><i class="ph ph-newspaper f-16 text-primary"></i></div>
+      <div style="flex:1;min-width:0;">
+        <div id="wcDrawerTitle" style="font-size:14px;font-weight:700;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Topic</div>
+        <div id="wcDrawerSub" style="font-size:11px;color:#64748b;">Memuat artikel…</div>
+      </div>
+      <button onclick="TMApp.closeDrawer()" style="width:28px;height:28px;border-radius:4px;border:1px solid #e2e8f0;background:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;color:#64748b;"><i class="ph ph-x"></i></button>
+    </div>
+    <div id="wcDrawerBody" style="flex:1;overflow-y:auto;padding:12px 16px;"></div>
+  </div>
+
 @endsection

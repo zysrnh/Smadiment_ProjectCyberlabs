@@ -626,7 +626,7 @@
             EC.donut = echarts.init(chartEl, null, { renderer: 'canvas' });
             EC.donut.setOption({
                 animation: true, animationDuration: 900, animationEasing: 'cubicOut', backgroundColor: 'transparent', tooltip: { show: false },
-                series: [{ type: 'pie', radius: ['28%', '44%'], center: ['50%', '50%'], avoidLabelOverlap: true, minAngle: 3, itemStyle: { borderColor: '#fff', borderWidth: 3 }, label: { show: true, position: 'outside', alignTo: 'edge', edgeDistance: 8, width: 88, overflow: 'truncate', ellipsis: '…', lineHeight: 15, fontSize: 10, fontFamily: 'inherit', color: '#475569', fontWeight: '600', distanceToLabelLine: 4, formatter: p => { const n = p.name.length > 13 ? p.name.slice(0, 12) + '…' : p.name; return `{nm|${n}}\n{pc|${p.percent.toFixed(1)}%}`; }, rich: { nm: { fontSize: 10, fontWeight: '700', color: '#1e293b', lineHeight: 14 }, pc: { fontSize: 10, fontWeight: '600', color: '#EF4444', lineHeight: 14 } } }, labelLine: { show: true, showAbove: false, length: 7, length2: 8, smooth: 0.4, minTurnAngle: 80, lineStyle: { width: 1.2, color: '#cbd5e1' } }, labelLayout: { hideOverlap: true }, emphasis: { scale: true, scaleSize: 6, itemStyle: { shadowBlur: 12, shadowColor: 'rgba(0,0,0,.18)', borderWidth: 3, borderColor: '#fff' }, label: { show: true, fontSize: 11, fontWeight: '800' } }, data: pieData }],
+                series: [{ type: 'pie', radius: ['25%', '40%'], center: ['50%', '50%'], avoidLabelOverlap: true, minAngle: 3, itemStyle: { borderColor: '#fff', borderWidth: 3 }, label: { show: true, position: 'outside', alignTo: 'none', edgeDistance: 12, width: 78, overflow: 'truncate', ellipsis: '…', lineHeight: 15, fontSize: 10, fontFamily: 'inherit', color: '#475569', fontWeight: '600', distanceToLabelLine: 4, formatter: p => { const n = p.name.length > 13 ? p.name.slice(0, 12) + '…' : p.name; return `{nm|${n}}\n{pc|${p.percent.toFixed(1)}%}`; }, rich: { nm: { fontSize: 10, fontWeight: '700', color: '#1e293b', lineHeight: 14 }, pc: { fontSize: 10, fontWeight: '600', color: '#EF4444', lineHeight: 14 } } }, labelLine: { show: true, showAbove: false, length: 10, length2: 10, smooth: 0.4, minTurnAngle: 80, lineStyle: { width: 1.2, color: '#cbd5e1' } }, labelLayout: { hideOverlap: true }, emphasis: { scale: true, scaleSize: 6, itemStyle: { shadowBlur: 12, shadowColor: 'rgba(0,0,0,.18)', borderWidth: 3, borderColor: '#fff' }, label: { show: true, fontSize: 11, fontWeight: '800' } }, data: pieData }],
                 graphic: [
                     { type: 'text', left: 'center', top: '44%', z: 100, style: { text: numK(total), fill: '#0f172a', font: "800 20px inherit", textAlign: 'center' } },
                     { type: 'text', left: 'center', top: '54%', z: 100, style: { text: 'TOTAL ARTICLES', fill: '#94a3b8', font: "600 8.5px inherit", textAlign: 'center' } },
@@ -725,53 +725,28 @@
                 return false;
             };
 
-            // First, try fetching with publisher filter appended (server may support it)
-            const BATCH = 500;
-            let allMatched = [], start = 0, maxBatches = 20;
-
-            while (maxBatches-- > 0) {
-                let batch = [];
-                try {
-                    const res = await fetch(
-                        `/mk/api/news/mentions?project_id=${TpCfg.pid}&start_date=${TpCfg.sd}&end_date=${TpCfg.ed}&rows=${BATCH}&start=${start}&publisher=${encodeURIComponent(cleanDomain)}`
-                    );
-                    if (!res.ok) break;
-                    const data = await res.json();
-                    batch = Array.isArray(data.data) ? data.data : (Array.isArray(data) ? data : []);
-                } catch (e) { break; }
-                if (!batch.length) break;
-                const news = batch.filter(m => !isSocial(m));
-                const matched = news.filter(_matchesDomain);
-                allMatched = allMatched.concat(matched);
-                start += BATCH;
-                if (batch.length < BATCH) break;
-                // If server doesn't support publisher filter, matched would be much less than batch
-                // If we got a decent ratio, keep going; otherwise fall back to generic fetch
-                if (news.length > 0 && matched.length === 0 && start === BATCH) break; // server ignored filter
+            // Fast cached corpus fetch (1 parallel request pair instead of 20+ sequential loops)
+            if (!window._tpCorpusPromise) {
+                window._tpCorpusPromise = Promise.all([
+                    fetch(`/mk/api/news/mentions?project_id=${TpCfg.pid}&start_date=${TpCfg.sd}&end_date=${TpCfg.ed}&rows=1200`).then(r => r.ok ? r.json() : null).catch(() => null),
+                    fetch(`/mk/api/news/articles?project_id=${TpCfg.pid}&media=doc&start_date=${TpCfg.sd}&end_date=${TpCfg.ed}&rows=1200`).then(r => r.ok ? r.json() : null).catch(() => null)
+                ]).then(([mJson, aJson]) => {
+                    const mArr = mJson ? (Array.isArray(mJson.data) ? mJson.data : (Array.isArray(mJson) ? mJson : [])) : [];
+                    const aArr = aJson ? (Array.isArray(aJson.data) ? aJson.data : (Array.isArray(aJson) ? aJson : [])) : [];
+                    const seen = new Set();
+                    const merged = [];
+                    [...aArr, ...mArr].forEach(item => {
+                        if (!item || isSocial(item)) return;
+                        const k = String(item.docid || item.id || item.url || (item.title || '').trim().toLowerCase());
+                        if (k && seen.has(k)) return;
+                        if (k) seen.add(k);
+                        merged.push(item);
+                    });
+                    return merged;
+                });
             }
-
-            // If publisher-filtered fetch worked, return
-            if (allMatched.length > 0) return allMatched;
-
-            // Fallback: generic fetch without publisher filter, scan all
-            allMatched = []; start = 0; maxBatches = 16;
-            while (maxBatches-- > 0) {
-                let batch = [];
-                try {
-                    const res = await fetch(
-                        `/mk/api/news/mentions?project_id=${TpCfg.pid}&start_date=${TpCfg.sd}&end_date=${TpCfg.ed}&rows=${BATCH}&start=${start}`
-                    );
-                    if (!res.ok) break;
-                    const data = await res.json();
-                    batch = Array.isArray(data.data) ? data.data : (Array.isArray(data) ? data : []);
-                } catch (e) { break; }
-                if (!batch.length) break;
-                const news = batch.filter(m => !isSocial(m));
-                allMatched = allMatched.concat(news.filter(_matchesDomain));
-                start += BATCH;
-                if (batch.length < BATCH) break;
-            }
-            return allMatched;
+            const corpus = await window._tpCorpusPromise;
+            return corpus.filter(_matchesDomain);
         }
 
 

@@ -934,8 +934,8 @@ const YMEData = {
             ['list-view','list-like','list-comment'].forEach(id=>{ const e=_$(id); if(e) e.innerHTML=this._emptyHtml('Pilih project terlebih dahulu'); });
             return;
         }
-        YMETab._loaded.view=true;
-        await this.loadTab('view');
+        YMETab._loaded={ view:true, like:true, comment:true };
+        await Promise.all([this.loadTab('view'), this.loadTab('like'), this.loadTab('comment')]);
     },
 
     async loadTab(type) {
@@ -1084,6 +1084,8 @@ const YMEData = {
                     <span class="yme-metric${vCls}"><i class="ph ph-eye me-1"></i>${numF(v)}</span>
                     <span class="yme-metric${lCls}"><i class="ph ph-thumbs-up me-1"></i>${numF(l)}</span>
                     <span class="yme-metric${cCls}"><i class="ph ph-chat-circle me-1"></i>${numF(c)}</span>
+                    <span class="yme-metric"><i class="ph ph-sigma me-1"></i>${numF(l+c)}</span>
+                    <span class="do-sent-badge do-sent-badge--${sent}">${{pos:'Pos',neg:'Neg',neu:'Neu'}[sent]}</span>
                 </div>
             </div>
             ${thumbHtml}

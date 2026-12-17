@@ -339,10 +339,18 @@ class OfflineDateFallbackService
         }
 
         // 4. Trim stray trailing/leading mojibake markers or replacement chars
-        $s = str_replace("\xC2\xA0", ' ', $s);
+        $s = str_replace(["\xC2\xA0", "\xC3\x82\xC2\xA0"], ' ', $s);
         $s = preg_replace('/\x{00C2}(?=[\s#,.!?;:\)\]]|$)/u', '', $s) ?? $s;
         $s = preg_replace('/[\x{FFFD}]/u', '', $s) ?? $s;
         return trim($s);
+    }
+
+    /**
+     * Alias for cleanText() so controllers can share one UTF-8 repair helper.
+     */
+    public static function repairUtf8Text(?string $text): string
+    {
+        return self::cleanText($text);
     }
 
     /**

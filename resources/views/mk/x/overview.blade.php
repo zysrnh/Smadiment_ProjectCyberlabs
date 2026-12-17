@@ -632,6 +632,10 @@ const OVData = {
             _engFetched = true;
             this._updateKpi(items, _volTotal);
             this._distributeItems(items);
+            OVTab._loaded.retweet = true;
+            OVTab._loaded.view = true;
+            this._sortAndDisplay('retweet');
+            this._sortAndDisplay('view');
         } catch(e) {
             console.error('[OV]',e);
             ['view','retweet'].forEach(t=>{

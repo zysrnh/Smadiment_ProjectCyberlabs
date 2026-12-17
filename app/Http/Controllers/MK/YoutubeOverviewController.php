@@ -737,8 +737,7 @@ class YoutubeOverviewController extends Controller
         $topics = [];
 
         try {
-            $snap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'youtube', 'top_hashtags', $startDate, $endDate)
-                ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'top_hashtags', $startDate, $endDate);
+            $snap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'youtube', 'top_hashtags', $startDate, $endDate);
             if (!empty($snap) && is_array($snap)) {
                 $rawList = isset($snap['data']['hashtags']) ? $snap['data']['hashtags'] : (isset($snap['data']) ? $snap['data'] : $snap);
                 if (is_array($rawList)) {
@@ -747,25 +746,12 @@ class YoutubeOverviewController extends Controller
                         $name = $item['name'] ?? $item['hashtag'] ?? $item['tag'] ?? '';
                         $size = (int)($item['size'] ?? $item['count'] ?? $item['mention'] ?? 0);
                         if ($name && $size > 0) {
-                            $clean = ltrim($name, '#');
-                            $topics[$clean] = max($topics[$clean] ?? 0, $size);
-                        }
-                    }
-                }
-            }
-
-            if (empty($topics)) {
-                $wcSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'word_cloud', $startDate, $endDate);
-                if (!empty($wcSnap) && is_array($wcSnap)) {
-                    $rawWc = $wcSnap['phrases'] ?? $wcSnap['data'] ?? $wcSnap;
-                    if (is_array($rawWc)) {
-                        foreach ($rawWc as $item) {
-                            if (!is_array($item)) continue;
-                            $name = OfflineDateFallbackService::cleanText((string) ($item['name'] ?? $item['word'] ?? $item['text'] ?? ''));
-                            $size = (int) ($item['size'] ?? $item['count'] ?? $item['weight'] ?? 0);
-                            if ($name && !in_array(strtolower($name), ['numrows', 'data', 'status', 'error'], true) && $size > 0) {
-                                $clean = ltrim($name, '#');
-                                $topics[$clean] = max($topics[$clean] ?? 0, $size);
+                            $clean = ltrim(OfflineDateFallbackService::cleanText((string) $name), '#');
+                            $key   = strtolower($clean);
+                            if (!isset($topics[$key])) {
+                                $topics[$key] = ['label' => $clean, 'size' => $size];
+                            } else {
+                                $topics[$key]['size'] = max($topics[$key]['size'], $size);
                             }
                         }
                     }
@@ -776,13 +762,41 @@ class YoutubeOverviewController extends Controller
         }
 
         if (empty($topics)) {
-            $posts = $this->getFallbackYoutubePosts($projectId, $startDate, $endDate, 100, 'postbyview');
+            $posts = $this->getFallbackYoutubePosts($projectId, $startDate, $endDate, 250, 'postbyview');
+            $stopwords = [
+                'yang','dan','di','ke','dari','ini','itu','untuk','dengan','pada','tidak','ada','atau','juga','akan','bisa',
+                'sudah','lebih','karena','dalam','oleh','saat','sebagai','bagi','tentang','jadi','hanya','masih','lain',
+                'video','shorts','youtube','news','official','channel','full','live','episode','part','terbaru','hari',
+                'the','and','for','with','that','this','from','are','was','were','have','has','not','but','you','your',
+            ];
+            $stopSet = array_flip($stopwords);
+
             foreach ($posts as $p) {
-                $text = ($p['title'] ?? '') . ' ' . ($p['content'] ?? '');
-                if (preg_match_all('/#([A-Za-z0-9_]{2,})/', $text, $m)) {
-                    foreach ($m[1] as $tag) {
-                        $topics[$tag] = ($topics[$tag] ?? 0) + 1;
+                $text = OfflineDateFallbackService::cleanText((string) (($p['title'] ?? '') . ' ' . ($p['content'] ?? '')));
+                if ($text === '') continue;
+
+                // Prefer hashtags if present, and also extract meaningful title keywords
+                if (preg_match_all('/#([A-Za-z0-9_]{2,})/u', $text, $hm)) {
+                    foreach ($hm[1] as $tag) {
+                        $key = strtolower($tag);
+                        if (!isset($topics[$key])) $topics[$key] = ['label' => $tag, 'size' => 0, 'is_tag' => true];
+                        $topics[$key]['size'] += 2;
                     }
+                }
+
+                $titleOnly = OfflineDateFallbackService::cleanText((string) ($p['title'] ?? ''));
+                $words = preg_split('/[^\p{L}\p{N}_]+/u', $titleOnly, -1, PREG_SPLIT_NO_EMPTY);
+                $seenInPost = [];
+                foreach ((array) $words as $w) {
+                    $lw = mb_strtolower($w, 'UTF-8');
+                    if (mb_strlen($lw, 'UTF-8') < 3 || is_numeric($lw) || isset($stopSet[$lw]) || isset($seenInPost[$lw])) {
+                        continue;
+                    }
+                    $seenInPost[$lw] = true;
+                    if (!isset($topics[$lw])) {
+                        $topics[$lw] = ['label' => $w, 'size' => 0, 'is_tag' => false];
+                    }
+                    $topics[$lw]['size'] += 1;
                 }
             }
         }
@@ -791,18 +805,20 @@ class YoutubeOverviewController extends Controller
             return [];
         }
 
-        arsort($topics);
+        uasort($topics, fn($a, $b) => $b['size'] <=> $a['size']);
 
         $result = [];
-        foreach ($topics as $tag => $size) {
+        foreach (array_slice($topics, 0, 50) as $entry) {
+            $label = $entry['label'];
+            $isTag = $entry['is_tag'] ?? true;
             $result[] = [
-                'name'    => '#' . $tag,
-                'hashtag' => $tag,
-                'size'    => (int) $size,
+                'name'    => $isTag ? ('#' . ltrim($label, '#')) : $label,
+                'hashtag' => ltrim($label, '#'),
+                'size'    => (int) $entry['size'],
             ];
         }
 
-        return array_slice($result, 0, 40);
+        return $result;
     }
 
     public function trendingTopicsPage(Request $request)

@@ -1472,8 +1472,8 @@ function renderKwAll() {
     if (!DS.arts || !DS.arts.length) {
         let h = '';
         D.raw.forEach((kw, i) => {
-            const ia = DS.topic && (kw.topic === DS.topic.topic);
-            h += `<tr style="${ia ? 'background:rgba(76,175,80,.08);border-left:3px solid var(--primary);' : 'border-left:3px solid transparent;'}">
+            const ia = (DS.activeKw && kw.topic === DS.activeKw) || (!DS.activeKw && DS.topic && kw.topic === DS.topic.topic);
+            h += `<tr style="cursor:pointer;${ia ? 'background:rgba(76,175,80,.08);border-left:3px solid var(--primary);' : 'border-left:3px solid transparent;'}" onclick="selectPanelKeyword('${esc(kw.topic).replace(/'/g, "\\'")}')">
                 <td class="ntm-kw-no">${i + 1}</td>
                 <td class="ntm-kw-w" style="${ia ? 'color:var(--primary);font-weight:700;' : ''}">${esc(kw.topic)}${ia ? ' <i class="ph ph-caret-left ms-1"></i>' : ''}</td>
                 <td class="ntm-kw-f" style="${ia ? 'color:var(--primary);font-weight:700;' : ''}">${numF(kw.count)}</td>
@@ -1501,8 +1501,8 @@ function renderKwAll() {
     const sorted = Object.entries(kwFreq).sort((a, b) => b[1].freq - a[1].freq);
     let h = '';
     sorted.forEach(([kw, val], i) => {
-        const ia = DS.topic && (kw === DS.topic.topic);
-        h += `<tr style="${ia ? 'background:rgba(76,175,80,.08);border-left:3px solid var(--primary);' : 'border-left:3px solid transparent;'}">
+        const ia = (DS.activeKw && kw === DS.activeKw) || (!DS.activeKw && DS.topic && kw === DS.topic.topic);
+        h += `<tr style="cursor:pointer;${ia ? 'background:rgba(76,175,80,.08);border-left:3px solid var(--primary);' : 'border-left:3px solid transparent;'}" onclick="selectPanelKeyword('${esc(kw).replace(/'/g, "\\'")}')">
             <td class="ntm-kw-no">${i + 1}</td>
             <td class="ntm-kw-w" style="${ia ? 'color:var(--primary);font-weight:700;' : ''}">${esc(kw)}${ia ? ' <i class="ph ph-caret-left ms-1"></i>' : ''}</td>
             <td class="ntm-kw-f" style="${ia ? 'color:var(--primary);font-weight:700;' : ''}">${numF(val.freq)}</td>
@@ -1538,8 +1538,8 @@ function renderKwForPub(arts, domain) {
     const sorted = Object.entries(kwFreq).sort((a, b) => b[1] - a[1]);
     let h = '';
     sorted.forEach(([kw, cnt], i) => {
-        const ia = DS.topic && (kw === DS.topic.topic);
-        h += `<tr style="${ia ? 'background:rgba(76,175,80,.08);border-left:3px solid var(--primary);' : 'border-left:3px solid transparent;'}">
+        const ia = (DS.activeKw && kw === DS.activeKw) || (!DS.activeKw && DS.topic && kw === DS.topic.topic);
+        h += `<tr style="cursor:pointer;${ia ? 'background:rgba(76,175,80,.08);border-left:3px solid var(--primary);' : 'border-left:3px solid transparent;'}" onclick="selectPanelKeyword('${esc(kw).replace(/'/g, "\\'")}')">
             <td class="ntm-kw-no">${i + 1}</td>
             <td class="ntm-kw-w" style="${ia ? 'color:var(--primary);font-weight:700;' : ''}">${esc(kw)}${ia ? ' <i class="ph ph-caret-left ms-1"></i>' : ''}</td>
             <td class="ntm-kw-f" style="${ia ? 'color:var(--primary);font-weight:700;' : ''}">${numF(cnt)}</td>
@@ -1548,12 +1548,35 @@ function renderKwForPub(arts, domain) {
     $('ntmKwBody').innerHTML = h || '<tr><td colspan="3" style="padding:16px;text-align:center;color:var(--slate-400);font-size:11px;">No match</td></tr>';
 }
 
+window.selectPanelKeyword = function(kw) {
+    DS.activeKw = (DS.activeKw === kw) ? null : kw;
+    const baseArts = DS.arts || [];
+    const filteredArts = DS.activeKw ? baseArts.filter(a => {
+        const q = DS.activeKw.toLowerCase();
+        const unspaced = q.replace(/[\s_#\-&%]+/g, '');
+        const txt = ((a.title || '') + ' ' + (a.content || '') + ' ' + (a.description || '')).toLowerCase();
+        return txt.includes(q) || (unspaced.length >= 5 && txt.replace(/[\s_#\-&%]+/g, '').includes(unspaced));
+    }) : baseArts;
+    if (DS.pub) renderKwForPub(baseArts, DS.pub);
+    else renderKwAll();
+    renderArts(filteredArts, DS.activeKw ? `${DS.pub || 'All Publishers'} · "${DS.activeKw}"` : (DS.pub || 'All Publishers'));
+};
+
 function renderArts(arts, pubLabel) {
     $('ntmArtTitle').textContent = `Articles — ${pubLabel} (${arts.length})`;
     if (!arts || !arts.length) {
         $('ntmArtList').innerHTML = `<div class="ntm-empty-state" style="padding:32px;"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg><h4>No articles found</h4><p>No matching articles from this publisher</p></div>`;
         return;
     }
+    // Prioritize multi-date spread at the top (up to 5 newest per date, then remaining)
+    const byDate = {}, head = [], rest = [];
+    [...arts].sort((a, b) => new Date(b.date_created || 0) - new Date(a.date_created || 0)).forEach(a => {
+        const d = String(a.date_created || '').slice(0, 10) || 'unknown';
+        byDate[d] = (byDate[d] || 0) + 1;
+        if (byDate[d] <= 5) head.push(a);
+        else rest.push(a);
+    });
+    arts = head.concat(rest);
     let h = `<div style="padding:6px 14px;font-size:10px;color:var(--slate-400);border-bottom:1px solid var(--slate-50);">${arts.length} artikel</div>`;
     arts.forEach((a, i) => {
         let src = a.publisher || extractHostname(a.url || '') || '';

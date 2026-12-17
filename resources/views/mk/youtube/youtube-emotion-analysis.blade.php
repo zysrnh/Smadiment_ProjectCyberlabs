@@ -1028,12 +1028,16 @@ function getColor(item) {
     for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) & 0xffffffff;
     return palette[Math.abs(h) % palette.length];
 }
+function getIni(n) {
+    const p = String(n || 'YT').trim().split(/\s+/);
+    return ((p[0]?.[0] || '') + (p[1]?.[0] || p[0]?.[1] || '')).toUpperCase() || 'YT';
+}
 function avHtml(item) {
-    const av    = getAvatar(item);
-    const dummy = '/assets/images/user/dummy.jpg';
+    const av  = getAvatar(item);
+    const ini = esc(getIni(getName(item)));
     return (av && av.startsWith('http'))
-        ? `<img src="${esc(av)}" onerror="this.src='${dummy}'">`
-        : `<img src="${dummy}">`;
+        ? `<img src="${esc(av)}" onerror="this.style.display='none';this.parentElement.textContent='${ini}';">`
+        : ini;
 }
 function emptyHtml(msg) {
     return `<div class="chart-empty" style="padding:40px 20px;"><i class="ph ph-folder-open"></i><span>${esc(msg)}</span></div>`;
@@ -1169,7 +1173,8 @@ const FEAData = {
         const thumb   = getThumbnail(post);
         const sent    = normSent(post);
         const title   = dec((post.title || '').trim());
-        const content = dec((post.content || post.caption || title).replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim()).slice(0, 200);
+        const rawDesc = dec((post.content || post.caption || '').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim()).slice(0, 200);
+        const content = (rawDesc && rawDesc.toLowerCase() !== title.toLowerCase()) ? rawDesc : '';
         const dt      = (post.date_created || '').split('T')[0];
         const url     = post.url || post.link || '';
         const v = getViews(post), l = getLikes(post), c = getComments(post);
@@ -1190,16 +1195,14 @@ const FEAData = {
                 <div class="fea-post-author">${esc(name)}</div>
                 ${dt ? `<div class="fea-post-date">${dt}</div>` : ''}
                 ${title ? `<div style="font-size:11px;font-weight:700;color:var(--slate-800);margin-bottom:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(title)}</div>` : ''}
-                ${content
-                    ? `<div class="fea-post-text">${esc(content)}</div>`
-                    : `<div class="fea-post-text" style="color:var(--slate-400);font-style:italic;">(Tidak ada deskripsi)</div>`}
+                ${content ? `<div class="fea-post-text">${esc(content)}</div>` : ''}
                 <div class="fea-post-stats">
                     <span class="fea-emo-badge" style="background:${ec}18;color:${ec};border-color:${ec}40;">
                         <span class="emo-dot" style="background:${ec};"></span>${emo.charAt(0).toUpperCase() + emo.slice(1)}
                     </span>
                     <span class="fea-metric fea-metric--primary"><i class="ph ph-eye me-1"></i>${numF(v)}</span>
-                    <span class="fea-metric fea-metric--amber"><i class="ph ph-thumbs-up me-1"></i>${numF(l)}</span>
-                    <span class="fea-metric fea-metric--cyan"><i class="ph ph-chat-circle me-1"></i>${numF(c)}</span>
+                    <span class="fea-metric"><i class="ph ph-thumbs-up me-1"></i>${numF(l)}</span>
+                    <span class="fea-metric"><i class="ph ph-chat-circle me-1"></i>${numF(c)}</span>
                     <span class="fea-metric" style="font-weight:800;">∑ ${numF(total)}</span>
                     <span class="fea-sent fea-sent--${sent}">${sentLbl}</span>
                     ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener" class="fea-view-link" onclick="event.stopPropagation()"><i class="ph ph-arrow-square-out me-1"></i>YouTube</a>` : ''}
@@ -1566,11 +1569,9 @@ const FEAPanel = {
         const list  = _$('feaPanelList'); if (!list) return;
         const posts = this._posts;
         if (!posts.length) { list.innerHTML = emptyHtml('Tidak ada data'); return; }
-        const dummy = '/assets/images/user/dummy.jpg';
         list.innerHTML = posts.slice(0, 100).map(item => {
             const name   = getName(item), color2 = getColor(item);
-            const av     = getAvatar(item);
-            const avH    = (av && av.startsWith('http')) ? `<img src="${esc(av)}" onerror="this.src='${dummy}'">` : `<img src="${dummy}">`;
+            const avH    = avHtml(item);
             const text   = dec((item.content || item.title || '').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim()).slice(0, 130);
             const dt     = (item.date_created || '').split('T')[0];
             const sent   = normSent(item), sentLbl = { pos: 'Pos', neg: 'Neg', neu: 'Neu' }[sent];
@@ -1612,9 +1613,7 @@ const FEADetail = {
         const emo    = item.emotion || 'trust';
         const ec     = EMO_COLORS[emo] || '#038047';
         const name   = getName(item), color2 = getColor(item);
-        const av     = getAvatar(item);
-        const dummy  = '/assets/images/user/dummy.jpg';
-        const avH    = (av && av.startsWith('http')) ? `<img src="${esc(av)}" onerror="this.src='${dummy}'">` : `<img src="${dummy}">`;
+        const avH    = avHtml(item);
         const handle = item.author?.scr_name || item.author_scr_name || item.author_id || '';
         const raw    = (item.content || item.caption || '').replace(/<[^>]*>/g, '').trim();
         const content= raw ? dec(raw) : '';
@@ -1661,7 +1660,7 @@ const FEADetail = {
             <div class="do-dp2-sent do-dp2-sent--${sent}">${sentLbl}</div>
             ${ytTitle ? `<div style="font-size:13px;font-weight:700;color:var(--slate-900);margin-bottom:8px;">${esc(ytTitle)}</div>` : ''}
             ${mediaHtml}
-            ${content ? `<div class="do-dp2-content">${esc(content)}</div>` : ''}
+            ${content && content.toLowerCase() !== ytTitle.toLowerCase() ? `<div class="do-dp2-content">${esc(content)}</div>` : ''}
             <div class="do-dp2-stats">
                 <div class="do-dp2-stat"><div class="do-dp2-stat-val">${numF(v)}</div><div class="do-dp2-stat-lbl">Views</div></div>
                 <div class="do-dp2-stat"><div class="do-dp2-stat-val">${numF(l)}</div><div class="do-dp2-stat-lbl">Likes</div></div>

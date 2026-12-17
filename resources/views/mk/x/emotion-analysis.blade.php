@@ -593,7 +593,17 @@ const numF  = n  => parseInt(n||0).toLocaleString('id-ID');
 const numK  = n  => { n=parseInt(n||0); return n>=1e6?(n/1e6).toFixed(1)+'M':n>=1000?(n/1000).toFixed(1)+'k':String(n); };
 const esc   = s  => (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 const hideLd= id => { const e=_$(id); if(e) e.classList.add('hidden'); };
-const avHtml= () => `<img src="/assets/images/user/dummy.jpg" onerror="this.style.display='none'">`;
+const getIni=n=>{const p=String(n||'X').trim().split(/\s+/);return((p[0]?.[0]||'')+(p[1]?.[0]||p[0]?.[1]||'')).toUpperCase()||'X';};
+const avHtml=tw=>{
+    if(!tw) return 'X';
+    const ini=esc(getIni(getName(tw)));
+    let av=(tw.avatar_url||tw.author?.image||'').replace(/_normal\./g,'.').trim();
+    if(!av||av.startsWith('/external')||av.includes('twitteravatar')||av.includes('dummy')){
+        const scr=(typeof tw.author==='string'?tw.author:(tw.author?.scr_name||tw.author_scr_name||'')).replace(/^@/,'').trim();
+        av=scr?`https://unavatar.io/twitter/${encodeURIComponent(scr)}`:'';
+    }
+    return av?`<img src="${esc(av)}" onerror="this.style.display='none';this.parentElement.textContent='${ini}';">`:ini;
+};
 const emptyHtml = msg => `<div class="chart-empty" style="padding:40px 20px;"><i class="ph ph-folder-open"></i><span>${esc(msg)}</span></div>`;
 
 const _ApxInst = {};
@@ -765,7 +775,7 @@ const FEAData = {
         const enc     = encodeURIComponent(JSON.stringify(tw));
         return `<div class="fea-post" data-item="${esc(enc)}">
             <div class="fea-post-rank fea-post-rank${rkCls}">${rank}</div>
-            <div class="fea-post-av" style="background:linear-gradient(135deg,${color},${color}99);">${avHtml()}</div>
+            <div class="fea-post-av" style="background:linear-gradient(135deg,${color},${color}99);">${avHtml(tw)}</div>
             <div class="fea-post-body">
                 <div class="fea-post-author">${esc(name)}${handle?` <span style="font-weight:400;color:var(--slate-400);font-size:11px;">@${esc(handle)}</span>`:''}</div>
                 ${dt?`<div class="fea-post-date">${dt}</div>`:''}
@@ -1287,7 +1297,7 @@ const FEAPanel = {
                       border-radius:4px;background:${ec}18;color:${ec};border:1px solid ${ec}40;text-decoration:none;flex-shrink:0;"
                       title="Buka di X"><i class="ph ph-arrow-square-out" style="font-size:12px;pointer-events:none;"></i></a>` : '';
             return `<div class="do-panel-item" data-item="${esc(enc)}" onclick="FEAPanel._click(this)">
-                <div class="do-panel-avatar" style="background:linear-gradient(135deg,${color2},${color2}99);">${avHtml()}</div>
+                <div class="do-panel-avatar" style="background:linear-gradient(135deg,${color2},${color2}99);">${avHtml(tw)}</div>
                 <div class="do-panel-item-body">
                     <div class="do-panel-author">${esc(name)}${handle?` <span style="font-weight:400;color:var(--slate-400);font-size:10px;">@${esc(handle)}</span>`:''}</div>
                     <div class="do-panel-text">${esc(text||'(tidak ada konten)')}</div>
@@ -1354,7 +1364,7 @@ const FEADetail = {
         title.textContent = '@'+(handle||name);
         body.innerHTML = `
             <div class="do-dp2-avatar-row">
-                <div class="do-dp2-avatar-lg" style="background:linear-gradient(135deg,${color2},${color2}99);">${avHtml()}</div>
+                <div class="do-dp2-avatar-lg" style="background:linear-gradient(135deg,${color2},${color2}99);">${avHtml(tw)}</div>
                 <div>
                     <div class="do-dp2-name">${esc(name)}</div>
                     ${handle?`<div class="do-dp2-handle">@${esc(handle)}</div>`:''}

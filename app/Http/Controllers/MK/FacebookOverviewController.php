@@ -350,22 +350,8 @@ class FacebookOverviewController extends Controller
                     $content = trim($content);
                 }
 
-                // Clean common UTF-8 mojibake artifacts from raw FB feed
-                $mojibakeMap = [
-                    'â€œ' => '“',
-                    'â€'  => '”',
-                    'â€™' => '’',
-                    'â€˜' => '‘',
-                    'â€”' => '—',
-                    'â€“' => '–',
-                    'â€¦' => '…',
-                    'Ã©'  => 'é',
-                    'Ã '  => 'à',
-                    'Ã¨'  => 'è',
-                    'ðŸ'  => '',
-                ];
-                $content    = mb_convert_encoding(str_replace(array_keys($mojibakeMap), array_values($mojibakeMap), $content), 'UTF-8', 'UTF-8');
-                $authorName = mb_convert_encoding(str_replace(array_keys($mojibakeMap), array_values($mojibakeMap), $authorName), 'UTF-8', 'UTF-8');
+                $content    = \App\Services\MK\OfflineDateFallbackService::repairUtf8Text((string) $content);
+                $authorName = \App\Services\MK\OfflineDateFallbackService::repairUtf8Text((string) $authorName);
 
                 $posts[] = [
                     'id'             => $item['id']            ?? '',
@@ -1639,6 +1625,8 @@ public function aiAnalysisProxy(Request $request)
                         $content = trim(preg_replace('/<b>.*?<\/b>\s*/', '', $content));
                     }
 
+                    $authorName = \App\Services\MK\OfflineDateFallbackService::repairUtf8Text((string) $authorName);
+                    $content    = \App\Services\MK\OfflineDateFallbackService::repairUtf8Text((string) $content);
                     $likes    = (int) ($item['num_likes'] ?? $item['likes'] ?? 0);
                     $shares   = (int) ($item['num_shares'] ?? $item['shares'] ?? 0);
                     $comments = (int) ($item['num_comments'] ?? $item['comments'] ?? 0);
@@ -1783,6 +1771,9 @@ public function aiAnalysisProxy(Request $request)
                     if (str_contains($content, '<b>')) {
                         $content = trim(preg_replace('/<b>.*?<\/b>\s*/', '', $content));
                     }
+
+                    $authorName = \App\Services\MK\OfflineDateFallbackService::repairUtf8Text((string) $authorName);
+                    $content    = \App\Services\MK\OfflineDateFallbackService::repairUtf8Text((string) $content);
 
                     $likes    = (int) ($item['num_likes']    ?? $item['likes']    ?? $item['freq'] ?? 0);
                     $shares   = (int) ($item['num_shares']   ?? $item['shares']   ?? 0);

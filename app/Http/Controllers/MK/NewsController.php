@@ -785,18 +785,41 @@ public function articlesData(Request $request)
                             $allArticles = $snapData;
                         }
                     }
+                }
+            }
 
-                    if (empty($allArticles)) {
-                        $largeSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_1200', $startDate, $endDate)
-                                  ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_500', $startDate, $endDate);
+            // ── 2b. Merge doc/news items from news_mentions snapshots when corpus has < 3 unique dates ──
+            $uniqueArtDates = [];
+            foreach ($allArticles as $it) {
+                $dt = substr((string) ($it['date_created'] ?? $it['published_at'] ?? $it['created_at'] ?? ''), 0, 10);
+                if ($dt !== '') $uniqueArtDates[$dt] = true;
+            }
 
-                        if ($largeSnap) {
-                            $snapData = is_array($largeSnap) ? ($largeSnap['data'] ?? $largeSnap) : [];
-                            if (is_array($snapData) && !empty($snapData)) {
-                                $allArticles = array_values(array_filter($snapData, function ($it) {
-                                    $mt = strtolower((string) ($it['media_type'] ?? $it['type'] ?? ''));
-                                    return in_array($mt, ['doc', 'news', 'online_news']) || str_contains($mt, 'doc');
-                                }));
+            if (empty($allArticles) || count($uniqueArtDates) < 3) {
+                $largeSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_1200', $startDate, $endDate)
+                          ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_500', $startDate, $endDate);
+
+                if ($largeSnap) {
+                    $snapData = is_array($largeSnap) ? ($largeSnap['data'] ?? $largeSnap) : [];
+                    if (is_array($snapData) && !empty($snapData)) {
+                        $mentionDocs = array_values(array_filter($snapData, function ($it) {
+                            $mt = strtolower((string) ($it['media_type'] ?? $it['type'] ?? ''));
+                            return in_array($mt, ['doc', 'news', 'online_news', 'article', 'portal']) || str_contains($mt, 'doc');
+                        }));
+                        if (empty($allArticles)) {
+                            $allArticles = $mentionDocs;
+                        } else {
+                            $seenKeys = [];
+                            foreach ($allArticles as $ex) {
+                                $k = (string) ($ex['docid'] ?? $ex['id'] ?? strtolower(trim((string) ($ex['title'] ?? ''))));
+                                if ($k !== '') $seenKeys[$k] = true;
+                            }
+                            foreach ($mentionDocs as $md) {
+                                $k = (string) ($md['docid'] ?? $md['id'] ?? strtolower(trim((string) ($md['title'] ?? ''))));
+                                if ($k === '' || !isset($seenKeys[$k])) {
+                                    if ($k !== '') $seenKeys[$k] = true;
+                                    $allArticles[] = $md;
+                                }
                             }
                         }
                     }
@@ -926,6 +949,43 @@ public function articlesData(Request $request)
         });
 
         $articles = is_array($articles) ? $articles : [];
+
+        // When a multi-day range returns < 3 unique dates (e.g. 100-row cap all on end_date),
+        // enrich with up to 10 articles per day from daily articles_doc_all_0 snapshots.
+        if (($media === 'doc' || $media === 'news') && $startDate && $endDate && $startDate !== $endDate && $start === 0) {
+            $uDates = [];
+            foreach ($articles as $it) {
+                $dt = substr((string) ($it['date_created'] ?? $it['created_at'] ?? ''), 0, 10);
+                if ($dt !== '') $uDates[$dt] = true;
+            }
+            if (count($uDates) < 3) {
+                $seenKeys = [];
+                foreach ($articles as $ex) {
+                    $k = (string) ($ex['docid'] ?? $ex['id'] ?? strtolower(trim((string) ($ex['title'] ?? ''))));
+                    if ($k !== '') $seenKeys[$k] = true;
+                }
+                $cur = strtotime($endDate);
+                $min = strtotime($startDate);
+                while ($cur >= $min) {
+                    $dStr = date('Y-m-d', $cur);
+                    $rows = ProjectApiSnapshot::getSnapshot($projectId, 'doc', 'articles_doc_all_0', $dStr, $dStr);
+                    $added = 0;
+                    foreach ((array) $rows as $md) {
+                        if (!is_array($md)) continue;
+                        $k = (string) ($md['docid'] ?? $md['id'] ?? strtolower(trim((string) ($md['title'] ?? ''))));
+                        if ($k !== '' && isset($seenKeys[$k])) continue;
+                        if ($k !== '') $seenKeys[$k] = true;
+                        $md['title'] = OfflineDateFallbackService::cleanText((string) ($md['title'] ?? $md['name'] ?? 'Untitled'));
+                        $md['content'] = OfflineDateFallbackService::cleanText(strip_tags((string) ($md['content'] ?? $md['title'] ?? '')));
+                        $md['publisher'] = OfflineDateFallbackService::cleanText((string) ($md['publisher'] ?? $md['hostname'] ?? $md['source_name'] ?? 'Online News'));
+                        $md['name'] = $md['publisher'];
+                        $articles[] = $md;
+                        if (++$added >= 10) break;
+                    }
+                    $cur -= 86400;
+                }
+            }
+        }
         if ($startDate && $endDate) {
             $docRangeVol = OfflineDateFallbackService::getVolumeAndChart($projectId, ($media === 'all' ? 'all' : 'doc'), $startDate, $endDate);
             $allowUndated = (($docRangeVol['total'] ?? 0) > 0) && ($startDate !== $endDate);

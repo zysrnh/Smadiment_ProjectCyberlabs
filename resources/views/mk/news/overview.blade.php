@@ -318,9 +318,20 @@ const NV = (() => {
 
   async function _loadArticles() {
     try {
-      const r = await fetch(`/mk/api/news/articles?project_id=${pid}&start_date=${sd}&end_date=${ed}&media=doc&rows=100`);
+      const r = await fetch(`/mk/api/news/articles?project_id=${pid}&start_date=${sd}&end_date=${ed}&media=doc&rows=500`);
       const j = await r.json();
-      const arts = j.data || [];
+      let arts = j.data || [];
+      // Ensure multi-date visibility in Recent Articles without altering data:
+      // show up to 5 newest articles per date first, followed by remaining articles.
+      const byDate = {};
+      const head = [], rest = [];
+      [...arts].sort((a, b) => new Date(b.date_created || 0) - new Date(a.date_created || 0)).forEach(a => {
+        const d = String(a.date_created || '').slice(0, 10) || 'unknown';
+        byDate[d] = (byDate[d] || 0) + 1;
+        if (byDate[d] <= 5) head.push(a);
+        else rest.push(a);
+      });
+      arts = head.concat(rest);
       _loadedArticles = arts;
       _updateKPIs(arts);
       _renderDonut(arts);

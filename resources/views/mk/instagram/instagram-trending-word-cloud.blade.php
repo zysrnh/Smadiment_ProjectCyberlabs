@@ -575,7 +575,7 @@ function renderWC() {
                 formatter: p => `
                     <div style="font-family:inherit;min-width:130px;text-align:center;">
                         <div style="font-weight:700;font-size:14px;color:#0F172A;margin-bottom:4px;">${p.name}</div>
-                        <div style="font-size:11px;color:#64748B;">${numF(p.data._orig || 0)} mentions</div>
+                        <div style="font-size:11px;color:#64748B;">${numF(p.data._orig || 0)} ${(p.data._orig || 0) === 1 ? 'mention' : 'mentions'}</div>
                     </div>`,
             },
             series: [{
@@ -585,10 +585,10 @@ function renderWC() {
                 top:    'center',
                 width:  '90%',
                 height: '86%',
-                sizeRange: [14, 58],
-                rotationRange: [-30, 30],
-                rotationStep:  30,
-                gridSize: 8,
+                sizeRange: [14, 54],
+                rotationRange: [-15, 15],
+                rotationStep:  15,
+                gridSize: 7,
                 drawOutOfBound:  false,
                 shrinkToFit:     true,
                 layoutAnimation: false,
