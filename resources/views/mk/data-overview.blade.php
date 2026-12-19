@@ -909,7 +909,7 @@
                             <h6 class="mb-0">Top Hashtag</h6>
                         </div>
                         <div class="d-flex align-items-center gap-2" id="hashtagHead">
-                            <span class="badge bg-light-secondary text-muted rounded-pill">X</span>
+                            <span class="badge bg-light-secondary text-muted rounded-pill">All</span>
                             <div class="d-flex gap-1" data-html2canvas-ignore="true">
                                 <button class="card-exp-btn card-exp-btn-pdf" onclick="DOExport.runCard('card-export-hashtag','hashtag','pdf',this)"><i class="ph ph-file-pdf export-icon"></i><span class="export-spinner"></span></button>
                                 <button class="card-exp-btn card-exp-btn-img" onclick="DOExport.runCard('card-export-hashtag','hashtag','image',this)"><i class="ph ph-image export-icon"></i><span class="export-spinner"></span></button>
