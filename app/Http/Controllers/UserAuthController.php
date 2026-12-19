@@ -30,8 +30,9 @@ class UserAuthController extends Controller
             'password' => 'required|min:6',
         ]);
 
-        // Attempt to login with default guard (web) - always remember to keep session persistent
-        if (Auth::attempt($credentials, true)) {
+        // Attempt to login with default guard (web) without rotating remember_token
+        // so multiple devices can stay logged in simultaneously with the same account.
+        if (Auth::attempt($credentials, false)) {
             $user = Auth::user();
             if (!$user->isTrialActive()) {
                 Auth::logout();
