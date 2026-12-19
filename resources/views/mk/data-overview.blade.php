@@ -884,7 +884,7 @@
                             <h6 class="mb-0">Trending Topics</h6>
                         </div>
                         <div class="d-flex align-items-center gap-2" id="trendingHead">
-                            <span class="badge bg-light-secondary text-muted rounded-pill">News</span>
+                            <span class="badge bg-light-secondary text-muted rounded-pill">X</span>
                             <div class="d-flex gap-1" data-html2canvas-ignore="true">
                                 <button class="card-exp-btn card-exp-btn-pdf" onclick="DOExport.runCard('card-export-trending','trending','pdf',this)"><i class="ph ph-file-pdf export-icon"></i><span class="export-spinner"></span></button>
                                 <button class="card-exp-btn card-exp-btn-img" onclick="DOExport.runCard('card-export-trending','trending','image',this)"><i class="ph ph-image export-icon"></i><span class="export-spinner"></span></button>
