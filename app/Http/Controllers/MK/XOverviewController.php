@@ -2883,7 +2883,7 @@
                 }
                 $processedTweets[] = [
                     'text'        => OfflineDateFallbackService::cleanText(strip_tags($item['content'] ?? '')),
-                    'emotion'     => $this->_distributedEmotion($bucket),
+                    'emotion'     => OfflineDateFallbackService::classifyEmotionFromText((string) ($item['content'] ?? ''), $bucket),
                     'sentiment'   => $bucket,
                     'author'      => $twScr,
                     'author_name' => OfflineDateFallbackService::cleanText((string) ($item['author_name'] ?? $item['author']['name'] ?? $item['name'] ?? '')),

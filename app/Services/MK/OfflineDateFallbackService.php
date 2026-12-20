@@ -354,6 +354,55 @@ class OfflineDateFallbackService
     }
 
     /**
+     * Classify a post into one of the 8 Plutchik emotions by matching Indonesian/English
+     * keywords in its text within its authenticated sentiment bucket (positive/negative/neutral).
+     */
+    public static function classifyEmotionFromText(string $text, string $sentiment): string
+    {
+        $t = mb_strtolower($text, 'UTF-8');
+        $s = strtolower(trim($sentiment));
+
+        if ($s === 'negative' || $s === 'negatif' || $s === 'neg' || $s === '-1') {
+            $map = [
+                'anger'   => ['marah','geram','murka','kesal','emosi','protes','demo','tolak','kecam','hujat','bohong','korupsi','tipu','khianat','lawan','kritik'],
+                'fear'    => ['takut','khawatir','cemas','ancam','darurat','bahaya','panik','ngeri','waspada','krisis','bencana'],
+                'sadness' => ['sedih','duka','menangis','tangis','korban','meninggal','wafat','tewas','pilu','prihatin','kasihan','miskin','susah','derita'],
+                'disgust' => ['jijik','muak','mual','busuk','sampah','kotor','memalukan','najis','hina'],
+            ];
+            foreach ($map as $emo => $words) {
+                foreach ($words as $w) {
+                    if (str_contains($t, $w)) return $emo;
+                }
+            }
+            return 'anger';
+        }
+
+        if ($s === 'positive' || $s === 'positif' || $s === 'pos' || $s === '1') {
+            $map = [
+                'joy'   => ['senang','bahagia','gembira','selamat','bangga','sukses','hebat','keren','mantap','apresiasi','syukur','alhamdulillah','terbaik','juara'],
+                'trust' => ['percaya','dukung','amanah','yakin','setuju','komitmen','solid','jaga','bela','harmoni','damai'],
+            ];
+            foreach ($map as $emo => $words) {
+                foreach ($words as $w) {
+                    if (str_contains($t, $w)) return $emo;
+                }
+            }
+            return 'trust';
+        }
+
+        $map = [
+            'surprise'     => ['kaget','terkejut','ternyata','mendadak','heboh','viral','tiba-tiba','mengejutkan','tak disangka'],
+            'anticipation' => ['tunggu','menunggu','rencana','akan','target','harap','berharap','siap','prediksi','jadwal','menjelang'],
+        ];
+        foreach ($map as $emo => $words) {
+            foreach ($words as $w) {
+                if (str_contains($t, $w)) return $emo;
+            }
+        }
+        return 'anticipation';
+    }
+
+    /**
      * Normalize, sanitize invalid UTF-8 sequences, and multibyte-truncate text for safe JSON responses.
      */
     public static function truncateClean(?string $text, int $limit = 150): string
