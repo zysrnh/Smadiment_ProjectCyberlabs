@@ -414,7 +414,7 @@
 <script>
 function changeProject(projectId, projectName) {
     localStorage.setItem('selected_project_id', projectId);
-    const url = new URL(window.location.href);
+    const url = new URL('{{ route("mk.dashboard") }}', window.location.origin);
     url.searchParams.set('project_id', projectId);
     // Always use GLOBAL dates from localStorage (not URL params, which may be per-page)
     const gStart = localStorage.getItem('smadiment_g_start');
