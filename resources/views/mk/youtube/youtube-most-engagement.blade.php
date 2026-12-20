@@ -1085,7 +1085,7 @@ const YMEData = {
                     <span class="yme-metric${lCls}"><i class="ph ph-thumbs-up me-1"></i>${numF(l)}</span>
                     <span class="yme-metric${cCls}"><i class="ph ph-chat-circle me-1"></i>${numF(c)}</span>
                     <span class="yme-metric"><i class="ph ph-sigma me-1"></i>${numF(l+c)}</span>
-                    <span class="do-sent-badge do-sent-badge--${sent}">${{pos:'Pos',neg:'Neg',neu:'Neu'}[sent]}</span>
+                    <span class="do-sent-badge do-sent-badge--${sent}">${sent==='pos'?'Pos':sent==='neg'?'Neg':'Neu'}</span>
                 </div>
             </div>
             ${thumbHtml}
