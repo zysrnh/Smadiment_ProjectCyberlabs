@@ -592,7 +592,7 @@ const FMEData={
             const chip=_$('chip-'+type);if(chip)chip.textContent=items.length;
             const badge=_$('badge-'+type);if(badge)badge.textContent=`${items.length} posts`;
             if(type==='like'){this._updateKPIs(items);this._renderEngChart(items);}
-            this._renderList(type);this._renderBar(type,items.slice(0,10));this._renderDonut(type,items);
+            this._renderList(type);this._renderBar(type,items.slice(0,10));if(_$('tab-'+type)?.classList.contains('active'))this._renderDonut(type,items);
         }catch(err){
             console.error('[FME]',err);if(listEl)listEl.innerHTML=this._emptyHtml('Gagal memuat: '+err.message);
             const chip=_$('chip-'+type);if(chip)chip.textContent='!';hideLd('loading-bar-'+type);

@@ -896,7 +896,7 @@ const XMVData = {
             if(type === 'view') { this._updateKPIs(items, _volTotal); this._renderEngChart(sorted); }
             this._renderList(type);
             this._renderBar(type, sorted.slice(0,10));
-            this._renderDonut(type, sorted);
+            if(_$('tab-'+type)?.classList.contains('active')) this._renderDonut(type, sorted);
         } catch(err) {
             console.error('[XMV]', err);
             if(listEl) listEl.innerHTML = this._emptyHtml('Gagal memuat: ' + err.message);
