@@ -2400,27 +2400,26 @@
             }
 
             try {
-                $response = $this->client->topInfluencers(
-                    (string) $projectId,
-                    $startDate,
-                    $endDate,
-                    $startTime,
-                    $endTime,
-                    '',
-                    200
-                );
-
-                // Handle jika response berbungkus 'data' atau array langsung
-                $rawData = $response['data'] ?? $response ?? [];
+                // DB-first fast path: jika snapshot lokal sudah ada, langsung pakai tanpa menunggu timeout API
+                $rawData = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'twit', 'top_influencers', $startDate, $endDate)
+                        ?? ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'all', 'top_influencers', $startDate, $endDate)
+                        ?? [];
                 if (!is_array($rawData)) $rawData = [];
 
-                // Fallback to database snapshot if live API empty
                 if (empty($rawData)) {
-                    $snap = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'twit', 'top_influencers', $startDate, $endDate)
-                         ?? ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'all', 'top_influencers', $startDate, $endDate);
-                    if (!empty($snap) && is_array($snap)) {
-                        $rawData = $snap;
-                    }
+                    $response = $this->client->topInfluencers(
+                        (string) $projectId,
+                        $startDate,
+                        $endDate,
+                        $startTime,
+                        $endTime,
+                        '',
+                        200
+                    );
+
+                    // Handle jika response berbungkus 'data' atau array langsung
+                    $rawData = $response['data'] ?? $response ?? [];
+                    if (!is_array($rawData)) $rawData = [];
                 }
 
                 Log::info('topInfluencersData processed', [
