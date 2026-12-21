@@ -87,6 +87,13 @@
                         ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions', $startDate, $endDate);
             $rawSnapItems = is_array($snapPayload) ? ($snapPayload['data'] ?? $snapPayload) : [];
 
+            // Also merge most_retweets snapshot if news_mentions has fewer than $limit tweets
+            $rtSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'twit', 'most_retweets', $startDate, $endDate);
+            $rtItems = is_array($rtSnap) ? ($rtSnap['data'] ?? $rtSnap) : [];
+            if (is_array($rtItems) && !empty($rtItems)) {
+                $rawSnapItems = array_merge(is_array($rawSnapItems) ? $rawSnapItems : [], $rtItems);
+            }
+
             $realPosts = [];
             $seenKeys  = [];
 
@@ -3103,6 +3110,19 @@ public function mostEngagementData(Request $request)
         $mediaOptions = ['twit'];
         $subOptions   = ['postbyrt', 'postbyview'];
 
+        // DB-first fast path: jika snapshot lokal sudah punya >= 10 tweets, langsung pakai tanpa menunggu timeout API
+        $preloaded = $this->getFallbackXPosts((int)$projectId, $startDate, $endDate, $rows ?: 100);
+        if (count($preloaded) >= 10) {
+            foreach ($preloaded as $item) {
+                $uid = !empty($item['sub_id'])
+                    ? (string) $item['sub_id']
+                    : (!empty($item['id']) ? (string) $item['id'] : md5(($item['content'] ?? '') . ($item['name'] ?? '')));
+                if (!isset($seenIds[$uid])) {
+                    $seenIds[$uid] = count($allPosts);
+                    $allPosts[] = $item;
+                }
+            }
+        } else {
         foreach ($mediaOptions as $media) {
             $gotData = false;
             foreach ($subOptions as $sub) {
@@ -3182,6 +3202,7 @@ public function mostEngagementData(Request $request)
             } catch (\Exception $e) {
                 Log::warning("mostEngagementData fallback failed", ['error' => $e->getMessage()]);
             }
+        }
         }
 
         // Fallback 2: jika masih kosong atau < 10 tweets, gabungkan dengan real snapshot dari getFallbackXPosts
