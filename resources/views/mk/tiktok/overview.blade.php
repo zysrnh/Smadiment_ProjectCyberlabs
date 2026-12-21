@@ -536,14 +536,10 @@ const OVDetail={
                 ${playerInnerHtml}
             </div>
             <div style="padding:10px 14px;background:#111827;display:flex;align-items:center;justify-content:space-between;border-top:1px solid #1e293b;">
-                <div style="display:flex;align-items:center;gap:6px;font-size:11px;color:#cbd5e1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:200px;">
+                <div style="display:flex;align-items:center;gap:6px;font-size:11px;color:#cbd5e1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:260px;">
                     <i class="ph ph-music-note" style="color:#fe2c55;"></i>
                     <span>${esc(name)}</span>
                 </div>
-                <a href="${esc(watchUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;gap:5px;background:#fe2c55;color:#fff;padding:5px 12px;border-radius:6px;font-size:11px;font-weight:700;text-decoration:none;transition:background 0.2s;" onmouseover="this.style.background='#e02447'" onmouseout="this.style.background='#fe2c55'">
-                    <span>Buka di TikTok</span>
-                    <i class="ph ph-arrow-square-out" style="font-size:12px;"></i>
-                </a>
             </div>
         </div>`;
         title.textContent=name;
