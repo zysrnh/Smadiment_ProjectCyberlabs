@@ -1096,8 +1096,8 @@ const TMEData = {
         const lCls=type==='like'?' tme-metric--primary':'';
         const cCls=type==='comment'?' tme-metric--amber':'';
         const sCls=type==='share'?' tme-metric--cyan':'';
-        const thumbHtml = (thumb&&thumb.startsWith('http'))
-            ? `<div class="tme-post-thumb"><img src="${esc(thumb)}" loading="lazy" onerror="this.parentElement.innerHTML='<div class=\\'tme-post-thumb-ph\\'><i class=\\'ph ph-video-camera\\'></i></div>'"><div class="tme-post-thumb-play"><i class="ph ph-play-fill"></i></div></div>`
+        const thumbHtml = thumb
+            ? `<div class="tme-post-thumb"><img src="${esc(thumb)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentElement.innerHTML='<div class=\\'tme-post-thumb-ph\\'><i class=\\'ph ph-video-camera\\'></i></div>'"><div class="tme-post-thumb-play"><i class="ph ph-play-fill"></i></div></div>`
             : `<div class="tme-post-thumb"><div class="tme-post-thumb-ph"><i class="ph ph-video-camera"></i></div></div>`;
         return `<div class="tme-post" data-item="${esc(enc)}">
             <div class="tme-post-rank tme-post-rank${rkCls}">${rank}</div>
