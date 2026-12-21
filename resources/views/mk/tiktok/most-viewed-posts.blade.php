@@ -872,7 +872,7 @@ const TTPostsLoader = {
         const thumbSrc = [post.image, post.thumbnail, post.cover, post.video_cover].find(u => typeof u === 'string' && /^https?:\/\//i.test(u) && !u.includes('ui-avatars.com')) || '';
         const playBtnHtml = ttVidId
             ? `<button type="button" data-tt-play="${this.esc(ttVidId)}" style="display:inline-flex;align-items:center;gap:6px;background:#fe2c55;color:#fff;border:none;padding:8px 16px;border-radius:6px;font-size:12px;font-weight:700;cursor:pointer;">
-                    <span>Putar di Sini</span>
+                    <span>Tonton di TikTok</span>
                </button>`
             : '';
         const playerInnerHtml = hasDirectVideo
@@ -887,7 +887,7 @@ const TTPostsLoader = {
                 : `<div style="padding:20px 16px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:#0f172a;">
                     <div style="font-size:12px;font-weight:700;color:#f8fafc;">${this.esc(authorName)} (@${this.esc(cleanHandle || 'creator')})</div>
                     ${playBtnHtml}
-                    <div style="font-size:11px;color:#94a3b8;max-width:300px;line-height:1.45;">${ttVidId ? 'Klik <strong>Putar di Sini</strong> untuk menonton video, atau pilih <strong>Buka di TikTok</strong>.' : 'Video ini bersumber dari postingan akun TikTok <strong>@' + this.esc(cleanHandle || 'creator') + '</strong>. Klik <strong>Buka di TikTok</strong> untuk melihat profil & video resminya.'}</div>
+                    <div style="font-size:11px;color:#94a3b8;max-width:300px;line-height:1.45;">${ttVidId ? 'Klik <strong>Tonton di TikTok</strong> untuk menonton video, atau pilih <strong>Buka di TikTok</strong>.' : 'Video ini bersumber dari postingan akun TikTok <strong>@' + this.esc(cleanHandle || 'creator') + '</strong>. Klik <strong>Buka di TikTok</strong> untuk melihat profil & video resminya.'}</div>
                 </div>`);
         const playerCardHtml = `
             <div data-tt-card style="margin:12px 0 16px;background:#0f172a;border-radius:6px;overflow:hidden;border:1px solid #1e293b;">
