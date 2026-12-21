@@ -1992,7 +1992,7 @@ const MostStatusLoader = {
             avatarHtml = `<img src="${post.avatar_url}" alt="${authorName}" onerror="this.onerror=null;this.src='/assets/images/user/dummy.jpg'">`;
         } else {
             const username = authorHandle.replace('@', '');
-            avatarHtml = `<img src="https://unavatar.io/twitter/${username}?fallback=false" alt="${authorName}" onerror="this.onerror=null;this.src='/assets/images/user/dummy.jpg'">`;
+            avatarHtml = `<img src="https://unavatar.io/twitter/${username}" alt="${authorName}" onerror="this.onerror=null;this.src='/assets/images/user/dummy.jpg'">`;
         }
 
         const content = this.escapeHtml(post.content || '');
@@ -2168,7 +2168,7 @@ const MostStatusLoader = {
             avatarHtml = `<img src="${post.avatar_url}" alt="${authorName}" onerror="this.onerror=null;this.src='/assets/images/user/dummy.jpg'">`;
         } else {
             const username = authorHandle.replace('@', '');
-            avatarHtml = `<img src="https://unavatar.io/twitter/${username}?fallback=false" alt="${authorName}" onerror="this.onerror=null;this.src='/assets/images/user/dummy.jpg'">`;
+            avatarHtml = `<img src="https://unavatar.io/twitter/${username}" alt="${authorName}" onerror="this.onerror=null;this.src='/assets/images/user/dummy.jpg'">`;
         }
         
         const content = this.escapeHtml(post.content || '');

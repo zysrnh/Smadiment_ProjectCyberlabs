@@ -140,7 +140,7 @@
                     $displayName = trim((string) ($au['name'] ?? $item['author_name'] ?? $scr)) ?: $scr;
                     $avUrl = trim((string) ($item['author_image_url_s'] ?? $item['avatar_url'] ?? ''));
                     if ($avUrl === '' || str_starts_with($avUrl, '/')) {
-                        $avUrl = 'https://unavatar.io/x/' . ltrim($scr, '@') . '?fallback=false';
+                        $avUrl = 'https://unavatar.io/x/' . ltrim($scr, '@');
                     }
 
                     $tweetUrl = trim((string) ($cj['url'] ?? ''));
@@ -2462,7 +2462,7 @@
 
                         $profileImg = $item['profile_image'] ?? '';
                         if (!$profileImg || str_contains($profileImg, 'dummy') || str_contains($profileImg, 'pbs.twimg.com') || str_contains($profileImg, '/external') || str_contains($profileImg, 'twitteravatar') || str_contains($profileImg, 'unavatar.io/x/')) {
-                            $profileImg = "https://unavatar.io/twitter/{$cleanScr}?fallback=false";
+                            $profileImg = "https://unavatar.io/twitter/{$cleanScr}";
                         }
 
                         $cleanName = OfflineDateFallbackService::cleanText((string) ($item['name'] ?? ('@' . $cleanScr)));
@@ -2554,7 +2554,7 @@
                     $listed       = (int) ($info['listed_count']     ?? 800);
                     $profileImage = $info['profile_image_url_https'] ?? $info['profile_image_url'] ?? '';
                     if (!$profileImage || str_contains($profileImage, 'pbs.twimg.com') || str_contains($profileImage, '/external') || str_contains($profileImage, 'twitteravatar') || str_contains($profileImage, 'dummy')) {
-                        $profileImage = "https://unavatar.io/twitter/{$cleanScreenName}?fallback=false";
+                        $profileImage = "https://unavatar.io/twitter/{$cleanScreenName}";
                     }
 
                     $verifiedType = $info['verified_type'] ?? ($followers > 1000000 ? 'blue' : '');
@@ -2601,7 +2601,7 @@
                         $total       = (int)($u['engagement'] ?? ($retweets + $replies));
                         $profileImg  = $u['profile_image_url'] ?? $u['avatar_url'] ?? '';
                         if (!$profileImg || str_contains($profileImg, 'pbs.twimg.com') || str_contains($profileImg, '/external') || str_contains($profileImg, 'twitteravatar')) {
-                            $profileImg = "https://unavatar.io/twitter/{$scr}?fallback=false";
+                            $profileImg = "https://unavatar.io/twitter/{$scr}";
                         }
 
                         $influencers[] = [
@@ -3245,7 +3245,7 @@ public function mostEngagementData(Request $request)
                 ?? ($authorObj['image'] ?? ($authorObj['avatar'] ?? ''));
 
             if (empty($authorImg) && !empty($scrName)) {
-                $authorImg = 'https://unavatar.io/x/' . ltrim($scrName, '@') . '?fallback=false';
+                $authorImg = 'https://unavatar.io/x/' . ltrim($scrName, '@');
             } else {
                 // Hapus _normal. di URL avatar supaya dapat foto full size
                 $authorImg = str_replace('_normal.', '.', $authorImg ?? '');

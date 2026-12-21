@@ -975,7 +975,7 @@ const XMVData = {
     _avHtml(item) {
         const av   = this._getAvatar(item);
         const handle = this._getHandle(item).replace('@','');
-        const unav = `https://unavatar.io/twitter/${handle}?fallback=false`;
+        const unav = `https://unavatar.io/twitter/${handle}`;
         const dummy = '/assets/images/user/dummy.jpg';
         if(av && av.startsWith('http')) {
             return `<img src="${esc(av)}" onerror="this.onerror=null;this.src='${dummy}'">`;

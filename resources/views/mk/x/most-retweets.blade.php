@@ -443,7 +443,7 @@ const _getAvatar = it => {
     const av = (it.avatar_url || it.author?.image || '').replace(/_normal\./g, '.').trim();
     if (av && !av.startsWith('/external') && !av.includes('twitteravatar') && !av.includes('dummy')) return av;
     const scr = (it.author?.scr_name || it.author_scr_name || '').replace(/^@/, '').trim();
-    return scr ? `https://unavatar.io/twitter/${encodeURIComponent(scr)}?fallback=false` : '';
+    return scr ? `https://unavatar.io/twitter/${encodeURIComponent(scr)}` : '';
 };
 const _getInit = nm => {
     const parts = String(nm || 'X').trim().split(/\s+/).filter(Boolean);

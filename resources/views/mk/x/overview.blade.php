@@ -693,8 +693,8 @@ const OVData = {
     _getAvatar(item){
         const scr = this._getScr(item);
         const av = item.avatar_url || item.author_image_url || item.author?.image || item.author?.avatar || '';
-        if(av && av.startsWith('http')) { const c = av.replace(/_normal\./g,'.').trim(); return c.includes('unavatar.io')&&!c.includes('fallback=')?c+'?fallback=false':c; }
-        if(scr) return `https://unavatar.io/x/${encodeURIComponent(scr.replace(/^@/,''))}?fallback=false`;
+        if(av && av.startsWith('http')) return av.replace(/_normal\./g,'.').trim();
+        if(scr) return `https://unavatar.io/x/${encodeURIComponent(scr.replace(/^@/,''))}`;
         return '';
     },
     _getColor(item){
