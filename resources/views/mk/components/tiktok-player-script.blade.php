@@ -62,6 +62,11 @@ window.SMADIMENT_bindTtPlayer = function (owner, root, vidId, opts) {
     };
 
     const mountIframe = () => {
+        const directUrl = (opts && opts.directUrl) || (opts && opts.handle ? `https://www.tiktok.com/@${encodeURIComponent(opts.handle)}/video/${encodeURIComponent(vidId)}` : `https://www.tiktok.com/search?q=${encodeURIComponent(vidId)}`);
+        window.open(directUrl, '_blank', 'noopener,noreferrer');
+    };
+
+    const _unusedMountIframe = () => {
         cleanupPlayer();
         ensurePreconnect();
         stage.querySelectorAll('iframe').forEach(f => { f.src = ''; f.remove(); });
