@@ -1,0 +1,248 @@
+{
+  "topic": "Prabowo",
+  "platform": "X (Twitter)",
+  "period": {
+    "start_date": "2026-11-01",
+    "end_date": "2026-11-30",
+    "timezone": "Asia/Jakarta"
+  },
+  "source": {
+    "type": "direct_x_search_and_post_details",
+    "url": "https://x.com/search?q=prabowo+since%3A2026-11-01+until%3A2026-12-01&src=typed_query",
+    "search_mode": "latest",
+    "collected_at": "2026-12-21T15:32:02.909Z",
+    "scope": "Sample of distinct matching public posts; engagement and views observed at collection time. Does not represent all platform posts in the month."
+  },
+  "summary": {
+    "total_posts": 10,
+    "total_views": 11000816,
+    "total_retweets": 75913,
+    "total_likes": 200975,
+    "total_replies": 8886,
+    "total_topics": 0,
+    "posts_with_hashtags": 0
+  },
+  "top_topics": [],
+  "posts": [
+    {
+      "id": "2127053340404224251",
+      "sub_id": "2127053340404224251",
+      "url": "https://x.com/ejaaipongg/status/2127053340404224251",
+      "platform": "X",
+      "topic": "Prabowo",
+      "created_at": "2026-11-29T14:53:29.749Z",
+      "date_wib": "2026-11-29",
+      "content": "INSANE! AT PRABOWO'S OFFICIAL FORUM, SOMEONE ACCIDENTALLY LET SLIP THAT LISTYO SIGIT WANTED TO KILL HIM 🤯🤯 \n\n\"Can I speak? I'll get abused, I'll get abused by Listyo Sigit, it's not that he abused me, he wanted to kill me, my friends\"",
+      "author": {
+        "name": "men sana in koperasi disano",
+        "scr_name": "ejaaipongg"
+      },
+      "views": 1957205,
+      "view_cnt": 1957205,
+      "retweets": 4385,
+      "rt": 4385,
+      "likes": 14715,
+      "replies": 870,
+      "bookmarks": 1800,
+      "hashtags": []
+    },
+    {
+      "id": "2127285491661938835",
+      "sub_id": "2127285491661938835",
+      "url": "https://x.com/tempodotco/status/2127285491661938835",
+      "platform": "X",
+      "topic": "Prabowo",
+      "created_at": "2026-11-30T06:15:58.922Z",
+      "date_wib": "2026-11-30",
+      "content": "Prabowo claims that from a very young age, he was ready to die for the nation and the country.",
+      "author": {
+        "name": "tempo.co",
+        "scr_name": "tempodotco"
+      },
+      "views": 1733937,
+      "view_cnt": 1733937,
+      "retweets": 9621,
+      "rt": 9621,
+      "likes": 13284,
+      "replies": 1934,
+      "bookmarks": 391,
+      "hashtags": []
+    },
+    {
+      "id": "2120114984567099758",
+      "sub_id": "2120114984567099758",
+      "url": "https://x.com/BosPurwa/status/2120114984567099758",
+      "platform": "X",
+      "topic": "Prabowo",
+      "created_at": "2026-11-10T11:22:56.809Z",
+      "date_wib": "2026-11-10",
+      "content": "ONE STEP LATE FROM THE PALACE\nGibran probably never expected the State Secretary to announce his intention to resign. In this doorstop interview, his intention to resign wasn’t mentioned at all. Instead, the hot potato was tossed right back to @prabowo! This is going to stir things up.. :)",
+      "author": {
+        "name": "King Purwa",
+        "scr_name": "BosPurwa"
+      },
+      "views": 1424048,
+      "view_cnt": 1424048,
+      "retweets": 1457,
+      "rt": 1457,
+      "likes": 9657,
+      "replies": 448,
+      "bookmarks": 1326,
+      "hashtags": []
+    },
+    {
+      "id": "2120526926364410130",
+      "sub_id": "2120526926364410130",
+      "url": "https://x.com/cariaeosa/status/2120526926364410130",
+      "platform": "X",
+      "topic": "Prabowo",
+      "created_at": "2026-11-11T14:39:51.387Z",
+      "date_wib": "2026-11-11",
+      "content": "PRABOWO'S SPEECH TODAY:\n\n\"OUR NATION IS WEALTHY, BELIEVE ME. THAT 'INDONESIA IN DARKNESS' NARRATIVE IS EVIL, AND IT WAS CREATED BY EVIL PEOPLE, AND THOSE EVIL PEOPLE HAVE ALREADY BEEN EXPOSED\"",
+      "author": {
+        "name": "namaso",
+        "scr_name": "cariaeosa"
+      },
+      "views": 1203239,
+      "view_cnt": 1203239,
+      "retweets": 11060,
+      "rt": 11060,
+      "likes": 23460,
+      "replies": 2429,
+      "bookmarks": 1245,
+      "hashtags": []
+    },
+    {
+      "id": "2119788615974949107",
+      "sub_id": "2119788615974949107",
+      "url": "https://x.com/pandji/status/2119788615974949107",
+      "platform": "X",
+      "topic": "Prabowo",
+      "created_at": "2026-11-09T13:46:04.473Z",
+      "date_wib": "2026-11-09",
+      "content": "The 2 PSI members who left are the ones in Prabowo's government.\n\nWhat does that mean?",
+      "author": {
+        "name": "Pandji Pragiwaksono",
+        "scr_name": "pandji"
+      },
+      "views": 1050490,
+      "view_cnt": 1050490,
+      "retweets": 1646,
+      "rt": 1646,
+      "likes": 15753,
+      "replies": 803,
+      "bookmarks": 428,
+      "hashtags": []
+    },
+    {
+      "id": "2120512870664290709",
+      "sub_id": "2120512870664290709",
+      "url": "https://x.com/tempodotco/status/2120512870664290709",
+      "platform": "X",
+      "topic": "Prabowo",
+      "created_at": "2026-11-11T13:44:00.247Z",
+      "date_wib": "2026-11-11",
+      "content": "Indonesian Vice President Gibran Rakabuming Raka resigned from his position on Wednesday, November 11, 2026. Gibran’s resignation was conveyed through a letter submitted to President Prabowo Subianto at 4:00 p.m. Western Indonesia Time.",
+      "author": {
+        "name": "tempo.co",
+        "scr_name": "tempodotco"
+      },
+      "views": 826176,
+      "view_cnt": 826176,
+      "retweets": 5008,
+      "rt": 5008,
+      "likes": 13418,
+      "replies": 276,
+      "bookmarks": 408,
+      "hashtags": []
+    },
+    {
+      "id": "2127057103466705052",
+      "sub_id": "2127057103466705052",
+      "url": "https://x.com/LambeSahamjja/status/2127057103466705052",
+      "platform": "X",
+      "topic": "Prabowo",
+      "created_at": "2026-11-29T15:08:26.933Z",
+      "date_wib": "2026-11-29",
+      "content": "PRABOWO IS DISAPPOINTED THAT SO MANY PEOPLE IN ACADEMIA HAVEN'T DEFENDED HIM OVER THE MBG PROGRAM\n\nTHAT'S WHY HE ALSO HAS LITTLE RESPECT FOR PEOPLE IN ACADEMIA\n\nHE THINKS MANY UNIVERSITY GRADUATES ARE IRRATIONAL\n\nMANY MAKE ARGUMENTS THAT AREN'T BASED ON EVIDENCE\n\nTHERE'S A PROFESSOR WHO SAID MBG IS AN INSULT TO THE NATION\n\nI DON'T UNDERSTAND WHAT THAT PROFESSOR MEANS\n\nEVEN THOUGH HE USED TO BE CLOSE TO ME\n\nTHEY SAY I DON'T KNOW HOW TO BE PRESIDENT, AS IF THEY KNOW",
+      "author": {
+        "name": "Lambe Saham",
+        "scr_name": "LambeSahamjja"
+      },
+      "views": 799651,
+      "view_cnt": 799651,
+      "retweets": 6985,
+      "rt": 6985,
+      "likes": 17597,
+      "replies": 1401,
+      "bookmarks": 1341,
+      "hashtags": []
+    },
+    {
+      "id": "2127285419029242221",
+      "sub_id": "2127285419029242221",
+      "url": "https://x.com/LambeSahamjja/status/2127285419029242221",
+      "platform": "X",
+      "topic": "Prabowo",
+      "created_at": "2026-11-30T06:15:41.605Z",
+      "date_wib": "2026-11-30",
+      "content": "TEMPO: POLICE HAVEN'T ACTUALLY FOUND EVIDENCE THAT THE LSP WIRETAPPING POINTS TO TREASON\n\nPRABOWO HIMSELF WAS THE ONE WHO IMMEDIATELY CONCLUDED IT POINTED TO TREASON\n\naccording to tempo's account, the treason angle first came up in questions and orders from president prabowo, not from police findings\n\nhow did it start\n\non the night of november 2, the then national police chief, listyo sigit, met with prabowo and reported that police had found illegal wiretapping of thousands of phone numbers, including the president's\n\nat that meeting, yusril said, prabowo asked \"does this have anything to do with treason\", sigit replied \"we haven't found anything pointing that way, sir\", then prabowo told him \"try investigating it\"\n\nyusril said it may have been the president's gut feeling, something like \"if even I'm being wiretapped, there must be something going on\", and that was the starting point for this treason charge\n\nofficials' statements kept changing\n\nat first yusril himself said there was no evidence of treason, but the next day cabinet secretary prasetyo hadi was already saying at the palace that there were early indications of treason, and after that yusril also said there was already witness testimony pointing to treason, so his statements changed within a day or two\n\nwhat about the police themselves\n\ntempo spoke separately with several senior and mid-ranking officers, including some close to the case, and they all said in unison that they hadn't found evidence of treason\n\nbut on november 11, the criminal investigation division still issued an spdp, a notice formally marking the start of a treason investigation, with listyo sigit and others named as suspects, and six experts were asked for their assessments, including it and legal experts\n\nwhy is it hard to prove\n\naccording to yusril, the treason charge is tied to the issue of replacing the national police chief, the story being that prabowo had long wanted to replace sigit but kept failing, and the suspicion was that his plans had been exposed through wiretapping\n\nthe problem is, treason means killing the president, taking the president hostage, or making it impossible for the president to govern, and connecting \"wiretapping\" to \"making it impossible for the president to do his job\" isn't easy\n\numj law professor khairul huda said that if the only goal was to find out whether he was going to be replaced, that couldn't yet be called treason\n\nprosecutors are also still asking police where the evidence connecting the two is, a source in the prosecutor's office said the wiretap results themselves weren't among the materials police presented, and initial searches on goa street and ciliwung street also turned up nothing, while the criminal investigation division's director of general crimes even admitted that proving treason was \"not that easy\"\n\nthen there's the connection to the jogja riots\n\nlater, police linked this case to the november 10 riots in jogja, a house in cibinong was searched and described as a \"treason command post\", reportedly a place where senior commissioner iman imanudin often stopped by, police seized banners and black t-shirts suspected of resembling those worn by the rioters\n\nthere's also the name of brigadier general tejo kusumo from the special detachment, the national police chief said his role was receiving wiretap results and then conducting surveillance, but tempo said the public still hasn't been told what the wiretap results looked like\n\naccording to tempo, the idea of treason originally came from prabowo's questions and orders, at the time the police themselves said there was no evidence, now the investigation is officially underway, but prosecutors and legal experts are still doubtful that there's evidence connecting the wiretapping to treason\n\nbut this is tempo's reporting version, which relies heavily on anonymous sources, police haven't given an official explanation, and everyone is still a suspect, with no ruling on anything yet",
+      "author": {
+        "name": "Lambe Saham",
+        "scr_name": "LambeSahamjja"
+      },
+      "views": 683592,
+      "view_cnt": 683592,
+      "retweets": 2662,
+      "rt": 2662,
+      "likes": 13465,
+      "replies": 466,
+      "bookmarks": 1935,
+      "hashtags": []
+    },
+    {
+      "id": "2127294716354171248",
+      "sub_id": "2127294716354171248",
+      "url": "https://x.com/ejaaipongg/status/2127294716354171248",
+      "platform": "X",
+      "topic": "Prabowo",
+      "created_at": "2026-11-30T06:52:38.260Z",
+      "date_wib": "2026-11-30",
+      "content": "Even respected clerics like Ustadz Abdul Somad are making posts about Prabowo.\n\nChew on this slowly 😅",
+      "author": {
+        "name": "men sana in koperasi disano",
+        "scr_name": "ejaaipongg"
+      },
+      "views": 676119,
+      "view_cnt": 676119,
+      "retweets": 365,
+      "rt": 365,
+      "likes": 3485,
+      "replies": 69,
+      "bookmarks": 632,
+      "hashtags": []
+    },
+    {
+      "id": "2120552727155806663",
+      "sub_id": "2120552727155806663",
+      "url": "https://x.com/abondancireng/status/2120552727155806663",
+      "platform": "X",
+      "topic": "Prabowo",
+      "created_at": "2026-11-11T16:22:22.775Z",
+      "date_wib": "2026-11-11",
+      "content": "The Prabowo regime isn't pro anyone, lol. Muslims get shot, churches get visited, kids get beaten up, LGBT people get criminalized, small businesses get strangled, schoolkids' funding and school facilities are wrecked, sick people get clinics with no doctors. Anyone still supporting him is a fucking idiot.",
+      "author": {
+        "name": "𐔌՞. .՞𐦯 Ceyy #REHAT",
+        "scr_name": "abondancireng"
+      },
+      "views": 646359,
+      "view_cnt": 646359,
+      "retweets": 32724,
+      "rt": 32724,
+      "likes": 76141,
+      "replies": 190,
+      "bookmarks": 2186,
+      "hashtags": []
+    }
+  ]
+}

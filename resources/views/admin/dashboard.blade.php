@@ -787,7 +787,7 @@ document.addEventListener('DOMContentLoaded', () => {
     searchInput.addEventListener('input', (e) => {
       const q = e.target.value.toLowerCase().trim();
       let visible = 0;
-
+g
       navItems.forEach(item => {
         const name = item.dataset.name || '';
         const id   = item.dataset.id || '';
