@@ -62,8 +62,9 @@ window.SMADIMENT_bindTtPlayer = function (owner, root, vidId, opts) {
     };
 
     const mountIframe = () => {
-        const directUrl = (opts && opts.directUrl) || (opts && opts.handle ? `https://www.tiktok.com/@${encodeURIComponent(opts.handle)}/video/${encodeURIComponent(vidId)}` : `https://www.tiktok.com/search?q=${encodeURIComponent(vidId)}`);
-        window.open(directUrl, '_blank', 'noopener,noreferrer');
+        cleanupPlayer();
+        stage.innerHTML = `<iframe src="https://www.tiktok.com/embed/v2/${encodeURIComponent(vidId)}" style="width:100%;max-width:325px;height:520px;margin:0 auto;border:none;display:block;background:#0f172a;" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>`;
+        if (btnClose) btnClose.style.display = 'inline-flex';
     };
 
     const _unusedMountIframe = () => {
