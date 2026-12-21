@@ -63,8 +63,9 @@ window.SMADIMENT_bindTtPlayer = function (owner, root, vidId, opts) {
 
     const mountIframe = () => {
         cleanupPlayer();
-        stage.innerHTML = `<iframe src="https://www.tiktok.com/embed/v2/${encodeURIComponent(vidId)}" style="width:100%;max-width:325px;height:520px;margin:0 auto;border:none;display:block;background:#0f172a;" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>`;
-        if (btnClose) btnClose.style.display = 'inline-flex';
+        card.innerHTML = `<iframe src="https://www.tiktok.com/embed/v2/${encodeURIComponent(vidId)}" style="width:100%;height:480px;border:none;border-radius:6px;display:block;" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>`;
+        card.style.background = 'transparent';
+        card.style.border = 'none';
     };
 
     const _unusedMountIframe = () => {
