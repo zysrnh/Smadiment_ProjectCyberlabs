@@ -600,9 +600,10 @@ const avHtml=tw=>{
     let av=(tw.avatar_url||tw.author?.image||'').replace(/_normal\./g,'.').trim();
     if(!av||av.startsWith('/external')||av.includes('twitteravatar')||av.includes('dummy')){
         const scr=(typeof tw.author==='string'?tw.author:(tw.author?.scr_name||tw.author_scr_name||'')).replace(/^@/,'').trim();
-        av=scr?`https://unavatar.io/twitter/${encodeURIComponent(scr)}`:'';
+        av=scr?`https://unavatar.io/twitter/${encodeURIComponent(scr)}?fallback=false`:'';
     }
-    return av?`<img src="${esc(av)}" onerror="this.style.display='none';this.parentElement.textContent='${ini}';">`:ini;
+    const d='/assets/images/user/dummy.jpg';
+    return `<img src="${esc(av||d)}" onerror="this.onerror=null;this.src='${d}';">`;
 };
 const emptyHtml = msg => `<div class="chart-empty" style="padding:40px 20px;"><i class="ph ph-folder-open"></i><span>${esc(msg)}</span></div>`;
 

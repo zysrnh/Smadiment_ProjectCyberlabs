@@ -664,7 +664,7 @@ const esc   = s => (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>
 const escA  = s => (s||'').replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/"/g,'&quot;');
 const escH  = s => (s||'').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 const getInit = n => { if(!n||n==='Unknown')return'?'; const s=String(n).replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{FE0F}]/gu,'').trim()||String(n).trim(); const p=s.split(/\s+/); return p.length===1?Array.from(p[0]).slice(0,2).join('').toUpperCase():(Array.from(p[0])[0]+Array.from(p[p.length-1])[0]).toUpperCase(); };
-const avUrl   = u => { const a=u.profile_image_url||u.profile_image||u.avatar||''; if(a&&!a.startsWith('/external'))return a; const h=u.username||u.screen_name||''; return h?`https://unavatar.io/twitter/${h}`:''; };
+const avUrl   = u => { const a=u.profile_image_url||u.profile_image||u.avatar||''; if(a&&!a.startsWith('/external'))return a.includes('unavatar.io')&&!a.includes('fallback=')?a+'?fallback=false':a; const h=u.username||u.screen_name||''; return h?`https://unavatar.io/twitter/${h}?fallback=false`:''; };
 
 /* ══════════════════════════════════════════════════════
    DATE PICKER

@@ -317,7 +317,7 @@ const totalEng = u => curSub==='rt_all'
     ? parseInt(u.retweets||u.total||0)
     : parseInt(u.total||(parseInt(u.retweets||0)+parseInt(u.replies||0))||0);
 const _getInit = n => { if(!n||n==='Unknown')return'?'; const s=String(n).replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{FE0F}]/gu,'').trim()||String(n).trim(); const p=s.split(/\s+/); return p.length===1?Array.from(p[0]).slice(0,2).join('').toUpperCase():(Array.from(p[0])[0]+Array.from(p[p.length-1])[0]).toUpperCase(); };
-const _avUrl   = u => { const a=u.profile_image||u.profile_image_url||''; const h=u.screen_name||u.username||''; if(a && !a.startsWith('/external') && !a.includes('twitteravatar') && !a.includes('pbs.twimg.com') && !a.includes('unavatar.io/x/')) return a; return h?`https://unavatar.io/twitter/${h}`:''; };
+const _avUrl   = u => { const a=u.profile_image||u.profile_image_url||''; const h=u.screen_name||u.username||''; if(a && !a.startsWith('/external') && !a.includes('twitteravatar') && !a.includes('pbs.twimg.com') && !a.includes('unavatar.io/x/')) return a.includes('unavatar.io')&&!a.includes('fallback=')?a+'?fallback=false':a; return h?`https://unavatar.io/twitter/${h}?fallback=false`:''; };
 
 // NEW: Helper pembersih nama (Emoji & Channel ID)
 const _cleanName = (n, h) => {
