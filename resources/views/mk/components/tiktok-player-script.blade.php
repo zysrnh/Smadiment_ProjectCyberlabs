@@ -138,7 +138,11 @@ window.SMADIMENT_bindTtPlayer = function (owner, root, vidId, opts) {
         if (btnClose) btnClose.style.display = 'inline-flex';
     };
 
-    btnPlay.addEventListener('click', mountIframe);
+    if (vidId) {
+        mountIframe();
+    } else {
+        btnPlay.addEventListener('click', mountIframe);
+    }
     if (btnClose) {
         btnClose.addEventListener('click', () => {
             cleanupPlayer();
