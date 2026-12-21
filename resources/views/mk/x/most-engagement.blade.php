@@ -974,13 +974,13 @@ const XMVData = {
     },
     _avHtml(item) {
         const av   = this._getAvatar(item);
-        const name = this._getName(item);
         const handle = this._getHandle(item).replace('@','');
-        const dummy = `https://unavatar.io/twitter/${handle}`;
+        const unav = `https://unavatar.io/twitter/${handle}`;
+        const dummy = '/assets/images/user/dummy.jpg';
         if(av && av.startsWith('http')) {
-            return `<img src="${esc(av)}" onerror="this.src='${dummy}'">`;
+            return `<img src="${esc(av)}" onerror="this.onerror=null;this.src='${dummy}'">`;
         }
-        return `<img src="${dummy}" onerror="this.parentElement.textContent='${this._getInitials(name)}'">`;
+        return `<img src="${handle ? unav : dummy}" onerror="this.onerror=null;this.src='${dummy}'">`;
     },
     _normSent(item) {
         const r = String(item.sentiment_str||'').toLowerCase();

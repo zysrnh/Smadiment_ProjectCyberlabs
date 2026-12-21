@@ -1327,9 +1327,10 @@ const YTPostsLoader = {
         const authorHandle = post.author?.scr_name || post.author?.name || 'youtube';
         const initials     = this.getInitials(authorName);
         const avatarUrl    = post.author?.image || post.avatar_url || '';
+        const d            = '/assets/images/user/dummy.jpg';
         const avatarHtml   = avatarUrl && !avatarUrl.includes('ui-avatars.com')
-            ? `<img src="${avatarUrl}" alt="${this.escapeHtml(authorName)}" onerror="this.parentElement.innerHTML='<span style=\'width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;color:#fff;\'>${initials}</span>'">`
-            : `<span style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;color:#fff;">${initials}</span>`;
+            ? `<img src="${avatarUrl}" alt="${this.escapeHtml(authorName)}" onerror="this.onerror=null;this.src='${d}'">`
+            : `<img src="${d}" alt="${this.escapeHtml(authorName)}">`;
 
         const rawContent   = post.content || '';
         const content      = this.escapeHtml(rawContent);
@@ -1391,9 +1392,10 @@ const YTPostsLoader = {
         const authorHandle = post.author?.scr_name || post.author?.name || 'youtube';
         const initials     = this.getInitials(authorName);
         const avatarUrl    = post.author?.image || post.avatar_url || '';
+        const d            = '/assets/images/user/dummy.jpg';
         const avatarHtml   = avatarUrl && !avatarUrl.includes('ui-avatars.com')
-            ? `<img src="${avatarUrl}" alt="${this.escapeHtml(authorName)}" onerror="this.parentElement.innerHTML='<span style=\'width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:18px;color:#fff;\'>${initials}</span>'">`
-            : `<span style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:18px;color:#fff;">${initials}</span>`;
+            ? `<img src="${avatarUrl}" alt="${this.escapeHtml(authorName)}" onerror="this.onerror=null;this.src='${d}'">`
+            : `<img src="${d}" alt="${this.escapeHtml(authorName)}">`;
 
         const rawContent   = post.content || '';
         const content      = this.escapeHtml(rawContent);

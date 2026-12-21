@@ -1903,7 +1903,7 @@ this.updatePagination();
         
         let avatarHtml = '';
         const username = authorHandle.replace('@', '');
-        avatarHtml = `<img src="https://unavatar.io/twitter/${username}" alt="${authorName}" onerror="this.parentElement.innerHTML='${initials}'">`;
+        avatarHtml = `<img src="https://unavatar.io/twitter/${username}" alt="${authorName}" onerror="this.onerror=null;this.src='/assets/images/user/dummy.jpg'">`;
         
         const content = this.escapeHtml(post.content || '');
         const location = this.escapeHtml(post.location || 'Unknown Location').replace(/\s*\\,\s*/g, ' - ').replace(/\\/g, '');
@@ -2003,7 +2003,7 @@ this.updatePagination();
         
         let avatarHtml = initials;
         const username = authorHandle.replace('@', '');
-        avatarHtml = `<img src="https://unavatar.io/twitter/${username}" alt="${authorName}" onerror="this.parentElement.innerHTML='${initials}'">`;
+        avatarHtml = `<img src="https://unavatar.io/twitter/${username}" alt="${authorName}" onerror="this.onerror=null;this.src='/assets/images/user/dummy.jpg'">`;
 
         const content = this.escapeHtml(post.content || '');
         const location = this.escapeHtml(post.location || 'Unknown Location').replace(/\s*\\,\s*/g, ' - ').replace(/\\/g, '');

@@ -891,10 +891,8 @@ function renderRankedList() {
     const rk=start+i+1, rc=rk<=3?` ht-rank--${rk}`:'';
     const pct=Math.round((eng(u)/mx)*100);
     const name=u.name||u.username||'Unknown', uname=u.username||'';
-    const src=avUrl(u), init=getInit(name);
-    const avH=src
-      ? `<img src="${esc(src)}" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';" alt=""><div style="width:100%;height:100%;display:none;align-items:center;justify-content:center;background:var(--primary-lt);color:var(--primary);font-weight:700;font-size:11px;">${esc(init)}</div>`
-      : `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;background:var(--primary-lt);color:var(--primary);font-weight:700;font-size:11px;">${esc(init)}</div>`;
+    const src=avUrl(u), d='/assets/images/user/dummy.jpg';
+    const avH=`<img src="${esc(src||d)}" onerror="this.onerror=null;this.src='${d}'" alt="">`;
     h+=`<div class="ht-item" onclick="Panel.open(allData[${start+i}])">
       <div class="ht-rank${rc}">${rk}</div>
       <div class="ht-av">${avH}</div>
@@ -1054,12 +1052,10 @@ const Panel = (() => {
   }
 
   function _profileHTML(u) {
-    const name=u.name||u.username||'Unknown', uname=u.username||u.screen_name||'', src=avUrl(u), init=getInit(name);
+    const name=u.name||u.username||'Unknown', uname=u.username||u.screen_name||'', src=avUrl(u), d='/assets/images/user/dummy.jpg';
     const fol=parseInt(u.followers||u.followers_count||0);
     const sM=parseInt(u.mentions||0), sR=parseInt(u.replies||0), sRt=parseInt(u.retweets||0), tot=eng(u);
-    const avH=src
-      ? `<img src="${esc(src)}" class="up-av" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'" alt="${esc(name)}"><div class="up-av-fb" style="display:none;">${esc(init)}</div>`
-      : `<div class="up-av-fb">${esc(init)}</div>`;
+    const avH=`<img src="${esc(src||d)}" class="up-av" onerror="this.onerror=null;this.src='${d}'" alt="${esc(name)}">`;
     return `<div class="up-banner"></div>
     <div class="up-profile">
       <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:10px">

@@ -457,10 +457,8 @@ const _getColor = it => {
     return p[Math.abs(h) % p.length];
 };
 const _avHtml = it => {
-    const av = _getAvatar(it), ini = _getInit(_getName(it));
-    return av
-        ? `<img src="${esc(av)}" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"><span style="display:none;width:100%;height:100%;align-items:center;justify-content:center;font-weight:700;font-size:12px;">${esc(ini)}</span>`
-        : `<span style="display:flex;width:100%;height:100%;align-items:center;justify-content:center;font-weight:700;font-size:12px;">${esc(ini)}</span>`;
+    const av = _getAvatar(it), d = '/assets/images/user/dummy.jpg';
+    return `<img src="${esc(av || d)}" onerror="this.onerror=null;this.src='${d}'">`;
 };
 const _normSent = it => {
     const r = String(it.sentiment_str || it.sentiment || '').toLowerCase();

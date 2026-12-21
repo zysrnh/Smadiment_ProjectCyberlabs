@@ -776,9 +776,10 @@ const TTPostsLoader = {
         const authorHandle = post.author?.scr_name || authorName;
         const initials     = this.getInitials(authorName);
         const avatarUrl    = post.author?.image || post.avatar_url || '';
+        const d            = '/assets/images/user/dummy.jpg';
         const avatarHtml   = avatarUrl && !avatarUrl.includes('ui-avatars.com')
-            ? `<img src="${avatarUrl}" alt="${this.esc(authorName)}" onerror="this.parentElement.innerHTML='<span style=\\'display:flex;align-items:center;justify-content:center;width:100%;height:100%;font-weight:700;font-size:14px;color:#fff;\\'>${initials}</span>'">`
-            : `<span style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;font-weight:700;font-size:14px;color:#fff;">${initials}</span>`;
+            ? `<img src="${avatarUrl}" alt="${this.esc(authorName)}" onerror="this.onerror=null;this.src='${d}'">`
+            : `<img src="${d}" alt="${this.esc(authorName)}">`;
 
         const rawContent   = post.content || '';
         const content      = this.esc(rawContent);
@@ -843,9 +844,10 @@ const TTPostsLoader = {
         const authorHandle = post.author?.scr_name || authorName;
         const initials     = this.getInitials(authorName);
         const avatarUrl    = post.author?.image || post.avatar_url || '';
+        const d            = '/assets/images/user/dummy.jpg';
         const avatarHtml   = avatarUrl && !avatarUrl.includes('ui-avatars.com')
-            ? `<img src="${avatarUrl}" alt="${this.esc(authorName)}" onerror="this.parentElement.innerHTML='<span style=\\'display:flex;align-items:center;justify-content:center;width:100%;height:100%;font-weight:700;font-size:18px;color:#fff;\\'>${initials}</span>'">`
-            : `<span style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;font-weight:700;font-size:18px;color:#fff;">${initials}</span>`;
+            ? `<img src="${avatarUrl}" alt="${this.esc(authorName)}" onerror="this.onerror=null;this.src='${d}'">`
+            : `<img src="${d}" alt="${this.esc(authorName)}">`;
 
         const rawContent   = post.content || '';
         const content      = this.esc(rawContent);

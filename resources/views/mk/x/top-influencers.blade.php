@@ -464,10 +464,8 @@ function renderList() {
         const pct = Math.round((totalEng(u)/mx)*100);
         const uname=u.screen_name||u.username||'';
         const name=_cleanName(u.name, uname);
-        const src=_avUrl(u), init=_getInit(name);
-        const avH = src
-            ? `<img src="${esc(src)}" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'" alt=""><div style="width:100%;height:100%;display:none;align-items:center;justify-content:center;background:var(--primary-lt);color:var(--primary);font-weight:700;font-size:11px;">${esc(init)}</div>`
-            : `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;background:var(--primary-lt);color:var(--primary);font-weight:700;font-size:11px;">${esc(init)}</div>`;
+        const src=_avUrl(u), d='/assets/images/user/dummy.jpg';
+        const avH = `<img src="${esc(src||d)}" onerror="this.onerror=null;this.src='${d}'" alt="">`;
         h+=`<div class="ht-item" onclick="Panel.open(Store[${start+i}])">
             <div class="ht-rank${rc}">${rk}</div>
             <div class="ht-av">${avH}</div>
@@ -537,11 +535,9 @@ const Panel = (() => {
         } catch(e) { if(e.name!=='AbortError'){ console.error(e); _renderMentions(); } }
     }
     function _profileHTML(u) {
-        const name=_cleanName(u.name, u.screen_name), uname=u.screen_name||u.username||'', src=_avUrl(u), init=_getInit(name);
+        const name=_cleanName(u.name, u.screen_name), uname=u.screen_name||u.username||'', src=_avUrl(u), d='/assets/images/user/dummy.jpg';
         const fol=parseInt(u.followers_count||u.author_followers_count||0), rt=parseInt(u.retweets||0), rep=parseInt(u.replies||0), tot=parseInt(u.total||0)||rt+rep;
-        const avH=src
-            ? `<img src="${esc(src)}" class="up-av" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'" alt="${esc(name)}"><div class="up-av-fb" style="display:none;">${esc(init)}</div>`
-            : `<div class="up-av-fb">${esc(init)}</div>`;
+        const avH=`<img src="${esc(src||d)}" class="up-av" onerror="this.onerror=null;this.src='${d}'" alt="${esc(name)}">`;
         return `<div class="up-banner"></div>
         <div class="up-profile">
             <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:10px">
