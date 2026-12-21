@@ -2743,7 +2743,7 @@
             foreach (array_slice($existingSnapshot['tweets'] ?? [], 0, 10) as $tw) {
                 $topEng += (int) ($tw['likes'] ?? 0) + (int) ($tw['retweets'] ?? 0) + (int) ($tw['replies'] ?? 0);
             }
-            if ($snapTotal > 1000 && $trendSum > 100 && $maxTrendDay >= 10 && $validDates && $topEng > 0) {
+            if ($snapTotal > 1000 && $trendSum > 100 && $maxTrendDay >= 10 && $validDates && $topEng > 0 && count($existingSnapshot['tweets'] ?? []) >= 10) {
                 return response()->json([
                     'success' => true,
                     'data'    => $existingSnapshot,
