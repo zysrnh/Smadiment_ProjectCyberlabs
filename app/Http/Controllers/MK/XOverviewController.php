@@ -1659,11 +1659,16 @@
                 $endDate   = $request->query('end_date');
                 if (!$projectId || !$startDate || !$endDate) return response()->json(['success' => false, 'error' => 'Missing required parameters: project_id, start_date, end_date'], 400);
 
-                $result = [];
-                try {
-                    $result = $this->client->mostStatus($projectId, 'all', $startDate, $endDate);
-                } catch (\Throwable $e) {
-                    Log::warning('X mostStatus live API failed: ' . $e->getMessage());
+                $result = $this->getFallbackXPosts((int)$projectId, $startDate, $endDate, 100);
+                if (count($result) < 10) {
+                    try {
+                        $apiRes = $this->client->mostStatus($projectId, 'all', $startDate, $endDate);
+                        if (!empty($apiRes) && is_array($apiRes)) {
+                            $result = $apiRes;
+                        }
+                    } catch (\Throwable $e) {
+                        Log::warning('X mostStatus live API failed: ' . $e->getMessage());
+                    }
                 }
 
                 Log::info('mostStatus raw result', [
