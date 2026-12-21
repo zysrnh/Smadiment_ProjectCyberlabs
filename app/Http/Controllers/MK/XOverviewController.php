@@ -2817,50 +2817,56 @@
             $volData = OfflineDateFallbackService::getVolumeAndChart((int)$projectId, 'twitter', $startDate, $endDate);
             $hasVolume = ($realTotal > 0) || (($volData['total'] ?? 0) > 0);
 
-            // ─── 1. Fetch tweets by engagement ────────────────────────────────────
-            $allEngagementPosts = [];
+            // ─── 1. Fetch tweets by engagement (DB-first fast path) ───────────────
+            $allEngagementPosts = $hasVolume
+                ? $this->getFallbackXPosts((int)$projectId, $startDate, $endDate, 100)
+                : [];
             $seenIds = [];
-            $subOptions = ['postbyview', 'postbyrt', 'postbyfav'];
+            foreach ($allEngagementPosts as $item) {
+                $uid = $item['id'] ?? $item['sub_id'] ?? null;
+                if ($uid) $seenIds[$uid] = true;
+            }
 
-            foreach ($subOptions as $sub) {
-                try {
-                    $result = $this->client->mostStatus($projectId, 'twitter', $startDate, $endDate, 0, 23, 100, $sub);
-                    if (is_array($result)) {
-                        foreach ($result as $item) {
-                            $uid = $item['id'] ?? $item['sub_id'] ?? md5(($item['content'] ?? '') . ($item['name'] ?? ''));
-                            if (!isset($seenIds[$uid])) {
-                                $seenIds[$uid] = true;
-                                $allEngagementPosts[] = $item;
+            if (count($allEngagementPosts) < 10) {
+                $subOptions = ['postbyview', 'postbyrt', 'postbyfav'];
+
+                foreach ($subOptions as $sub) {
+                    try {
+                        $result = $this->client->mostStatus($projectId, 'twitter', $startDate, $endDate, 0, 23, 100, $sub);
+                        if (is_array($result)) {
+                            foreach ($result as $item) {
+                                $uid = $item['id'] ?? $item['sub_id'] ?? md5(($item['content'] ?? '') . ($item['name'] ?? ''));
+                                if (!isset($seenIds[$uid])) {
+                                    $seenIds[$uid] = true;
+                                    $allEngagementPosts[] = $item;
+                                }
                             }
                         }
+                    } catch (\Exception $e) {
+                        Log::warning("emotionAnalysis engagement fetch failed for $sub", ['error' => $e->getMessage()]);
                     }
-                } catch (\Exception $e) {
-                    Log::warning("emotionAnalysis engagement fetch failed for $sub", ['error' => $e->getMessage()]);
                 }
-            }
 
-            // Fallback 1: try mostRetweets from live client
-            if (empty($allEngagementPosts)) {
-                try {
-                    $rtResult = $this->client->mostRetweets($projectId, $startDate, $endDate);
-                    if (is_array($rtResult)) {
-                        $allEngagementPosts = $rtResult;
+                // Fallback 1: try mostRetweets from live client
+                if (empty($allEngagementPosts)) {
+                    try {
+                        $rtResult = $this->client->mostRetweets($projectId, $startDate, $endDate);
+                        if (is_array($rtResult)) {
+                            $allEngagementPosts = $rtResult;
+                        }
+                    } catch (\Exception $e) {
+                        Log::warning("emotionAnalysis fallback fetch failed", ['error' => $e->getMessage()]);
                     }
-                } catch (\Exception $e) {
-                    Log::warning("emotionAnalysis fallback fetch failed", ['error' => $e->getMessage()]);
                 }
-            }
 
-            // Fallback 2 & 3: only load snapshots / sample posts if this date range has X volume
-            if (empty($allEngagementPosts) && $hasVolume) {
-                $snapRt = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'twit', 'most_retweets', $startDate, $endDate);
-                if (!empty($snapRt) && is_array($snapRt)) {
-                    $allEngagementPosts = $snapRt;
+                // Fallback 2: unwrap most_retweets snapshot properly
+                if (empty($allEngagementPosts) && $hasVolume) {
+                    $snapRt = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'twit', 'most_retweets', $startDate, $endDate);
+                    $snapItems = is_array($snapRt) ? ($snapRt['data'] ?? $snapRt) : [];
+                    if (!empty($snapItems) && is_array($snapItems)) {
+                        $allEngagementPosts = $snapItems;
+                    }
                 }
-            }
-
-            if (empty($allEngagementPosts) && $hasVolume) {
-                $allEngagementPosts = $this->getFallbackXPosts((int)$projectId, $startDate, $endDate, 100);
             }
 
             // ─── 2. Process sample tweets & fallback sample sentiment ─────────────
