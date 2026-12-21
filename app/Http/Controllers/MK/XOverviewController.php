@@ -3184,8 +3184,8 @@ public function mostEngagementData(Request $request)
             }
         }
 
-        // Fallback 2: jika masih kosong, gunakan real snapshot dari getFallbackXPosts
-        if (empty($allPosts)) {
+        // Fallback 2: jika masih kosong atau < 10 tweets, gabungkan dengan real snapshot dari getFallbackXPosts
+        if (count($allPosts) < 10) {
             $fallbackPosts = $this->getFallbackXPosts((int)$projectId, $startDate, $endDate, $rows ?: 100);
             foreach ($fallbackPosts as $item) {
                 $uid = !empty($item['sub_id']) ? (string) $item['sub_id'] : (!empty($item['id']) ? (string) $item['id'] : md5(($item['content'] ?? '') . ($item['name'] ?? '')));
