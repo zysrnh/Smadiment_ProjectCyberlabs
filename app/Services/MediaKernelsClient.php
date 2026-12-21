@@ -91,36 +91,45 @@ class MediaKernelsClient
 
     public function getToken(): string
     {
+        if (Cache::has('mk:token:dead')) {
+            throw new \RuntimeException("MediaKernels API offline (circuit breaker active).");
+        }
+
         return Cache::remember('mk:token', now()->addMinutes(50), function () {
             if (!$this->username() || !$this->password()) {
                 throw new \RuntimeException("ENV MEDIAKERNELS_USERNAME/PASSWORD belum di-set.");
             }
 
-            $res = Http::timeout(30)
-                ->acceptJson()
-                ->get($this->baseUrl() . '/token/', [
-                    'username'    => $this->username(),
-                    'password'    => $this->password(),
-                    'for_api'     => 'true',
-                    'for_chatbot' => 'false',
-                ]);
+            try {
+                $res = Http::timeout(5)
+                    ->acceptJson()
+                    ->get($this->baseUrl() . '/token/', [
+                        'username'    => $this->username(),
+                        'password'    => $this->password(),
+                        'for_api'     => 'true',
+                        'for_chatbot' => 'false',
+                    ]);
 
-            $res->throw();
+                $res->throw();
 
-            $json  = $this->parseJson($res);
-            $token = $json['token'] ?? null;
+                $json  = $this->parseJson($res);
+                $token = $json['token'] ?? null;
 
-            Log::info('MediaKernels /token/ response', ['response' => $json]);
+                Log::info('MediaKernels /token/ response', ['response' => $json]);
 
-            if (!$token) {
-                Log::error('Token not found in response', [
-                    'available_keys' => array_keys($json),
-                    'full_response'  => $json,
-                ]);
-                throw new \RuntimeException("Token tidak ditemukan pada response /token/");
+                if (!$token) {
+                    Log::error('Token not found in response', [
+                        'available_keys' => array_keys($json),
+                        'full_response'  => $json,
+                    ]);
+                    throw new \RuntimeException("Token tidak ditemukan pada response /token/");
+                }
+
+                return $token;
+            } catch (\Throwable $e) {
+                Cache::put('mk:token:dead', true, now()->addMinutes(10));
+                throw $e;
             }
-
-            return $token;
         });
     }
 
