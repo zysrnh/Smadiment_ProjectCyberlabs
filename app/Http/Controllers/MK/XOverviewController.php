@@ -87,11 +87,13 @@
                         ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions', $startDate, $endDate);
             $rawSnapItems = is_array($snapPayload) ? ($snapPayload['data'] ?? $snapPayload) : [];
 
-            // Also merge most_retweets snapshot if news_mentions has fewer than $limit tweets
-            $rtSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'twit', 'most_retweets', $startDate, $endDate);
-            $rtItems = is_array($rtSnap) ? ($rtSnap['data'] ?? $rtSnap) : [];
-            if (is_array($rtItems) && !empty($rtItems)) {
-                $rawSnapItems = array_merge(is_array($rawSnapItems) ? $rawSnapItems : [], $rtItems);
+            // Also merge most_retweets & most_status snapshots
+            foreach (['most_retweets', 'most_status'] as $epKey) {
+                $rtSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'twit', $epKey, $startDate, $endDate);
+                $rtItems = is_array($rtSnap) ? ($rtSnap['data'] ?? $rtSnap) : [];
+                if (is_array($rtItems) && !empty($rtItems)) {
+                    $rawSnapItems = array_merge(is_array($rawSnapItems) ? $rawSnapItems : [], $rtItems);
+                }
             }
 
             $realPosts = [];
@@ -101,9 +103,11 @@
                 foreach ($rawSnapItems as $item) {
                     if (!is_array($item)) continue;
                     $docid = (string) ($item['docid'] ?? '');
-                    if (!str_starts_with($docid, 'tw-')) continue;
-
-                    $twId = substr($docid, 3);
+                    if (str_starts_with($docid, 'tw-')) {
+                        $twId = substr($docid, 3);
+                    } else {
+                        $twId = (string) ($item['sub_id'] ?? $item['id'] ?? '');
+                    }
                     if (!preg_match('/^\d{15,20}$/', $twId)) continue;
 
                     $rawDt = (string) ($item['date_created'] ?? '');
@@ -777,12 +781,14 @@
                     ], 400);
                 }
 
+                $fromLiveApi = false;
                 $result = $this->getFallbackXPosts((int)$projectId, $startDate, $endDate, 100);
                 if (count($result) < 10) {
                     try {
                         $apiRes = $this->client->mostRetweets($projectId, $startDate, $endDate);
                         if (!empty($apiRes) && is_array($apiRes)) {
                             $result = $apiRes;
+                            $fromLiveApi = true;
                         }
                     } catch (\Throwable $e) {
                         Log::warning('X mostRetweets live API failed: ' . $e->getMessage());
@@ -873,7 +879,7 @@
                     usort($tweets, fn($a, $b) => $b['freq'] - $a['freq']);
                 }
 
-                if (!empty($tweets)) {
+                if ($fromLiveApi && !empty($tweets)) {
                     ProjectApiSnapshot::storeSnapshot((int)$projectId, 'twit', 'most_retweets', $startDate, $endDate, $tweets);
                 }
 
