@@ -445,8 +445,6 @@ const _getAvatar = it => {
     const scr = (it.author?.scr_name || it.author_scr_name || '').replace(/^@/, '').trim();
     return scr ? `https://unavatar.io/twitter/${encodeURIComponent(scr)}` : '';
 };
-    return av;
-};
 const _getInit = nm => {
     const parts = String(nm || 'X').trim().split(/\s+/).filter(Boolean);
     return parts.length >= 2 ? (parts[0][0] + parts[parts.length - 1][0]).toUpperCase() : (parts[0]?.slice(0, 2) || 'XU').toUpperCase();
