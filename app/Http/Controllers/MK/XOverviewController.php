@@ -777,11 +777,16 @@
                     ], 400);
                 }
 
-                $result = [];
-                try {
-                    $result = $this->client->mostRetweets($projectId, $startDate, $endDate);
-                } catch (\Throwable $e) {
-                    Log::warning('X mostRetweets live API failed: ' . $e->getMessage());
+                $result = $this->getFallbackXPosts((int)$projectId, $startDate, $endDate, 100);
+                if (count($result) < 10) {
+                    try {
+                        $apiRes = $this->client->mostRetweets($projectId, $startDate, $endDate);
+                        if (!empty($apiRes) && is_array($apiRes)) {
+                            $result = $apiRes;
+                        }
+                    } catch (\Throwable $e) {
+                        Log::warning('X mostRetweets live API failed: ' . $e->getMessage());
+                    }
                 }
 
                 Log::info('mostRetweets raw sample', [
