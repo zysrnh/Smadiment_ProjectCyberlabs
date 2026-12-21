@@ -576,22 +576,21 @@
                     return response()->json(['success' => false, 'error' => 'Missing params'], 400);
                 }
 
-                $result = [];
-                try {
-                    $result = $this->client->mostActiveUsers($projectId, $startDate, $endDate);
-                    if (isset($result['data']['data']) && is_array($result['data']['data']) && count($result['data']['data']) > 0) {
-                        ProjectApiSnapshot::storeSnapshot((int)$projectId, 'twit', 'most_active_users', $startDate, $endDate, $result);
-                    }
-                } catch (\Throwable $e) {
-                    Log::warning('X mostActiveUsers live API failed: ' . $e->getMessage());
-                }
+                // DB-first fast path: jika snapshot lokal sudah ada, langsung pakai tanpa menunggu timeout API
+                $result = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'twit', 'most_active_users', $startDate, $endDate)
+                       ?? ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'all', 'most_active_users', $startDate, $endDate)
+                       ?? [];
+                if (!is_array($result)) $result = [];
 
-                // Fallback to database snapshot if live API empty
                 if (empty($result['data']['data'])) {
-                    $snap = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'twit', 'most_active_users', $startDate, $endDate)
-                         ?? ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'all', 'most_active_users', $startDate, $endDate);
-                    if (!empty($snap) && is_array($snap)) {
-                        $result = $snap;
+                    try {
+                        $apiRes = $this->client->mostActiveUsers($projectId, $startDate, $endDate);
+                        if (isset($apiRes['data']['data']) && is_array($apiRes['data']['data']) && count($apiRes['data']['data']) > 0) {
+                            $result = $apiRes;
+                            ProjectApiSnapshot::storeSnapshot((int)$projectId, 'twit', 'most_active_users', $startDate, $endDate, $result);
+                        }
+                    } catch (\Throwable $e) {
+                        Log::warning('X mostActiveUsers live API failed: ' . $e->getMessage());
                     }
                 }
 
