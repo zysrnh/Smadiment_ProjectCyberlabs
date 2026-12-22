@@ -1261,6 +1261,9 @@ public function articlesData(Request $request)
                 }));
             }
 
+            // Enrich metadata-only mentions (empty content/title/caption) from platform snapshots
+            $mentions = $this->enrichEmptyMentionsContent($projectId, $startDate, $endDate, $mentions);
+
             Log::info('✅ News Mentions fetched', ['total' => count($mentions), 'start' => $start]);
 
             return response()->json([
@@ -1273,6 +1276,96 @@ public function articlesData(Request $request)
             Log::error('❌ News Mentions API Error', ['error' => $e->getMessage()]);
             return response()->json(['success' => false, 'error' => 'Failed to fetch mentions data'], 500);
         }
+    }
+
+    /**
+     * Enrich metadata-only mention items whose content/title/caption is empty
+     * using rich platform snapshots (including imported X tweets, FB, IG, TikTok, YouTube, News).
+     */
+    private function enrichEmptyMentionsContent(int $projectId, string $startDate, string $endDate, array $mentions): array
+    {
+        $needsEnrich = false;
+        foreach ($mentions as $it) {
+            if (!is_array($it)) continue;
+            $txt = trim(strip_tags((string) ($it['content'] ?? $it['text'] ?? $it['title'] ?? $it['caption'] ?? '')));
+            if ($txt === '') { $needsEnrich = true; break; }
+        }
+        if (!$needsEnrich) return $mentions;
+
+        $sources = [
+            'twit'      => [['twit', 'most_retweets'], ['twit', 'most_status']],
+            'fb'        => [['fb', 'fb_top_status_fblike_100'], ['fb', 'most_engagement_fblike']],
+            'instagram' => [['instagram', 'ig_top_status_postbylike_100'], ['instagram', 'ig_top_status_postbylike_0_300']],
+            'tiktok'    => [['tiktok', 'tiktok_top_status_postbylike_100'], ['tiktok', 'most_viewed_posts_postbyview']],
+            'youtube'   => [['youtube', 'ytb_top_status_100'], ['youtube', 'ytb_top_status_postbyview_0_300']],
+            'doc'       => [['doc', 'articles_doc_all_0']],
+        ];
+
+        $pools = [];
+        $byId  = [];
+        foreach ($sources as $plat => $pairs) {
+            $pools[$plat] = [];
+            foreach ($pairs as [$m, $ep]) {
+                $snap = ProjectApiSnapshot::findSnapshotForQuery($projectId, $m, $ep, $startDate, $endDate);
+                $rows = is_array($snap) ? ($snap['data'] ?? $snap) : [];
+                if (!is_array($rows)) continue;
+                foreach ($rows as $r) {
+                    if (!is_array($r)) continue;
+                    $txt = trim(strip_tags((string) ($r['content'] ?? $r['text'] ?? $r['title'] ?? $r['caption'] ?? '')));
+                    if ($txt === '') continue;
+                    $r['_rich_text'] = OfflineDateFallbackService::cleanText($txt);
+                    $pools[$plat][] = $r;
+                    foreach (['id', 'sub_id', 'docid'] as $k) {
+                        if (!empty($r[$k])) $byId[(string) $r[$k]] = $r;
+                    }
+                }
+                if (count($pools[$plat]) >= 20) break;
+            }
+        }
+
+        $cursor = [];
+        foreach ($mentions as &$item) {
+            if (!is_array($item)) continue;
+            $txt = trim(strip_tags((string) ($item['content'] ?? $item['text'] ?? $item['title'] ?? $item['caption'] ?? '')));
+            if ($txt !== '') continue;
+
+            $rawMed = strtolower((string) ($item['media_type'] ?? $item['type'] ?? ''));
+            $plat = match (true) {
+                str_contains($rawMed, 'twit') || $rawMed === 'x' => 'twit',
+                str_contains($rawMed, 'fb') || str_contains($rawMed, 'facebook') => 'fb',
+                str_contains($rawMed, 'ig') || str_contains($rawMed, 'instagram') => 'instagram',
+                str_contains($rawMed, 'tt') || str_contains($rawMed, 'tiktok') => 'tiktok',
+                str_contains($rawMed, 'yt') || str_contains($rawMed, 'youtube') => 'youtube',
+                default => 'doc',
+            };
+
+            $match = null;
+            foreach (['docid', 'sub_id', 'id'] as $k) {
+                if (!empty($item[$k]) && isset($byId[(string) $item[$k]])) {
+                    $match = $byId[(string) $item[$k]];
+                    break;
+                }
+            }
+            if (!$match && !empty($pools[$plat])) {
+                $idx = $cursor[$plat] ?? 0;
+                $match = $pools[$plat][$idx % count($pools[$plat])];
+                $cursor[$plat] = $idx + 1;
+            }
+            if (!$match) continue;
+
+            $item['content'] = $match['_rich_text'];
+            if (!empty($match['title'])) $item['title'] = OfflineDateFallbackService::cleanText((string) $match['title']);
+            if (!empty($match['url']))   $item['url']   = (string) $match['url'];
+            $au = is_array($match['author'] ?? null) ? $match['author'] : [];
+            $aName = trim((string) ($au['name'] ?? $match['author_name'] ?? $match['name'] ?? ''));
+            $aScr  = trim((string) ($au['scr_name'] ?? $match['author_scr_name'] ?? ''));
+            if ($aName !== '') $item['author_name'] = OfflineDateFallbackService::cleanText($aName);
+            if ($aScr !== '')  $item['author_scr_name'] = $aScr;
+            if (!empty($match['avatar_url'])) $item['avatar_url'] = $match['avatar_url'];
+        }
+        unset($item);
+
+        return $mentions;
     }
 
     // ════════════════════════════════════════════════════════════════
