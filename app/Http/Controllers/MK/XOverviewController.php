@@ -81,19 +81,27 @@
                 $start = now()->subDays(6);
             }
 
-            // Prioritize real X (Twitter) tweets from date-scoped DB snapshots
-            $snapPayload = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_1200', $startDate, $endDate)
-                        ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_500', $startDate, $endDate)
-                        ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions', $startDate, $endDate);
-            $rawSnapItems = is_array($snapPayload) ? ($snapPayload['data'] ?? $snapPayload) : [];
-
-            // Also merge most_retweets & most_status snapshots
+            // Prioritize real X (Twitter) tweets from date-scoped DB snapshots (most_retweets/most_status first so rich metrics win dedupe)
+            $rawSnapItems = [];
             foreach (['most_retweets', 'most_status'] as $epKey) {
                 $rtSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'twit', $epKey, $startDate, $endDate);
                 $rtItems = is_array($rtSnap) ? ($rtSnap['data'] ?? $rtSnap) : [];
                 if (is_array($rtItems) && !empty($rtItems)) {
-                    $rawSnapItems = array_merge(is_array($rawSnapItems) ? $rawSnapItems : [], $rtItems);
+                    foreach ($rtItems as $ri) {
+                        if (is_array($ri)) {
+                            $ri['_from_rt_snap'] = true;
+                            $rawSnapItems[] = $ri;
+                        }
+                    }
                 }
+            }
+
+            $snapPayload = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_1200', $startDate, $endDate)
+                        ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_500', $startDate, $endDate)
+                        ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions', $startDate, $endDate);
+            $nmItems = is_array($snapPayload) ? ($snapPayload['data'] ?? $snapPayload) : [];
+            if (is_array($nmItems) && !empty($nmItems)) {
+                $rawSnapItems = array_merge($rawSnapItems, $nmItems);
             }
 
             $realPosts = [];
@@ -102,17 +110,22 @@
             if (is_array($rawSnapItems) && !empty($rawSnapItems)) {
                 foreach ($rawSnapItems as $item) {
                     if (!is_array($item)) continue;
+                    $fromRtSnap = !empty($item['_from_rt_snap']);
                     $docid = (string) ($item['docid'] ?? '');
                     if (str_starts_with($docid, 'tw-')) {
                         $twId = substr($docid, 3);
                     } else {
                         $twId = (string) ($item['sub_id'] ?? $item['id'] ?? '');
+                        if (str_starts_with($twId, 'tw-')) {
+                            $twId = substr($twId, 3);
+                        }
                     }
                     if (!preg_match('/^\d{15,20}$/', $twId)) continue;
 
                     $rawDt = (string) ($item['date_created'] ?? '');
                     $curDate = substr($rawDt, 0, 10);
-                    if ($curDate && preg_match('/^\d{4}-\d{2}-\d{2}$/', $curDate) && ($curDate < $startDate || $curDate > $endDate)) {
+                    // Preserve monthly most_retweets/most_status tweets retweeted in the period even if originally authored earlier
+                    if ((!$fromRtSnap || $startDate === $endDate) && $curDate && preg_match('/^\d{4}-\d{2}-\d{2}$/', $curDate) && ($curDate < $startDate || $curDate > $endDate)) {
                         continue;
                     }
 
@@ -127,12 +140,12 @@
                     if ($scr === '') continue;
 
                     $content = trim(strip_tags((string) ($item['content'] ?? '')));
-                    $dedupeKey = $item['post_id_s'] ?? md5($content);
+                    $dedupeKey = $twId !== '' ? $twId : ($item['post_id_s'] ?? md5($content));
                     if ($dedupeKey && isset($seenKeys[$dedupeKey])) continue;
                     if ($dedupeKey) $seenKeys[$dedupeKey] = true;
 
                     $vCnt   = (int) ($item['views'] ?? $item['view_cnt'] ?? $cj['view_cnt'] ?? 0);
-                    $rtCnt  = (int) ($item['retweets'] ?? $item['num_retweeted'] ?? $item['num_retweets'] ?? $cj['rt_cnt'] ?? 0);
+                    $rtCnt  = (int) ($item['retweets'] ?? $item['rt'] ?? $item['freq'] ?? $item['num_retweeted'] ?? $item['num_retweets'] ?? $cj['rt_cnt'] ?? 0);
                     $favCnt = (int) ($item['likes'] ?? $item['num_likes'] ?? $item['favourites'] ?? $cj['fav_cnt'] ?? 0);
                     $repCnt = (int) ($item['replies'] ?? $item['num_comments'] ?? $cj['reply_cnt'] ?? 0);
                     $flwCnt = (int) ($item['followers'] ?? $au['flw_cnt'] ?? 0);
@@ -153,7 +166,7 @@
                         $mediaUrl = (string) $cj['entities']['media'][0]['media_url_https'];
                     }
 
-                    $rawSent = strtolower((string) ($item['sentiment_name'] ?? $item['sentiment'] ?? $item['class_sentiment'] ?? 'Neutral'));
+                    $rawSent = strtolower((string) ($item['sentiment_str'] ?? $item['sentiment_name'] ?? $item['sentiment'] ?? $item['class_sentiment'] ?? 'Neutral'));
                     $sentStr = (str_contains($rawSent, 'pos') || $rawSent === '1') ? 'Positive'
                              : ((str_contains($rawSent, 'neg') || $rawSent === '-1' || $rawSent === '2') ? 'Negative' : 'Neutral');
 
@@ -216,7 +229,7 @@
 
             if (!empty($realPosts)) {
                 usort($realPosts, fn($a, $b) => ($b['_score'] ?? $b['freq'] ?? 0) <=> ($a['_score'] ?? $a['freq'] ?? 0));
-                $realPosts = array_slice($realPosts, 0, min(max(1, $limit), 100));
+                $realPosts = array_slice($realPosts, 0, min(max(1, $limit), 200));
                 foreach ($realPosts as &$rp) unset($rp['_score']);
                 return $realPosts;
             }
