@@ -396,10 +396,18 @@
 
       async function _load() {
         try {
-          const r = await fetch(`/mk/api/topic-map?project_id=${projectId}&media=all&start_date=${startDate}&end_date=${endDate}`);
+          const r = await fetch(`/mk/api/news/word-cloud?project_id=${projectId}&start_date=${startDate}&end_date=${endDate}`);
           const j = await r.json();
-          if (!j.success || !j.data?.length) { _showEmpty('Tidak ada topik untuk periode ini.'); return; }
-          topicsData = j.data;
+          let list = [];
+          if (Array.isArray(j.topics) && j.topics.length) {
+            list = j.topics;
+          } else if (Array.isArray(j.data) && j.data.length) {
+            list = j.data;
+          } else if (j.data?.data?.phrases && typeof j.data.data.phrases === 'object') {
+            list = Object.entries(j.data.data.phrases).map(([name, count]) => ({ name, count: Number(count || 0) }));
+          }
+          if (!j.success || !list.length) { _showEmpty('Tidak ada topik untuk periode ini.'); return; }
+          topicsData = list;
           _updateStats(topicsData);
           _renderWordCloud(topicsData);
           _renderList(topicsData);
@@ -611,7 +619,7 @@
         ov.style.display = 'block';
         dr.style.display = 'flex';
         try {
-          const url = `/mk/api/topic-mentions?project_id=${projectId}&media=doc&start_date=${startDate}&end_date=${endDate}&topic=${encodeURIComponent(topic)}`;
+          const url = `/mk/api/topic-mentions?project_id=${projectId}&media=doc&start_date=${startDate}&end_date=${endDate}&keyword=${encodeURIComponent(topic)}`;
           const r = await fetch(url);
           const j = await r.json();
           const items = j.data || [];

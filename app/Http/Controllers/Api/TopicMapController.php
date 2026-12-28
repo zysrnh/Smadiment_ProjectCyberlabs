@@ -108,84 +108,76 @@ class TopicMapController extends Controller
             $endDate   = $request->get('end_date',   now()->format('Y-m-d'));
             $startTime = (int) $request->get('start_time', 0);
             $endTime   = (int) $request->get('end_time',   23);
+            $media     = strtolower(trim((string) $request->get('media', 'all')));
 
             if (!$projectId) {
                 return response()->json(['error' => 'project_id required'], 400);
             }
 
-            $fromLiveApi = false;
-            $rawResult = $this->vault->remember(
-                $projectId,
-                'all',
-                'word_cloud',
-                $startDate,
-                $endDate,
-                function () use ($projectId, $startDate, $startTime, $endDate, $endTime, &$fromLiveApi) {
-                    $resp = $this->mkClient->wordCloud(
-                        $projectId,
-                        $startDate,
-                        $startTime,
-                        $endDate,
-                        $endTime
-                    );
-                    $phrases = $resp['data']['phrases'] ?? $resp['phrases'] ?? [];
-                    if (!empty($phrases)) {
-                        $fromLiveApi = true;
-                        return $phrases;
-                    }
-                    return null;
-                },
-                1800
-            );
+            $cacheKey = "mk:topic_map:v4:" . md5("{$projectId}_{$media}_{$startDate}_{$endDate}_{$startTime}_{$endTime}");
 
-            $topics = $this->parseRawTopics($rawResult);
-
-            // Deduplicate cleaned primary topics before checking density
-            $topics = $this->mergeTopics($topics);
-
-            // Enrich with authentic News word_cloud (and clean short hashtags only if still sparse < 40)
-            if (count($topics) < 120) {
-                $existingKeys = [];
-                foreach ($topics as $t) {
-                    $existingKeys[mb_strtolower($t['name'], 'UTF-8')] = true;
+            $topics = Cache::remember($cacheKey, 1800, function () use ($projectId, $media, $startDate, $startTime, $endDate, $endTime) {
+                // Mode khusus News (dipakai oleh News -> Topic Map)
+                if ($media === 'doc' || $media === 'news') {
+                    $newsTopics = $this->buildNewsTopicMapTopics($projectId, $startDate, $endDate);
+                    $newsTopics = $this->mergeTopics($newsTopics);
+                    usort($newsTopics, fn($a, $b) => $b['count'] <=> $a['count']);
+                    return array_slice($newsTopics, 0, 80);
                 }
-                foreach ($this->generateTopicMapFallback($projectId, $startDate, $endDate, count($topics)) as $ft) {
-                    $fk = mb_strtolower($ft['name'], 'UTF-8');
-                    if (!isset($existingKeys[$fk])) {
-                        $topics[] = $ft;
-                        $existingKeys[$fk] = true;
+
+                // Mode All Media (Main -> Word Cloud): gabungkan Word Cloud global + News + seluruh Sosmed
+                $fromLiveApi = false;
+                $rawResult = $this->vault->remember(
+                    $projectId,
+                    'all',
+                    'word_cloud',
+                    $startDate,
+                    $endDate,
+                    function () use ($projectId, $startDate, $startTime, $endDate, $endTime, &$fromLiveApi) {
+                        $resp = $this->mkClient->wordCloud(
+                            $projectId,
+                            $startDate,
+                            $startTime,
+                            $endDate,
+                            $endTime
+                        );
+                        $phrases = $resp['data']['phrases'] ?? $resp['phrases'] ?? [];
+                        if (!empty($phrases)) {
+                            $fromLiveApi = true;
+                            return $phrases;
+                        }
+                        return null;
+                    },
+                    1800
+                );
+
+                // Simpan snapshot word_cloud murni hanya jika baru dari upstream API (sebelum digabung lintas platform)
+                if ($fromLiveApi && !empty($rawResult)) {
+                    try {
+                        ProjectApiSnapshot::storeSnapshot(
+                            $projectId,
+                            'all',
+                            'word_cloud',
+                            $startDate,
+                            $endDate,
+                            $rawResult
+                        );
+                    } catch (\Throwable $storeErr) {
+                        // non-blocking
                     }
                 }
-            }
 
-            $topics = $this->mergeTopics($topics);
+                $topics = $this->parseRawTopics($rawResult);
+                $crossPlatform = $this->collectCrossPlatformTopics($projectId, $startDate, $endDate);
+                $topics = $this->mergeTopics(array_merge($topics, $crossPlatform));
 
-            // Sort by count descending and keep top 150 clean topics
-            usort($topics, fn($a, $b) => $b['count'] <=> $a['count']);
-            $topics = array_slice($topics, 0, 150);
-
-            // Auto-persist ONLY when freshly fetched from live upstream API (never overwrite DB from cache/fallback/merge)
-            if ($fromLiveApi && !empty($topics)) {
-                try {
-                    $phrasesDict = [];
-                    foreach ($topics as $tp) {
-                        $phrasesDict[$tp['name']] = $tp['count'];
-                    }
-                    ProjectApiSnapshot::storeSnapshot(
-                        $projectId,
-                        'all',
-                        'word_cloud',
-                        $startDate,
-                        $endDate,
-                        $phrasesDict
-                    );
-                } catch (\Throwable $storeErr) {
-                    // non-blocking
-                }
-            }
+                usort($topics, fn($a, $b) => $b['count'] <=> $a['count']);
+                return array_slice($topics, 0, 120);
+            });
 
             return response()->json([
                 'success' => true,
+                'media'   => $media,
                 'data'    => $topics,
                 'total'   => count($topics),
             ]);
@@ -380,65 +372,191 @@ class TopicMapController extends Controller
     ];
 
     /**
-     * Generate authentic topic frequencies strictly from real database snapshots (no scaling or hardcoded words).
+     * Bangun daftar topik khusus Online News (dipakai untuk mode News -> Topic Map).
      */
-    private function generateTopicMapFallback(int $projectId, string $startDate, string $endDate, int $primaryCount = 0): array
+    private function buildNewsTopicMapTopics(int $projectId, string $startDate, string $endDate): array
     {
-        $topics = [];
+        $freq = [];
 
-        // 1. Real Drone Emprit news word_cloud phrases (e.g. news_word_cloud_2 / news_word_cloud_0 / news_word_cloud_1)
-        $newsWcSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'news', 'news_word_cloud_2', $startDate, $endDate)
-                   ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'news', 'news_word_cloud_0', $startDate, $endDate)
-                   ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'news', 'news_word_cloud_1', $startDate, $endDate);
-        if (is_array($newsWcSnap) && !empty($newsWcSnap)) {
-            $phrases = $newsWcSnap['data']['phrases'] ?? $newsWcSnap['phrases'] ?? $newsWcSnap['data'] ?? $newsWcSnap;
-            if (is_array($phrases)) {
-                foreach ($phrases as $phrase => $count) {
-                    if (is_array($count)) {
-                        $phrase = $count['name'] ?? $count['phrase'] ?? '';
-                        $count  = $count['count'] ?? $count['size'] ?? 0;
-                    }
-                    if (!is_numeric($count) || (int) $count <= 0) continue;
-                    $clean = $this->cleanTopicWord((string) $phrase);
-                    if ($clean !== '') {
-                        $topics[] = [
-                            'name'  => $clean,
-                            'count' => (int) $count,
-                        ];
-                    }
+        $chunkRows = ProjectApiSnapshot::where('project_id', $projectId)
+            ->where('media', 'doc')
+            ->where('endpoint_key', 'like', 'articles_doc_all_%')
+            ->where('start_date', '<=', $endDate)
+            ->where('end_date', '>=', $startDate)
+            ->orderByRaw("CASE WHEN start_date = ? AND end_date = ? THEN 0 ELSE 1 END", [$startDate, $endDate])
+            ->orderBy('synced_at', 'desc')
+            ->limit(15)
+            ->get(['payload']);
+
+        $seenUrls = [];
+        $parsedArticles = 0;
+
+        foreach ($chunkRows as $sr) {
+            $decoded = json_decode((string) $sr->payload, true);
+            $rows = is_array($decoded) ? ($decoded['data'] ?? $decoded) : [];
+            if (!is_array($rows)) continue;
+
+            foreach ($rows as $art) {
+                if (!is_array($art)) continue;
+                $rawDt = substr((string) ($art['date_created'] ?? $art['date'] ?? ''), 0, 10);
+                if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $rawDt) && ($rawDt < $startDate || $rawDt > $endDate)) {
+                    continue;
                 }
+                $dedup = (string) ($art['docid'] ?? $art['id'] ?? $art['url'] ?? '');
+                if ($dedup !== '' && isset($seenUrls[$dedup])) continue;
+                if ($dedup !== '') $seenUrls[$dedup] = true;
+
+                $title = $this->repairUtf8Text(strip_tags((string) ($art['title'] ?? '')));
+                $body  = $this->repairUtf8Text(strip_tags((string) ($art['summary'] ?? $art['content'] ?? '')));
+                $this->accumulateTextWords($title, 3, $freq);
+                if ($body !== '') {
+                    $this->accumulateTextWords(mb_substr($body, 0, 400, 'UTF-8'), 1, $freq);
+                }
+
+                $parsedArticles++;
+                if ($parsedArticles >= 1200) break 2;
             }
         }
 
-        // 2. Supplement readable short hashtags ONLY if combined topic count is still very sparse (< 50)
-        if ($primaryCount + count($topics) < 50) {
-            $hashtagSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'top_hashtags', $startDate, $endDate)
-                        ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'twit', 'top_hashtags', $startDate, $endDate);
-            if (is_array($hashtagSnap)) {
-                $hashtags = $hashtagSnap['data'] ?? $hashtagSnap;
-                if (is_array($hashtags)) {
-                    foreach ($hashtags as $h) {
-                        if (!is_array($h)) continue;
-                        $rawTag = $h['hashtag'] ?? $h['tag'] ?? $h['name'] ?? '';
-                        $count  = (int) ($h['mention'] ?? $h['count'] ?? $h['size'] ?? 0);
-                        $clean = $this->cleanTopicWord((string) $rawTag);
-                        if ($clean === '' || $count <= 0) continue;
+        // Fallback jika snapshot artikel kosong: ambil dari news_word_cloud_2 yang sudah dibersihkan
+        if (count($freq) < 30) {
+            $newsWcSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'news', 'news_word_cloud_2', $startDate, $endDate)
+                       ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'news', 'news_word_cloud_0', $startDate, $endDate);
+            foreach ($this->parseRawTopics($newsWcSnap) as $tp) {
+                $k = mb_strtolower($tp['name'], 'UTF-8');
+                $freq[$k] = ['name' => $tp['name'], 'count' => ($freq[$k]['count'] ?? 0) + $tp['count']];
+            }
+        }
 
-                        $readable = $this->humanizeHashtag($clean);
-                        // Skip long spaceless campaign slogans (e.g. 1150TPPdiSumutdiPHKMassal) that belong in Top Hashtags
-                        if (!str_contains($readable, ' ') && (mb_strlen($readable, 'UTF-8') > 18 || preg_match('/\d/', $readable))) {
-                            continue;
-                        }
-                        $topics[] = [
-                            'name'  => $readable,
-                            'count' => $count,
-                        ];
-                    }
+        return array_values($freq);
+    }
+
+    /**
+     * Kumpulkan topik & hashtag lintas seluruh platform (News, X, FB, IG, YouTube, TikTok) untuk Main Word Cloud.
+     */
+    private function collectCrossPlatformTopics(int $projectId, string $startDate, string $endDate): array
+    {
+        $topics = [];
+
+        // 1. Online News (articles + news_word_cloud)
+        $newsArt = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'doc', 'articles_doc_all_0', $startDate, $endDate);
+        if (is_array($newsArt)) {
+            $rows = $newsArt['data'] ?? $newsArt;
+            if (is_array($rows)) {
+                $topics = array_merge($topics, $this->extractKeywordsFromRows(array_slice($rows, 0, 200), 2));
+            }
+        }
+
+        // 2. Top Hashtags lintas channel: ambil 1 snapshot utama per platform agar tidak double-count
+        $hashtagChannelGroups = [
+            [['twit', 'top_hashtags'], ['twitter', 'top_hashtags'], ['all', 'top_hashtags']],
+            [['fb', 'top_hashtags'], ['facebook', 'top_hashtags']],
+            [['ig', 'top_hashtags'], ['instagram', 'top_hashtags']],
+            [['tiktok', 'trending_topics'], ['tiktok', 'top_hashtags']],
+            [['youtube', 'top_hashtags']],
+        ];
+        foreach ($hashtagChannelGroups as $candidates) {
+            $snap = null;
+            foreach ($candidates as [$m, $ep]) {
+                $snap = ProjectApiSnapshot::findSnapshotForQuery($projectId, $m, $ep, $startDate, $endDate);
+                if (is_array($snap) && !empty($snap)) break;
+            }
+            if (!is_array($snap)) continue;
+            $items = $snap['hashtags'] ?? $snap['data']['hashtags'] ?? $snap['data'] ?? $snap;
+            if (!is_array($items)) continue;
+            foreach ($items as $h) {
+                if (!is_array($h)) continue;
+                $rawTag = $h['hashtag'] ?? $h['tag'] ?? $h['name'] ?? '';
+                $count  = (int) ($h['mention'] ?? $h['count'] ?? $h['size'] ?? 0);
+                $clean  = $this->cleanTopicWord((string) $rawTag);
+                if ($clean === '' || $count <= 0) continue;
+
+                $readable = $this->humanizeHashtag($clean);
+                if (!str_contains($readable, ' ') && (mb_strlen($readable, 'UTF-8') > 18 || preg_match('/\d/', $readable))) {
+                    continue;
                 }
+                $topics[] = ['name' => $readable, 'count' => $count];
+            }
+        }
+
+        // 3. Extract kata & hashtag dari 1 snapshot top posts per platform sosmed (X, FB, IG, YT, TikTok)
+        $postChannelGroups = [
+            [2, [['twit', 'most_retweets'], ['twit', 'most_status']]],
+            [2, [['fb', 'fb_top_status_fblike_100'], ['facebook', 'fb_top_status_postbylike_0_300']]],
+            [2, [['instagram', 'ig_top_status_postbylike_100'], ['instagram', 'ig_top_status_postbylike_0_300']]],
+            [3, [['youtube', 'ytb_top_status_100'], ['youtube', 'ytb_top_status_postbyview_0_300']]],
+            [3, [['tiktok', 'tiktok_top_status_postbylike_100'], ['tiktok', 'tiktok_top_status_postbylike_0_300']]],
+        ];
+        foreach ($postChannelGroups as [$weight, $candidates]) {
+            $snap = null;
+            foreach ($candidates as [$m, $ep]) {
+                $snap = ProjectApiSnapshot::findSnapshotForQuery($projectId, $m, $ep, $startDate, $endDate);
+                if (is_array($snap) && !empty($snap)) break;
+            }
+            if (!is_array($snap)) continue;
+            $rows = $snap['posts'] ?? $snap['data']['data'] ?? $snap['data'] ?? $snap;
+            if (is_array($rows) && !empty($rows)) {
+                $topics = array_merge($topics, $this->extractKeywordsFromRows(array_slice($rows, 0, 120), $weight));
             }
         }
 
         return $topics;
+    }
+
+    /**
+     * Ekstrak kata bersih dan hashtag dari daftar post/artikel untuk pengayaan Word Cloud.
+     */
+    private function extractKeywordsFromRows(array $rows, int $weight = 1): array
+    {
+        $freq = [];
+        foreach ($rows as $row) {
+            if (!is_array($row)) continue;
+            $title = $this->repairUtf8Text(strip_tags((string) ($row['title'] ?? '')));
+            $body  = $this->repairUtf8Text(strip_tags((string) ($row['content'] ?? $row['caption'] ?? $row['desc'] ?? '')));
+            if ($title !== '') {
+                $this->accumulateTextWords($title, $weight * 2, $freq);
+            }
+            if ($body !== '') {
+                $this->accumulateTextWords(mb_substr($body, 0, 350, 'UTF-8'), $weight, $freq);
+            }
+        }
+        return array_values($freq);
+    }
+
+    /**
+     * Tokenisasi teks menjadi kata topik bersih dengan bobot frekuensi tertentu.
+     *
+     * @param array<string, array{name:string, count:int}> $freq
+     */
+    private function accumulateTextWords(string $text, int $weight, array &$freq): void
+    {
+        if ($text === '' || $weight <= 0) return;
+
+        $text = preg_replace('/https?:\/\/\S+/i', ' ', $text) ?? $text;
+        $text = preg_replace('/@[A-Za-z0-9_.]+/', ' ', $text) ?? $text;
+        $tokens = preg_split('/[\s,.;:!?()\[\]{}"\'\/\\\\|<>+=*~`]+/u', $text, -1, PREG_SPLIT_NO_EMPTY);
+        if (!is_array($tokens)) return;
+
+        foreach ($tokens as $tok) {
+            $raw = ltrim($tok, '#');
+            if ($raw === '') continue;
+            $clean = $this->cleanTopicWord($raw);
+            if ($clean === '') continue;
+
+            // Normalisasi kapitalisasi ringan agar tidak pecah antara huruf kecil/kapital
+            if ($clean === mb_strtolower($clean, 'UTF-8')) {
+                $clean = mb_convert_case($clean, MB_CASE_TITLE, 'UTF-8');
+            }
+            $key = mb_strtolower($clean, 'UTF-8');
+            if (!isset($freq[$key])) {
+                $freq[$key] = ['name' => $clean, 'count' => $weight];
+            } else {
+                $freq[$key]['count'] += $weight;
+                if ($freq[$key]['name'] === $key && $clean !== $key) {
+                    $freq[$key]['name'] = $clean;
+                }
+            }
+        }
     }
 
     /**
@@ -477,6 +595,7 @@ class TopicMapController extends Controller
         if ($text === '') return '';
 
         $text = html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $text = preg_replace('/aEUR(?:TM|tm|oe|ld|rd|ls|rs|["\'~-])?/u', ' ', $text) ?? $text;
 
         // Recover double-encoded UTF-8 sequences (e.g. â\x80\x94 -> —, â€” -> —, â€™ -> ’)
         if (preg_match('/(?:Ã[\x{0080}-\x{00BF}]|â[\x{0080}-\x{024F}\x{2018}-\x{2022}\x{20AC}\x{2122}]|Â[\x{0080}-\x{00BF}\s])/u', $text)) {
@@ -537,15 +656,40 @@ class TopicMapController extends Controller
      */
     private function detectRowPlatformLabel(array $row, string $fallbackMedia = ''): string
     {
-        $raw = strtolower((string) ($row['media_type'] ?? $row['tcode'] ?? $fallbackMedia));
-        $mtId = (string) ($row['media_type_id'] ?? '');
-        $docId = strtolower((string) ($row['docid'] ?? $row['id'] ?? ''));
+        $platRaw = strtolower((string) ($row['_platform'] ?? $row['media_type'] ?? $row['tcode'] ?? ''));
+        $docId   = strtolower((string) ($row['docid'] ?? $row['id'] ?? ''));
+        $url     = strtolower((string) ($row['url'] ?? $row['link'] ?? ''));
+        $fbMedia = strtolower($fallbackMedia);
+        $mtId    = (string) ($row['media_type_id'] ?? '');
 
-        if ($mtId === '5' || str_contains($raw, 'tw') || $raw === 'x' || str_starts_with($docId, 'tw-')) return 'X (Twitter)';
-        if ($mtId === '4' || str_contains($raw, 'fb') || str_contains($raw, 'facebook') || str_starts_with($docId, 'fb-')) return 'Facebook';
-        if ($mtId === '16' || str_contains($raw, 'ig') || str_contains($raw, 'instagram') || str_starts_with($docId, 'in-')) return 'Instagram';
-        if ($mtId === '13' || str_contains($raw, 'yt') || str_contains($raw, 'youtube') || str_starts_with($docId, 'yt-')) return 'YouTube';
-        if ($mtId === '20' || str_contains($raw, 'tt') || str_contains($raw, 'tiktok') || str_starts_with($docId, 'tt-')) return 'TikTok';
+        if ($platRaw === 'tw' || $platRaw === 'twit' || $platRaw === 'twitter' || $platRaw === 'x' || str_starts_with($docId, 'tw-') || str_contains($url, 'twitter.com/') || str_contains($url, 'x.com/')) {
+            return 'X (Twitter)';
+        }
+        if ($platRaw === 'fb' || $platRaw === 'facebook' || str_starts_with($docId, 'fb-') || str_contains($url, 'facebook.com/')) {
+            return 'Facebook';
+        }
+        if ($platRaw === 'ig' || $platRaw === 'instagram' || str_starts_with($docId, 'in-') || str_starts_with($docId, 'ig-') || str_contains($url, 'instagram.com/')) {
+            return 'Instagram';
+        }
+        if ($platRaw === 'yt' || $platRaw === 'ytb' || $platRaw === 'youtube' || str_starts_with($docId, 'yt-') || str_contains($url, 'youtube.com/') || str_contains($url, 'youtu.be/')) {
+            return 'YouTube';
+        }
+        if ($platRaw === 'tt' || $platRaw === 'tiktok' || str_starts_with($docId, 'tt-') || str_starts_with($docId, 'tiktok-') || str_contains($url, 'tiktok.com/')) {
+            return 'TikTok';
+        }
+
+        if (in_array($fbMedia, ['tw', 'twit', 'twitter', 'x'], true)) return 'X (Twitter)';
+        if (in_array($fbMedia, ['fb', 'facebook'], true)) return 'Facebook';
+        if (in_array($fbMedia, ['ig', 'instagram'], true)) return 'Instagram';
+        if (in_array($fbMedia, ['yt', 'ytb', 'youtube'], true)) return 'YouTube';
+        if (in_array($fbMedia, ['tt', 'tiktok'], true)) return 'TikTok';
+
+        if ($mtId === '5') return 'X (Twitter)';
+        if ($mtId === '4') return 'Facebook';
+        if ($mtId === '16') return 'Instagram';
+        if ($mtId === '13') return 'YouTube';
+        if ($mtId === '20') return 'TikTok';
+
         return 'News';
     }
 
@@ -604,7 +748,8 @@ class TopicMapController extends Controller
     {
         try {
             $projectId = (int) $request->get('project_id', 16978);
-            $keyword   = trim((string) $request->get('keyword', ''));
+            $keyword   = trim((string) ($request->get('keyword') ?? $request->get('topic') ?? ''));
+            $media     = strtolower(trim((string) $request->get('media', 'all')));
             $startDate = $request->get('start_date', now()->subDays(7)->format('Y-m-d'));
             $endDate   = $request->get('end_date',   now()->format('Y-m-d'));
             $startTime = (int) $request->get('start_time', 0);
@@ -614,12 +759,130 @@ class TopicMapController extends Controller
                 return response()->json(['error' => 'project_id required'], 400);
             }
 
-            $cacheKey = "mk:topic_mentions:v2:" . md5("{$projectId}_{$keyword}_{$startDate}_{$endDate}_{$startTime}_{$endTime}");
+            $cacheKey = "mk:topic_mentions:v3:" . md5("{$projectId}_{$media}_{$keyword}_{$startDate}_{$endDate}_{$startTime}_{$endTime}");
 
-            $result = Cache::remember($cacheKey, 900, function () use ($projectId, $keyword, $startDate, $endDate, $startTime, $endTime) {
-                $articles = [];
+            $result = Cache::remember($cacheKey, 900, function () use ($projectId, $media, $keyword, $startDate, $endDate, $startTime, $endTime) {
+                $kwLower = mb_strtolower($keyword, 'UTF-8');
+                $seen    = [];
+                $buckets = [
+                    'News'        => [],
+                    'X (Twitter)' => [],
+                    'Facebook'    => [],
+                    'Instagram'   => [],
+                    'YouTube'     => [],
+                    'TikTok'      => [],
+                ];
 
-                // 1. Try Live API via Vault
+                $newsOnly = ($media === 'doc' || $media === 'news');
+
+                $buildRow = function (array $art, string $hintMedia = '') use ($keyword, $kwLower, $newsOnly, &$seen): ?array {
+                    $platLabel = $this->detectRowPlatformLabel($art, $hintMedia);
+                    if ($newsOnly && $platLabel !== 'News') {
+                        return null;
+                    }
+
+                    $au = is_string($art['author'] ?? null)
+                        ? (json_decode($art['author'], true) ?: [])
+                        : (is_array($art['author'] ?? null) ? $art['author'] : []);
+
+                    $rawPub = $art['publisher_name']
+                        ?? $art['publisher']
+                        ?? $art['author_name']
+                        ?? $art['author_scr_name']
+                        ?? ($au['name'] ?? $au['scr_name'] ?? null)
+                        ?? $art['contentJson']['from']['name']
+                        ?? $art['channel_title']
+                        ?? ($platLabel === 'News' ? 'Media Berita' : null);
+                    if (is_array($rawPub)) {
+                        $rawPub = $rawPub['scr_name'] ?? $rawPub['nickname'] ?? $rawPub['unique_id'] ?? $rawPub['username'] ?? $rawPub['name'] ?? null;
+                    }
+                    if ($rawPub === null && isset($art['name']) && mb_strlen((string) $art['name'], 'UTF-8') <= 60) {
+                        $rawPub = $art['name'];
+                    }
+                    $pub = $this->repairUtf8Text(strip_tags((string) ($rawPub ?? '')));
+                    if ($pub === '' || mb_strlen($pub, 'UTF-8') > 55 || str_starts_with(strtolower($pub), 'http')) {
+                        $pub = $platLabel === 'News' ? 'Media Berita' : $platLabel;
+                    }
+
+                    $rawTitle = (string) ($art['title'] ?? '');
+                    if (str_contains($rawTitle, '<b>')) {
+                        $rawTitle = preg_replace('/^\s*<b>.*?<\/b>\s*/', '', $rawTitle) ?? $rawTitle;
+                    }
+                    $title = $this->repairUtf8Text(strip_tags($rawTitle));
+                    $body  = $this->repairUtf8Text(strip_tags((string) ($art['content'] ?? $art['caption'] ?? $art['desc'] ?? '')));
+
+                    $haystack = mb_strtolower($title . ' ' . $body . ' ' . $pub, 'UTF-8');
+                    if ($kwLower !== '' && !str_contains($haystack, $kwLower)) {
+                        return null;
+                    }
+
+                    [$displayTitle, $displaySnippet] = $this->formatTitleAndSnippet($title, $body, $keyword);
+
+                    $dedupKey = strtolower($platLabel . '|' . mb_substr($displayTitle, 0, 70));
+                    if (isset($seen[$dedupKey])) {
+                        return null;
+                    }
+                    $seen[$dedupKey] = true;
+
+                    $date = (string) ($art['date_created'] ?? $art['date'] ?? $art['created_at'] ?? '');
+                    $url  = trim((string) ($art['url'] ?? $art['link'] ?? ''));
+
+                    // Bangun URL asli X/YouTube jika snapshot tidak menyertakan url eksplisit
+                    if ($url === '' || $url === '#') {
+                        $subId = (string) ($art['sub_id'] ?? '');
+                        $rawId = (string) ($art['docid'] ?? $art['id'] ?? '');
+                        if ($platLabel === 'X (Twitter)') {
+                            $twId = preg_match('/^\d{15,20}$/', $subId) ? $subId : (str_starts_with($rawId, 'tw-') ? substr($rawId, 3) : '');
+                            $scr  = trim((string) ($art['author_scr_name'] ?? ($au['scr_name'] ?? $art['name'] ?? '')), '@ ');
+                            if ($twId !== '' && $scr !== '') {
+                                $url = "https://x.com/{$scr}/status/{$twId}";
+                            }
+                        } elseif ($platLabel === 'YouTube') {
+                            $ytId = $subId !== '' ? $subId : (str_starts_with($rawId, 'yt-') ? substr($rawId, 3) : '');
+                            if ($ytId !== '') {
+                                $url = "https://www.youtube.com/watch?v={$ytId}";
+                            }
+                        }
+                    }
+
+                    if (empty($url) || $url === '#' || str_starts_with($url, 'javascript:') || str_contains($url, 'localhost') || str_contains($url, '127.0.0.1')) {
+                        $searchQuery = urlencode($displayTitle . ($pub !== 'Media Berita' ? ' ' . $pub : ''));
+                        $url = "https://www.google.com/search?q={$searchQuery}";
+                    }
+
+                    $rawSnt = strtolower((string) ($art['sentiment_str'] ?? $art['sentiment'] ?? $art['class_sentiment'] ?? 'neutral'));
+                    $sentiment = 'neutral';
+                    if ($rawSnt === '1' || str_contains($rawSnt, 'pos')) $sentiment = 'positive';
+                    elseif ($rawSnt === '-1' || str_contains($rawSnt, 'neg')) $sentiment = 'negative';
+
+                    return [
+                        'title'     => $displayTitle,
+                        'publisher' => $pub,
+                        'platform'  => $platLabel,
+                        'date'      => $date,
+                        'url'       => $url,
+                        'sentiment' => $sentiment,
+                        'snippet'   => $displaySnippet,
+                    ];
+                };
+
+                $collectIntoBuckets = function (array $rows, string $hintMedia, int $bucketLimit) use (&$buckets, $buildRow): void {
+                    foreach ($rows as $row) {
+                        if (!is_array($row)) continue;
+                        $item = $buildRow($row, $hintMedia);
+                        if ($item === null) continue;
+                        $plat = $item['platform'];
+                        if (!isset($buckets[$plat])) {
+                            $buckets[$plat] = [];
+                        }
+                        if (count($buckets[$plat]) < $bucketLimit) {
+                            $buckets[$plat][] = $item;
+                        }
+                    }
+                };
+
+                // 1. News source (Live / Snapshot)
+                $newsArticles = [];
                 try {
                     $raw = $this->vault->remember(
                         $projectId,
@@ -628,142 +891,134 @@ class TopicMapController extends Controller
                         $startDate,
                         $endDate,
                         function () use ($projectId, $startDate, $endDate, $startTime, $endTime) {
-                            return $this->mkClient->articles(
-                                $projectId,
-                                'doc',
-                                $startDate,
-                                $endDate,
-                                $startTime,
-                                $endTime,
-                                0,
-                                100,
-                                true
-                            );
+                            return $this->mkClient->articles($projectId, 'doc', $startDate, $endDate, $startTime, $endTime, 0, 100, true);
                         },
                         1800
                     );
-                    $articles = is_array($raw) ? ($raw['data'] ?? $raw) : [];
+                    $newsArticles = is_array($raw) ? ($raw['data'] ?? $raw) : [];
                 } catch (\Throwable $e) {
-                    $articles = [];
+                    $newsArticles = [];
                 }
 
-                // 2. Fallback to news_mentions snapshot in DB if primary doc empty
-                if (empty($articles)) {
-                    $snap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_1200', $startDate, $endDate)
-                         ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions_0_500', $startDate, $endDate)
-                         ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'doc', 'articles_doc_all_0', $startDate, $endDate);
-                    if ($snap) {
-                        $articles = is_array($snap) ? ($snap['data'] ?? $snap) : [];
-                    }
+                $newsCap = $newsOnly ? 35 : 15;
+                if (is_array($newsArticles) && !empty($newsArticles)) {
+                    $collectIntoBuckets($newsArticles, 'doc', $newsCap);
                 }
 
-                $kwLower = mb_strtolower($keyword, 'UTF-8');
-                $matched = [];
-                $seen    = [];
-
-                $scanRows = function (array $rows, string $hintMedia = '') use ($keyword, $kwLower, &$matched, &$seen): void {
-                    foreach ($rows as $art) {
-                        if (!is_array($art)) continue;
-
-                        $platLabel = $this->detectRowPlatformLabel($art, $hintMedia);
-                        $rawPub = $art['publisher_name']
-                            ?? $art['publisher']
-                            ?? $art['author_name']
-                            ?? $art['author_scr_name']
-                            ?? $art['contentJson']['from']['name']
-                            ?? $art['author']
-                            ?? $art['channel_title']
-                            ?? ($platLabel === 'News' ? 'Media Berita' : null);
-                        if (is_array($rawPub)) {
-                            $rawPub = $rawPub['scr_name'] ?? $rawPub['nickname'] ?? $rawPub['unique_id'] ?? $rawPub['username'] ?? $rawPub['name'] ?? null;
-                        }
-                        if ($rawPub === null && isset($art['name']) && mb_strlen((string) $art['name'], 'UTF-8') <= 60) {
-                            $rawPub = $art['name'];
-                        }
-                        $pub = $this->repairUtf8Text(strip_tags((string) ($rawPub ?? '')));
-                        if ($pub === '' || mb_strlen($pub, 'UTF-8') > 55 || str_starts_with(strtolower($pub), 'http')) {
-                            $pub = $platLabel === 'News' ? 'Media Berita' : $platLabel;
-                        }
-
-                        $rawTitle = (string) ($art['title'] ?? '');
-                        if (str_contains($rawTitle, '<b>')) {
-                            $rawTitle = preg_replace('/^\s*<b>.*?<\/b>\s*/', '', $rawTitle) ?? $rawTitle;
-                        }
-                        $title = $this->repairUtf8Text(strip_tags($rawTitle));
-                        $body  = $this->repairUtf8Text(strip_tags((string) ($art['content'] ?? $art['caption'] ?? $art['desc'] ?? '')));
-
-                        $haystack = mb_strtolower($title . ' ' . $body . ' ' . $pub, 'UTF-8');
-                        if ($kwLower !== '' && !str_contains($haystack, $kwLower)) continue;
-
-                        [$displayTitle, $displaySnippet] = $this->formatTitleAndSnippet($title, $body, $keyword);
-
-                        $dedupKey = strtolower($platLabel . '|' . mb_substr($displayTitle, 0, 70));
-                        if (isset($seen[$dedupKey])) continue;
-                        $seen[$dedupKey] = true;
-
-                        $date = (string) ($art['date_created'] ?? $art['date'] ?? $art['created_at'] ?? '');
-                        $url  = trim((string) ($art['url'] ?? $art['link'] ?? ''));
-                        if (empty($url) || $url === '#' || str_starts_with($url, 'javascript:') || str_contains($url, 'localhost') || str_contains($url, '127.0.0.1')) {
-                            $searchQuery = urlencode($displayTitle . ($pub !== 'Media Berita' ? ' ' . $pub : ''));
-                            $url = "https://www.google.com/search?q={$searchQuery}";
-                        }
-
-                        $rawSnt = strtolower((string) ($art['sentiment_str'] ?? $art['sentiment'] ?? $art['class_sentiment'] ?? 'neutral'));
-                        $sentiment = 'neutral';
-                        if ($rawSnt === '1' || str_contains($rawSnt, 'pos')) $sentiment = 'positive';
-                        elseif ($rawSnt === '-1' || str_contains($rawSnt, 'neg')) $sentiment = 'negative';
-
-                        $matched[] = [
-                            'title'     => $displayTitle,
-                            'publisher' => $pub,
-                            'platform'  => $platLabel,
-                            'date'      => $date,
-                            'url'       => $url,
-                            'sentiment' => $sentiment,
-                            'snippet'   => $displaySnippet,
-                        ];
-                        if (count($matched) >= 35) return;
-                    }
-                };
-
-                $scanRows(is_array($articles) ? $articles : [], 'doc');
-
-                // Scan ALL overlapping DB snapshots (including daily most_retweets / fb / ig / news_mentions) if needed
-                if (count($matched) < 12) {
-                    $snapRows = ProjectApiSnapshot::where('project_id', $projectId)
-                        ->whereIn('endpoint_key', [
-                            'news_mentions_0_1200',
-                            'news_mentions_0_500',
-                            'articles_doc_all_0',
-                            'most_retweets',
-                            'fb_top_status_fblike_100',
-                            'fb_top_status_postbylike_0_300',
-                            'fb_top_status_fblike_0_300',
-                            'ig_top_status_postbylike_100',
-                            'ytb_top_status_100',
-                            'tiktok_top_status_postbylike_100',
-                        ])
+                if ($newsOnly && count($buckets['News']) < 35) {
+                    $docChunks = ProjectApiSnapshot::where('project_id', $projectId)
+                        ->where('media', 'doc')
+                        ->where('endpoint_key', 'like', 'articles_doc_all_%')
                         ->where('start_date', '<=', $endDate)
                         ->where('end_date', '>=', $startDate)
                         ->orderBy('synced_at', 'desc')
-                        ->limit(250)
+                        ->limit(25)
+                        ->get(['payload']);
+                    foreach ($docChunks as $dc) {
+                        if ($kwLower !== '' && stripos((string) $dc->payload, $keyword) === false) continue;
+                        $p = json_decode((string) $dc->payload, true);
+                        $rows = is_array($p) ? ($p['data'] ?? $p) : [];
+                        if (is_array($rows)) {
+                            $collectIntoBuckets($rows, 'doc', 35);
+                        }
+                        if (count($buckets['News']) >= 35) break;
+                    }
+                }
+
+                // 2. Social media sources untuk Main Word Cloud (scan tiap platform terpisah agar tidak tertutup News)
+                if (!$newsOnly) {
+                    $platformQueries = [
+                        'X (Twitter)' => ['media' => ['twit', 'twitter'], 'keys' => ['most_retweets', 'most_status'], 'cap' => 15],
+                        'Facebook'    => ['media' => ['fb', 'facebook'], 'keys' => ['fb_top_status_fblike_100', 'fb_top_status_postbylike_0_300', 'fb_top_status_fblike_0_300'], 'cap' => 12],
+                        'Instagram'   => ['media' => ['instagram', 'ig'], 'keys' => ['ig_top_status_postbylike_100', 'ig_top_status_postbylike_0_300'], 'cap' => 12],
+                        'YouTube'     => ['media' => ['youtube'], 'keys' => ['ytb_top_status_100', 'ytb_top_status_postbyview_0_300', 'ytb_top_status_postbylike_0_300'], 'cap' => 10],
+                        'TikTok'      => ['media' => ['tiktok'], 'keys' => ['tiktok_top_status_postbylike_100', 'tiktok_top_status_postbylike_0_300', 'most_viewed_posts_postbyview'], 'cap' => 10],
+                    ];
+
+                    foreach ($platformQueries as $platName => $cfg) {
+                        $snapRows = ProjectApiSnapshot::where('project_id', $projectId)
+                            ->whereIn('media', $cfg['media'])
+                            ->whereIn('endpoint_key', $cfg['keys'])
+                            ->where('start_date', '<=', $endDate)
+                            ->where('end_date', '>=', $startDate)
+                            ->orderBy('synced_at', 'desc')
+                            ->limit(6)
+                            ->get(['media', 'payload']);
+
+                        foreach ($snapRows as $sr) {
+                            if ($kwLower !== '' && stripos((string) $sr->payload, $keyword) === false) continue;
+                            $p = json_decode((string) $sr->payload, true);
+                            $rows = is_array($p) ? ($p['posts'] ?? $p['data']['data'] ?? $p['data'] ?? $p) : [];
+                            if (is_array($rows)) {
+                                $collectIntoBuckets($rows, (string) $sr->media, $cfg['cap']);
+                            }
+                            if (count($buckets[$platName]) >= $cfg['cap']) break;
+                        }
+                    }
+
+                    // Tambahan dari news_mentions_0_* (berisi campuran FB/IG/TT/X/News) jika ada bucket yang masih kurang
+                    $nmRows = ProjectApiSnapshot::where('project_id', $projectId)
+                        ->whereIn('endpoint_key', ['news_mentions_0_1200', 'news_mentions_0_2000', 'news_mentions_0_500'])
+                        ->where('start_date', '<=', $endDate)
+                        ->where('end_date', '>=', $startDate)
+                        ->orderBy('synced_at', 'desc')
+                        ->limit(4)
                         ->get(['media', 'payload']);
 
-                    foreach ($snapRows as $sr) {
-                        if ($kwLower !== '' && stripos((string) $sr->payload, $keyword) === false) {
-                            continue;
-                        }
-                        $p = json_decode((string) $sr->payload, true);
-                        $rows = $p['posts'] ?? $p['data']['data'] ?? $p['data'] ?? $p;
+                    foreach ($nmRows as $nm) {
+                        if ($kwLower !== '' && stripos((string) $nm->payload, $keyword) === false) continue;
+                        $p = json_decode((string) $nm->payload, true);
+                        $rows = is_array($p) ? ($p['data'] ?? $p) : [];
                         if (is_array($rows)) {
-                            $scanRows($rows, (string) $sr->media);
+                            $collectIntoBuckets($rows, '', 12);
                         }
-                        if (count($matched) >= 35) break;
+                    }
+                }
+
+                // Gabungkan secara berimbang (interleave round-robin) hingga maks 35 konten
+                $matched = [];
+                if ($newsOnly) {
+                    $matched = array_slice($buckets['News'], 0, 35);
+                } else {
+                    $quotas = [
+                        'News'        => 8,
+                        'X (Twitter)' => 8,
+                        'Facebook'    => 6,
+                        'Instagram'   => 6,
+                        'YouTube'     => 4,
+                        'TikTok'      => 4,
+                    ];
+
+                    // Ambil jatah seimbang dulu secara round-robin agar semua platform langsung terlihat di atas
+                    $cursors = array_fill_keys(array_keys($buckets), 0);
+                    while (count($matched) < 35) {
+                        $addedInPass = false;
+                        foreach ($quotas as $plat => $qMax) {
+                            $idx = $cursors[$plat];
+                            if ($idx < $qMax && isset($buckets[$plat][$idx])) {
+                                $matched[] = $buckets[$plat][$idx];
+                                $cursors[$plat]++;
+                                $addedInPass = true;
+                                if (count($matched) >= 35) break;
+                            }
+                        }
+                        if (!$addedInPass) break;
+                    }
+
+                    // Jika masih < 35, isi sisa slot dari platform mana saja yang masih punya cadangan
+                    if (count($matched) < 35) {
+                        foreach ($buckets as $plat => $list) {
+                            while (isset($list[$cursors[$plat]]) && count($matched) < 35) {
+                                $matched[] = $list[$cursors[$plat]];
+                                $cursors[$plat]++;
+                            }
+                        }
                     }
                 }
 
                 return [
                     'keyword' => $keyword,
+                    'media'   => $media,
                     'total'   => count($matched),
                     'items'   => $matched,
                 ];
@@ -772,6 +1027,7 @@ class TopicMapController extends Controller
             return response()->json([
                 'success' => true,
                 'keyword' => $result['keyword'],
+                'media'   => $result['media'] ?? $media,
                 'total'   => $result['total'],
                 'data'    => $result['items'],
             ]);

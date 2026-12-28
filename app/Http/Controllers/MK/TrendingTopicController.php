@@ -57,12 +57,21 @@ class TrendingTopicController extends Controller
 
             // Jika API kosong/gagal, ambil dari snapshot database sesuai rentang tanggal
             if (empty($result) || !is_array($result) || (isset($result[0]) && empty($result[0]))) {
-                $snapData = ProjectApiSnapshot::findSnapshotForQuery(16978, 'all', "trending_topics_{$location}", $startDate, $endDate)
-                         ?? ProjectApiSnapshot::findSnapshotForQuery(0, 'twitter', "trending_topics_{$location}", $startDate, $endDate);
+                $snapAll  = ProjectApiSnapshot::findSnapshotForQuery(16978, 'all', "trending_topics_{$location}", $startDate, $endDate);
+                $snapTwit = ProjectApiSnapshot::findSnapshotForQuery(0, 'twitter', "trending_topics_{$location}", $startDate, $endDate);
+
+                $isDictPayload = static function (mixed $data): bool {
+                    if (!is_array($data) || empty($data)) return false;
+                    $firstVal = reset($data);
+                    return is_array($firstVal) && isset($firstVal['data']);
+                };
+
+                $snapData = $isDictPayload($snapTwit)
+                    ? $snapTwit
+                    : ($isDictPayload($snapAll) ? $snapAll : ($snapTwit ?: $snapAll));
 
                 if (is_array($snapData) && !empty($snapData)) {
-                    $firstVal = reset($snapData);
-                    if (is_array($firstVal) && isset($firstVal['data'])) {
+                    if ($isDictPayload($snapData)) {
                         $result = $snapData;
                     } else {
                         $result = $this->formatFlatTopicsToPeriods($snapData, $startDate, $endDate);
@@ -70,15 +79,24 @@ class TrendingTopicController extends Controller
                 }
             }
 
-            // Filter periode agar tetap strictly di dalam rentang start_date..end_date (hindari 2026-02-01 masuk ke Januari)
+            // Filter periode mengikuti batas DE Web (+07:00 WIB): izinkan snapshot sampai H+1 07:00:00 WIB (23:59 UTC end_date)
             if (is_array($result) && !empty($result)) {
+                $endBoundary = date('Y-m-d', strtotime($endDate . ' +1 day')) . ' 07:00:00';
                 $filteredPeriods = [];
                 foreach ($result as $pKey => $pVal) {
                     if (!is_array($pVal)) continue;
-                    $rawDt = (string) ($pVal['date'] ?? $pKey);
+                    $rawDt = trim((string) ($pVal['date'] ?? $pKey));
                     $dOnly = substr($rawDt, 0, 10);
-                    if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $dOnly) && ($dOnly < $startDate || $dOnly > $endDate)) {
-                        continue;
+                    if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $dOnly)) {
+                        if ($dOnly < $startDate) {
+                            continue;
+                        }
+                        if (strlen($rawDt) >= 19 && $rawDt > $endBoundary) {
+                            continue;
+                        }
+                        if (strlen($rawDt) < 19 && $dOnly > $endDate) {
+                            continue;
+                        }
                     }
                     if (!empty($pVal['str_datetime_ago']) && is_string($pVal['str_datetime_ago'])) {
                         $pVal['str_datetime_ago'] = OfflineDateFallbackService::cleanText($pVal['str_datetime_ago']);

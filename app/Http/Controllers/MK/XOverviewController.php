@@ -3316,6 +3316,25 @@ public function mostEngagementData(Request $request)
             ];
         }, $allPosts);
 
+        // Pastikan postingan dari luar rentang tanggal (mis. tweet 2024/2025 pada snapshot Jan 2026) tidak bocor
+        $inRangePosts = array_values(array_filter($posts, function (array $p) use ($startDate, $endDate): bool {
+            $rawDt = trim((string) ($p['date_created'] ?? ''));
+            if ($rawDt === '') return true;
+            try {
+                $wibDate = Carbon::parse($rawDt, 'UTC')->timezone('Asia/Jakarta')->format('Y-m-d');
+                return $wibDate >= $startDate && $wibDate <= $endDate;
+            } catch (\Throwable $e) {
+                $dOnly = substr($rawDt, 0, 10);
+                if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $dOnly)) {
+                    return $dOnly >= $startDate && $dOnly <= $endDate;
+                }
+                return true;
+            }
+        }));
+        if (!empty($inRangePosts)) {
+            $posts = $inRangePosts;
+        }
+
         Log::info('mostEngagementData final', [
             'project_id' => $projectId,
             'total'      => count($posts),

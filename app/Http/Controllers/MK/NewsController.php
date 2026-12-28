@@ -220,148 +220,143 @@ class NewsController extends Controller
             $projectId = (int) $request->query('project_id');
             $startDate = $request->query('start_date', now()->subDays(29)->format('Y-m-d'));
             $endDate   = $request->query('end_date', now()->format('Y-m-d'));
-            $sentiment = $request->query('sentiment', '2');
+            $sentiment = (string) $request->query('sentiment', '2');
 
             if (!$projectId) {
                 return response()->json(['success' => false, 'error' => 'Project ID is required'], 400);
             }
 
-            Log::info('🔍 News Word Cloud - Fetching from articles/doc', [
-                'project_id' => $projectId,
-                'start_date' => $startDate,
-                'end_date'   => $endDate,
-                'sentiment'  => $sentiment,
-            ]);
+            $cacheKey = "mk:news_wordcloud:v2:" . md5("{$projectId}_{$startDate}_{$endDate}_{$sentiment}");
 
-            $endpointKey = "news_word_cloud_{$sentiment}";
-
-            $phrases = $this->vault->remember($projectId, 'news', $endpointKey, $startDate, $endDate, function () use ($projectId, $startDate, $endDate, $sentiment) {
+            $phrases = Cache::remember($cacheKey, 1800, function () use ($projectId, $startDate, $endDate, $sentiment) {
                 $phrases = [];
+                $stopwords = $this->getStopwords();
 
-                // ── 1. PRIMARY: WordCloud API dulu ───────────────────────────
-                try {
-                    $wordCloudData = $this->mkClient->wordCloud(
-                        $projectId, $startDate, 0, $endDate, 23, $sentiment
-                    );
+                // ── 1. Collect real Online News (doc) articles from DB chunks first, then live API ──
+                $articles = [];
+                $seenDocs = [];
 
-                    $wcPhrases = $wordCloudData['data']['phrases']
-                              ?? $wordCloudData['phrases']
-                              ?? [];
+                $chunkRows = ProjectApiSnapshot::where('project_id', $projectId)
+                    ->where('media', 'doc')
+                    ->where('endpoint_key', 'like', 'articles_doc_all_%')
+                    ->where('start_date', '<=', $endDate)
+                    ->where('end_date', '>=', $startDate)
+                    ->orderByRaw("CASE WHEN start_date = ? AND end_date = ? THEN 0 ELSE 1 END", [$startDate, $endDate])
+                    ->orderBy('synced_at', 'desc')
+                    ->limit(15)
+                    ->get(['payload']);
 
-                    foreach ($wcPhrases as $word => $count) {
-                        $phrases[$word] = ($phrases[$word] ?? 0) + (int) $count;
+                foreach ($chunkRows as $sr) {
+                    $decoded = json_decode((string) $sr->payload, true);
+                    $rows = is_array($decoded) ? ($decoded['data'] ?? $decoded) : [];
+                    if (!is_array($rows)) continue;
+
+                    foreach ($rows as $art) {
+                        if (!is_array($art)) continue;
+                        $rawDt = substr((string) ($art['date_created'] ?? $art['date'] ?? ''), 0, 10);
+                        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $rawDt) && ($rawDt < $startDate || $rawDt > $endDate)) {
+                            continue;
+                        }
+                        $dedup = (string) ($art['docid'] ?? $art['id'] ?? $art['url'] ?? '');
+                        if ($dedup !== '' && isset($seenDocs[$dedup])) continue;
+                        if ($dedup !== '') $seenDocs[$dedup] = true;
+
+                        $articles[] = $art;
+                        if (count($articles) >= 1500) break 2;
                     }
-
-                    Log::info('✅ WordCloud API', ['count' => count($wcPhrases)]);
-                } catch (\Exception $e) {
-                    Log::warning('⚠️ WordCloud API failed', ['error' => $e->getMessage()]);
                 }
 
-                // ── 2. PRIMARY: Ambil articles (doc = online news) ───────────
-                try {
-                    $articles = $this->mkClient->articles(
-                        $projectId,
-                        'doc',      // media type: doc = online news
-                        $startDate,
-                        $endDate,
-                        0,          // sentiment_id (0=all)
-                        23,         // end hour
-                        0,          // offset
-                        2000,       // rows - ambil banyak
-                        true        // include content
-                    );
-
-                    $articles = is_array($articles) ? $articles : [];
-
-                    Log::info('✅ Articles fetched for mining', ['count' => count($articles)]);
-
-                    $stopwords = $this->getStopwords();
-
-                    foreach ($articles as $article) {
-                        if ($sentiment !== '2') {
-                            $articleSentiment = $article['class_sentiment']
-                                             ?? $article['sentiment_id']
-                                             ?? '0';
-                            $sentimentStr = strtolower($article['sentiment'] ?? '');
-                            if (str_contains($sentimentStr, 'positif') || str_contains($sentimentStr, 'positive')) {
-                                $articleSentiment = '0';
-                            } elseif (str_contains($sentimentStr, 'negatif') || str_contains($sentimentStr, 'negative')) {
-                                $articleSentiment = '-1';
-                            } elseif (str_contains($sentimentStr, 'netral') || str_contains($sentimentStr, 'neutral')) {
-                                $articleSentiment = '1';
-                            }
-                            if ((string)$articleSentiment !== (string)$sentiment) continue;
+                if (empty($articles)) {
+                    try {
+                        $liveArts = $this->mkClient->articles($projectId, 'doc', $startDate, $endDate, 0, 23, 0, 1000, true);
+                        if (is_array($liveArts)) {
+                            $articles = $liveArts['data'] ?? $liveArts;
                         }
-
-                        // Mine dari title (bobot x3 karena judul lebih penting)
-                        $title = strip_tags($article['title'] ?? '');
-                        $titleWords = $this->extractWords($title, $stopwords);
-                        foreach ($titleWords as $word => $count) {
-                            $phrases[$word] = ($phrases[$word] ?? 0) + ($count * 3);
-                        }
-
-                        // Mine dari content
-                        $content = strip_tags($article['content'] ?? '');
-                        if (strlen($content) > 50) {
-                            $contentWords = $this->extractWords($content, $stopwords);
-                            foreach ($contentWords as $word => $count) {
-                                $phrases[$word] = ($phrases[$word] ?? 0) + $count;
-                            }
-                        }
+                    } catch (\Exception $e) {
+                        Log::warning('⚠️ Articles live fetch for News Word Cloud failed', ['error' => $e->getMessage()]);
                     }
-
-                    Log::info('✅ Articles text-mined', ['unique_words' => count($phrases)]);
-                } catch (\Exception $e) {
-                    Log::warning('⚠️ Articles mining failed', ['error' => $e->getMessage()]);
                 }
 
-                // ── 3. SUPPLEMENT: Hashtags ──────────────────────────────────
-                try {
-                    $hashtagsData = $this->mkClient->topHashtags($projectId, 'all', $startDate, $endDate);
-                    $hashtags = $hashtagsData['data'] ?? $hashtagsData ?? [];
-                    if (is_array($hashtags)) {
-                        foreach ($hashtags as $item) {
-                            if (!is_array($item)) continue;
-                            $tag   = ltrim($item['hashtag'] ?? '', '#');
-                            $count = (int)($item['count'] ?? 1);
-                            if (mb_strlen($tag) >= 3) {
-                                $phrases[$tag] = ($phrases[$tag] ?? 0) + (int)($count * 2);
-                            }
+                foreach ($articles as $article) {
+                    if (!is_array($article)) continue;
+                    if ($sentiment !== '2') {
+                        $articleSentiment = (string) ($article['class_sentiment'] ?? $article['sentiment_id'] ?? '0');
+                        $sentimentStr = strtolower((string) ($article['sentiment'] ?? ''));
+                        if (str_contains($sentimentStr, 'positif') || str_contains($sentimentStr, 'positive')) {
+                            $articleSentiment = '0';
+                        } elseif (str_contains($sentimentStr, 'negatif') || str_contains($sentimentStr, 'negative')) {
+                            $articleSentiment = '-1';
+                        } elseif (str_contains($sentimentStr, 'netral') || str_contains($sentimentStr, 'neutral')) {
+                            $articleSentiment = '1';
+                        }
+                        if ($articleSentiment !== $sentiment) continue;
+                    }
+
+                    $title = strip_tags((string) ($article['title'] ?? ''));
+                    foreach ($this->extractWords($title, $stopwords) as $word => $count) {
+                        $phrases[$word] = ($phrases[$word] ?? 0) + ($count * 3);
+                    }
+
+                    $content = strip_tags((string) ($article['summary'] ?? $article['content'] ?? ''));
+                    if (strlen($content) > 40) {
+                        foreach ($this->extractWords(mb_substr($content, 0, 600, 'UTF-8'), $stopwords) as $word => $count) {
+                            $phrases[$word] = ($phrases[$word] ?? 0) + $count;
                         }
                     }
-                } catch (\Exception $e) {
-                    Log::warning('⚠️ Hashtags failed', ['error' => $e->getMessage()]);
                 }
 
-                // ── 4. Cleanup & filter ──────────────────────────────────────
-                $banned = [
+                // ── 2. Fallback ke snapshot news_word_cloud jika artikel doc kosong ──
+                if (count($phrases) < 25) {
+                    $snap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'news', "news_word_cloud_{$sentiment}", $startDate, $endDate)
+                         ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'news', 'news_word_cloud_2', $startDate, $endDate);
+                    $snapPhrases = is_array($snap) ? ($snap['data']['phrases'] ?? $snap['phrases'] ?? $snap) : [];
+                    if (is_array($snapPhrases)) {
+                        foreach ($snapPhrases as $w => $c) {
+                            if (!is_numeric($c) || (int) $c <= 0) continue;
+                            $lower = mb_strtolower(trim((string) $w), 'UTF-8');
+                            if (in_array($lower, $stopwords, true)) continue;
+                            $phrases[(string) $w] = ($phrases[(string) $w] ?? 0) + (int) $c;
+                        }
+                    }
+                }
+
+                // ── 3. Cleanup & filter strict stopwords ────────────────────
+                $banned = array_merge($stopwords, [
                     'http', 'https', 'www', 'com', 'net', 'org', 'co', 'id',
                     'quot', 'amp', 'nbsp', 'ndash', 'mdash', 'rsquo', 'ldquo',
-                    'rdquo', 'lsquo', 'hellip', 'raquo', 'laquo',
-                ];
+                    'rdquo', 'lsquo', 'hellip', 'raquo', 'laquo', 'html', 'php',
+                    'halaman', 'baca', 'berita', 'sumber', 'foto', 'artikel',
+                    'tribunnews', 'kompas', 'detik', 'antara', 'okezone', 'sindonews',
+                    'hell', 'deepest', 'root', 'issues', 'fyi', 'barangkali', 'khilaf', 'website', 'text',
+                ]);
 
                 $phrases = array_filter($phrases, function ($word) use ($banned) {
                     $lower = mb_strtolower($word, 'UTF-8');
                     return mb_strlen($word, 'UTF-8') >= 3
                         && mb_strlen($word, 'UTF-8') <= 30
-                        && !in_array($lower, $banned)
+                        && !in_array($lower, $banned, true)
                         && !is_numeric($word)
                         && !str_starts_with($word, '&')
                         && !str_starts_with($word, '@')
+                        && !str_starts_with($word, '#')
                         && !preg_match('/^[^a-zA-Z\x{00C0}-\x{024F}\x{0370}-\x{03FF}]/u', $word);
                 }, ARRAY_FILTER_USE_KEY);
 
                 arsort($phrases);
-                return array_slice($phrases, 0, 200, true);
+                return array_slice($phrases, 0, 100, true);
             });
 
             $phrases = is_array($phrases) ? $phrases : [];
-            Log::info('✅ Word Cloud final', ['total' => count($phrases)]);
+            $topicsList = [];
+            foreach ($phrases as $name => $count) {
+                $topicsList[] = ['name' => (string) $name, 'count' => (int) $count];
+            }
 
             return response()->json([
                 'success' => true,
                 'data'    => ['data' => ['phrases' => $phrases]],
-                'meta'    => ['total_words' => count($phrases)],
+                'topics'  => $topicsList,
+                'meta'    => ['total_words' => count($phrases), 'source' => 'news_articles'],
             ]);
 
         } catch (\Exception $e) {
@@ -373,8 +368,9 @@ class NewsController extends Controller
 // ── Helper: extract & count words dari text ──────────────────────────
 private function extractWords(string $text, array $stopwords): array
 {
-    // Bersihkan HTML entities
+    // Bersihkan HTML entities & artefak encoding (mis. aEUR" / aEUR~ / aEURtm)
     $text = html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    $text = preg_replace('/aEUR(?:TM|tm|oe|ld|rd|ls|rs|["\'~-])?/u', ' ', $text) ?? $text;
     $text = preg_replace('/(https?:\/\/[^\s]+)/', ' ', $text);
     $text = preg_replace('/[^\p{L}\s\-]/u', ' ', $text);
     $text = preg_replace('/\s+/', ' ', trim($text));
@@ -414,9 +410,11 @@ private function getStopwords(): array
         'sebuah','setelah','sebelum','ketika','karena','namun','tetapi',
         'jika','maka','bahwa','agar','supaya','pun','lagi','masih','hanya',
         'atas','bawah','depan','belakang','sini','sana','situ','begitu',
-        'seperti','semua','setiap','beberapa','para','telah','sedang',
-        'pernah','belum','tidak','bukan','jangan','nih','deh','dong',
-        'sih','loh','kan','ya','yah','wah','oh','ah','eh',
+        'seperti','semua','setiap','beberapa','para','sedang',
+        'pernah','belum','bukan','jangan','nih','deh','dong',
+        'sih','loh','kan','ya','yah','wah','oh','ah','eh','jadi','bikin','buat',
+        'secara','terkait','merupakan','terhadap','sejumlah','melakukan',
+        'tetap','memastikan','kata','ujar','sebut','menurut','serta','kepada','aeur',
         // English
         'the','a','an','and','or','but','in','on','at','to','for',
         'of','with','by','from','as','is','was','are','were','be',
