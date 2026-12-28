@@ -351,7 +351,7 @@
                         <div><h6 class="mb-0">Top Tweets by {{ $tpLabel }}</h6><small class="text-muted">Klik tweet untuk lihat detail</small></div>
                     </div>
                     <div class="d-flex align-items-center gap-2">
-                        <select class="tme-rows-sel" id="rows-{{ $tp }}" onchange="OVData.reloadAll()">
+                        <select class="tme-rows-sel" id="rows-{{ $tp }}" onchange="OVData.changeRows(this.value)">
                             <option value="10">Top 10</option>
                             <option value="20">Top 20</option>
                             <option value="50">Top 50</option>
@@ -612,9 +612,10 @@ const OVData = {
         this._renderBreakdownList(bd, top5, total, x=>x.name, x=>x.size, (x)=>this._openHashtagPanel(x));
     },
 
-    async _ensureEngagement() {
+    async _ensureEngagement(rowsLimit) {
         if(_engFetched) return;
-        const rows=parseInt(_$('rows-retweet')?.value||_$('rows-view')?.value||'100');
+        const rows = parseInt(rowsLimit || _$('rows-retweet')?.value || _$('rows-view')?.value || '100') || 100;
+        OVCfg.rows = rows;
         ['view','retweet'].forEach(t=>{const ls=_$('list-'+t);if(ls)ls.innerHTML=`<div class="spinner-state"><div class="spin-ring"></div>Memuat data…</div>`});
         try {
             const [rEng, rVol] = await Promise.allSettled([
@@ -630,8 +631,8 @@ const OVData = {
 
             allPostsRaw = items;
             _engFetched = true;
-            this._updateKpi(items, _volTotal);
-            this._distributeItems(items);
+            this._updateKpi(items.slice(0, rows), _volTotal);
+            this._distributeItems(items, rows);
             OVTab._loaded.retweet = true;
             OVTab._loaded.view = true;
             this._sortAndDisplay('retweet');
@@ -646,11 +647,12 @@ const OVData = {
         }
     },
 
-    _distributeItems(items) {
+    _distributeItems(items, rowsLimit) {
+        const limit = parseInt(rowsLimit || OVCfg.rows || _$('rows-retweet')?.value || _$('rows-view')?.value || '100') || 100;
         const sortKey={view:'view_cnt',retweet:'rt'};
         ['view','retweet'].forEach(t=>{
             const k=sortKey[t];
-            Store[t]=[...items].sort((a,b)=>parseInt(b[k]||0)-parseInt(a[k]||0));
+            Store[t]=[...items].sort((a,b)=>parseInt(b[k]||0)-parseInt(a[k]||0)).slice(0, limit);
             Pag[t]=1;
             const ch=_$('chip-'+t); if(ch) ch.textContent=Store[t].length;
             const bd=_$('badge-'+t); if(bd) bd.textContent=Store[t].length+' tweets';
@@ -679,9 +681,25 @@ const OVData = {
         if (tss) tss.innerHTML = `<i class="ph ph-hash me-1" style="vertical-align:text-bottom;"></i>Top ${Store.hashtag.length || 50} Active Topics`;
     },
 
-    reloadAll() {
+    changeRows(val) {
+        const rows = parseInt(val || '100') || 100;
+        OVCfg.rows = rows;
+        document.querySelectorAll('.tme-rows-sel').forEach(sel => { sel.value = String(rows); });
+        if (_engFetched && allPostsRaw.length >= rows) {
+            this._updateKpi(allPostsRaw.slice(0, rows), _volTotal);
+            this._distributeItems(allPostsRaw, rows);
+            ['retweet','view'].forEach(t => { if (OVTab._loaded[t]) this._sortAndDisplay(t); });
+            return;
+        }
+        this.reloadAll(rows);
+    },
+
+    reloadAll(rowsLimit) {
+        const rows = parseInt(rowsLimit || OVCfg.rows || _$('rows-retweet')?.value || _$('rows-view')?.value || '100') || 100;
+        OVCfg.rows = rows;
+        document.querySelectorAll('.tme-rows-sel').forEach(sel => { sel.value = String(rows); });
         _engFetched=false; Store.view=[]; Store.retweet=[]; Pag.view=1; Pag.retweet=1;
-        this._ensureEngagement().then(()=>{
+        this._ensureEngagement(rows).then(()=>{
             ['retweet','view'].forEach(t=>{if(OVTab._loaded[t]) this._sortAndDisplay(t)});
         });
     },

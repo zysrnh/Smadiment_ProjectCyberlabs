@@ -1358,10 +1358,16 @@ const FEAChart = {
             return;
         }
         const total = getTotalPosts();
+        const top5Sum = top5.reduce((s, x) => s + x.count, 0);
+        const othersCount = Math.max(0, total - top5Sum);
+        const pieItems = [
+            ...top5.map((x, i) => ({ name: x.emo.charAt(0).toUpperCase() + x.emo.slice(1), count: x.count, emo: x.emo, color: DONUT_COLORS[i] })),
+            ...(othersCount > 0 ? [{ name: 'Others', count: othersCount, emo: null, color: '#94A3B8' }] : [])
+        ];
 
         const legEl = _$('donutLegend');
-        if (legEl) legEl.innerHTML = top5.map((x, i) =>
-            `<div class="donut-leg-item" onclick="FEAPanel.open(allPosts.filter(p => (p.emotion || '').toLowerCase() === '${x.emo}'), '${x.emo}')"><span class="donut-dot" style="background:${DONUT_COLORS[i]};"></span>${x.emo.charAt(0).toUpperCase() + x.emo.slice(1)} · ${numF(x.count)}</div>`
+        if (legEl) legEl.innerHTML = pieItems.map(x =>
+            `<div class="donut-leg-item" onclick="${x.emo ? `FEAPanel.open(allPosts.filter(p => (p.emotion || '').toLowerCase() === '${x.emo}'), '${x.emo}')` : `FEAPanel.open(allPosts.filter(p => !top5.some(tp => tp.emo === (p.emotion || '').toLowerCase())), 'others')`}"><span class="donut-dot" style="background:${x.color};"></span>${x.name} · ${numF(x.count)}</div>`
         ).join('');
 
         loadEl.style.display = 'none';
@@ -1375,11 +1381,11 @@ const FEAChart = {
         window.__feaDonut = chart;
         window.addEventListener('resize', () => { try { chart.resize(); } catch(e) {} });
 
-        const pieData = top5.map((x, i) => ({
-            name      : x.emo.charAt(0).toUpperCase() + x.emo.slice(1),
+        const pieData = pieItems.map(x => ({
+            name      : x.name,
             value     : x.count,
             _emo      : x.emo,
-            itemStyle : { color: DONUT_COLORS[i] },
+            itemStyle : { color: x.color },
         }));
 
         chart.setOption({
@@ -1423,7 +1429,7 @@ const FEAChart = {
 
         chart.on('mouseover', p => {
             if (p.componentType !== 'series') return;
-            const color = DONUT_COLORS[p.dataIndex];
+            const color = pieItems[p.dataIndex]?.color || DONUT_COLORS[p.dataIndex] || '#94A3B8';
             clearTimeout(_ttTimer);
             _tt.innerHTML = `<div style="display:flex;align-items:center;gap:6px;margin-bottom:5px;"><span style="width:9px;height:9px;border-radius:50%;background:${color};display:inline-block;"></span><b>${esc(p.name)}</b></div><div style="display:flex;align-items:center;gap:8px;"><b style="font-size:13px;">${numF(p.value)} posts</b><span style="color:${color};font-weight:700;">${p.percent.toFixed(1)}%</span></div>`;
             _tt.style.display = 'block';
@@ -1443,8 +1449,10 @@ const FEAChart = {
             _tt.style.left = x + 'px'; _tt.style.top = y + 'px';
         });
         chart.on('click', p => {
-            const x = top5[p.dataIndex];
-            if (x) FEAPanel.open(allPosts.filter(post => (post.emotion || '').toLowerCase() === x.emo), x.emo);
+            const x = pieItems[p.dataIndex];
+            if (!x) return;
+            if (x.emo) FEAPanel.open(allPosts.filter(post => (post.emotion || '').toLowerCase() === x.emo), x.emo);
+            else FEAPanel.open(allPosts.filter(post => !top5.some(tp => tp.emo === (post.emotion || '').toLowerCase())), 'others');
         });
     },
 

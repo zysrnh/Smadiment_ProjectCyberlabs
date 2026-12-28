@@ -462,7 +462,7 @@
         <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
             <div class="d-flex align-items-center gap-2">
                 <div class="avtar avtar-xs bg-light-secondary rounded"><i class="ph ph-chart-bar-horizontal f-18 text-muted"></i></div>
-                <div><h6 class="mb-0">Like vs Comment — Top 10</h6><small class="text-muted">Perbandingan engagement keseluruhan</small></div>
+                <div><h6 class="mb-0">Like vs Comment — Top 10</h6><small class="text-muted">Top 10 berdasarkan total engagement (Likes + Comments)</small></div>
             </div>
             <div class="d-flex align-items-center gap-2">
                 <div class="tme-toggle-group" id="engTypeToggle">

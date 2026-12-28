@@ -540,7 +540,7 @@ public function topPublisherData(Request $request)
                         'rank'     => $rank++,
                         'domain'   => $domain,
                         'count'    => (int) $count,
-                        'mentions' => (int) $count,
+                        'mentions' => null,
                     ];
                 }
             }
@@ -549,70 +549,23 @@ public function topPublisherData(Request $request)
             $hasOfficialPublishers = !empty($publishers);
 
             // ══════════════════════════════════════════════════════════
-            // 2. Fetch articles detail → fill ONLY missing publisher mention counts
+            // 2. Fetch distinct MENTION counts per publisher (news_type=mention)
             // ══════════════════════════════════════════════════════════
-            if ($hasOfficialPublishers) {
+            if ($hasOfficialPublishers && $newsType === 'article') {
                 try {
-                    $articles = $this->mkClient->articles(
-                        $projectId,
-                        'doc',
-                        $startDate,
-                        $endDate,
-                        0,
-                        23,
-                        0,
-                        5000,
-                        false
+                    $mentionPublishers = $this->mkClient->topPublisher(
+                        $projectId, $startDate, $endDate, 0, 23, 1000, 'mention'
                     );
-
-                    $articles = is_array($articles) ? $articles : [];
-
-                    if (!empty($articles)) {
-                        $menMap = [];
-                        foreach ($articles as $article) {
-                            $pub = trim(
-                                $article['publisher']   ??
-                                $article['hostname']    ??
-                                $article['source_name'] ??
-                                $article['domain']      ?? ''
-                            );
-
-                            if (!$pub) {
-                                $url = (string) ($article['url'] ?? $article['link'] ?? '');
-                                if ($url) {
-                                    $parsed = parse_url($url);
-                                    $pub    = $parsed['host'] ?? '';
-                                }
-                            }
-
-                            $pub = preg_replace('/^www\./', '', strtolower(trim($pub)));
-                            if (!$pub) continue;
-
-                            $menMap[$pub] = ($menMap[$pub] ?? 0) + 1;
-                        }
-
-                        foreach ($publishers as $key => &$pub) {
-                            if ((int) ($pub['mentions'] ?? 0) > 0) {
-                                continue;
-                            }
-                            $men = $menMap[$key] ?? 0;
-                            if (!$men && substr_count($key, '.') >= 2) {
-                                $parts   = explode('.', $key);
-                                $rootKey = implode('.', array_slice($parts, -2));
-                                foreach ($menMap as $mKey => $mVal) {
-                                    if (str_ends_with($mKey, $rootKey)) {
-                                        $men += $mVal;
-                                    }
-                                }
-                            }
-                            if ($men > 0) {
-                                $pub['mentions'] = $men;
+                    if (is_array($mentionPublishers) && !empty($mentionPublishers)) {
+                        foreach ($mentionPublishers as $mDomain => $mCount) {
+                            $mKey = preg_replace('/^www\./', '', strtolower(trim((string) $mDomain)));
+                            if ($mKey && isset($publishers[$mKey])) {
+                                $publishers[$mKey]['mentions'] = (int) $mCount;
                             }
                         }
-                        unset($pub);
                     }
                 } catch (\Throwable $e) {
-                    Log::warning('⚠️ topPublisherData: articles detail fetch failed: ' . $e->getMessage());
+                    Log::warning('⚠️ topPublisherData: mention counts fetch failed: ' . $e->getMessage());
                 }
             }
 
@@ -623,7 +576,7 @@ public function topPublisherData(Request $request)
 
             $publishers    = array_values($publishers);
             $totalArticles = array_sum(array_column($publishers, 'count'));
-            $totalMentions = array_sum(array_column($publishers, 'mentions'));
+            $totalMentions = array_sum(array_map(fn ($p) => (int) ($p['mentions'] ?? 0), $publishers));
 
             return [
                 'data'           => $publishers,
@@ -683,7 +636,7 @@ public function topPublisherData(Request $request)
                         'rank'     => $r++,
                         'domain'   => $domain,
                         'count'    => (int) $count,
-                        'mentions' => (int) $count,
+                        'mentions' => null,
                     ];
                 }
 
@@ -691,7 +644,7 @@ public function topPublisherData(Request $request)
                     $result = [
                         'data'           => $publishers,
                         'total_articles' => array_sum(array_column($publishers, 'count')),
-                        'total_mentions' => array_sum(array_column($publishers, 'mentions')),
+                        'total_mentions' => 0,
                     ];
                 }
             }
@@ -700,6 +653,42 @@ public function topPublisherData(Request $request)
         $publishers    = $result['data'] ?? [];
         $totalArticles = $result['total_articles'] ?? 0;
         $totalMentions = $result['total_mentions'] ?? 0;
+
+        // Sanitize legacy snapshots where mentions merely duplicated article count or came from truncated lists
+        if (!empty($publishers)) {
+            $identicalTop = true;
+            $sampleSlice  = array_slice($publishers, 0, 10);
+            foreach ($sampleSlice as $sp) {
+                $cnt = (int) ($sp['count'] ?? 0);
+                $men = $sp['mentions'] ?? null;
+                if ($men === null || ((int) $men !== $cnt && (int) $men >= $cnt)) {
+                    $identicalTop = false;
+                    break;
+                }
+            }
+            if ($identicalTop) {
+                $mentionSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'news', 'top_publisher_mention', $startDate, $endDate);
+                $mentionLookup = [];
+                if (is_array($mentionSnap)) {
+                    $mRows = $mentionSnap['data'] ?? $mentionSnap;
+                    foreach ($mRows as $k => $v) {
+                        if (is_array($v) && isset($v['domain'])) {
+                            $mk = preg_replace('/^www\./', '', strtolower(trim((string) $v['domain'])));
+                            $mentionLookup[$mk] = (int) ($v['mentions'] ?? $v['count'] ?? 0);
+                        } elseif (is_string($k) && is_numeric($v)) {
+                            $mk = preg_replace('/^www\./', '', strtolower(trim($k)));
+                            $mentionLookup[$mk] = (int) $v;
+                        }
+                    }
+                }
+                foreach ($publishers as &$pub) {
+                    $pk = preg_replace('/^www\./', '', strtolower(trim((string) ($pub['domain'] ?? ''))));
+                    $pub['mentions'] = $mentionLookup[$pk] ?? null;
+                }
+                unset($pub);
+                $totalMentions = array_sum(array_map(fn ($p) => (int) ($p['mentions'] ?? 0), $publishers));
+            }
+        }
 
         return response()->json([
             'success' => true,

@@ -687,8 +687,14 @@
             const top5=sorted.slice(0,5).filter(x=>x.count>0);
             if(!top5.length){loadEl.style.display='none';if(emptyEl)emptyEl.style.display='flex';return;}
             const total=getTotalPosts() || top5.reduce((s,x)=>s+x.count,0);
+            const top5Sum=top5.reduce((s,x)=>s+x.count,0);
+            const othersCount=Math.max(0,total-top5Sum);
+            const pieItems=[
+                ...top5.map((x,i)=>({name:x.emo.charAt(0).toUpperCase()+x.emo.slice(1),count:x.count,emo:x.emo,color:DONUT_COLORS[i]})),
+                ...(othersCount>0?[{name:'Others',count:othersCount,emo:null,color:'#94A3B8'}]:[])
+            ];
             const legEl=_$('donutLegend');
-            if(legEl)legEl.innerHTML=top5.map((x,i)=>`<div class="donut-leg-item" onclick="FEAPanel.open(allPosts.filter(p=>(p.emotion||'').toLowerCase()==='${x.emo}'),'${x.emo}')"><span class="donut-dot" style="background:${DONUT_COLORS[i]};"></span>${x.emo.charAt(0).toUpperCase()+x.emo.slice(1)} · ${numF(x.count)}</div>`).join('');
+            if(legEl)legEl.innerHTML=pieItems.map(x=>`<div class="donut-leg-item" onclick="${x.emo?`FEAPanel.open(allPosts.filter(p=>(p.emotion||'').toLowerCase()==='${x.emo}'),'${x.emo}')`:`FEAPanel.open(allPosts.filter(p=>!top5.some(tp=>tp.emo===(p.emotion||'').toLowerCase())),'others')`}"><span class="donut-dot" style="background:${x.color};"></span>${x.name} · ${numF(x.count)}</div>`).join('');
             loadEl.style.display='none';if(emptyEl)emptyEl.style.display='none';
             if(window.__feaDonut){try{window.__feaDonut.dispose();}catch(e){}}
             chartEl.style.display='block';
@@ -702,7 +708,7 @@
                     label:{show:true,position:'outside',alignTo:'edge',edgeDistance:8,width:92,overflow:'truncate',ellipsis:'…',lineHeight:15,fontSize:11,fontFamily:'inherit',color:'#334155',fontWeight:'500',formatter:p=>`{title|${p.name}}\n{val|${numK(p.value)}} · {pct|${p.percent.toFixed(1)}%}`,rich:{title:{fontSize:11,fontWeight:'700',color:'#1e293b',lineHeight:15},val:{fontSize:10.5,fontWeight:'700',color:'#038047'},pct:{fontSize:10.5,fontWeight:'600',color:'#64748b'}}},
                     labelLine:{show:true,length:8,length2:10,smooth:.3,lineStyle:{width:1.4,color:'#94A3B8'}},
                     emphasis:{scale:false,itemStyle:{borderWidth:3,borderColor:'#fff'},label:{show:true}},
-                    data:top5.map((x,i)=>({name:x.emo.charAt(0).toUpperCase()+x.emo.slice(1),value:x.count,_emo:x.emo,itemStyle:{color:DONUT_COLORS[i]}}))
+                    data:pieItems.map(x=>({name:x.name,value:x.count,_emo:x.emo,itemStyle:{color:x.color}}))
                 }],
                 graphic:[
                     {type:'text',left:'center',top:'45%',z:100,style:{text:numK(total),fill:'#0f172a',font:'800 22px inherit',textAlign:'center'}},
@@ -719,7 +725,7 @@
             let _ttTimer = null;
             chart.on('mouseover', p => {
                 if (p.componentType !== 'series') return;
-                const color = DONUT_COLORS[p.dataIndex]; clearTimeout(_ttTimer);
+                const color = pieItems[p.dataIndex]?.color || DONUT_COLORS[p.dataIndex] || '#94A3B8'; clearTimeout(_ttTimer);
                 _tt.innerHTML = `<div style="display:flex;align-items:center;gap:6px;margin-bottom:5px;"><span style="width:9px;height:9px;border-radius:50%;background:${color};display:inline-block;"></span><b>${esc(p.name)}</b></div><div style="display:flex;align-items:center;gap:8px;"><b style="font-size:13px;">${numF(p.value)} posts</b><span style="color:${color};font-weight:700;">${p.percent.toFixed(1)}%</span></div>`;
                 _tt.style.display = 'block';
                 requestAnimationFrame(() => { _tt.style.opacity='1'; _tt.style.transform='translateY(0) scale(1)'; });
@@ -735,7 +741,7 @@
                 if (x+tw>vw) x=e.clientX-tw; if (y+th>vh) y=e.clientY-th;
                 _tt.style.left=x+'px'; _tt.style.top=y+'px';
             });
-            chart.on('click',p=>{const x=top5[p.dataIndex];if(x)FEAPanel.open(allPosts.filter(post=>(post.emotion||'').toLowerCase()===x.emo),x.emo);});
+            chart.on('click',p=>{const x=pieItems[p.dataIndex];if(!x)return;if(x.emo)FEAPanel.open(allPosts.filter(post=>(post.emotion||'').toLowerCase()===x.emo),x.emo);else FEAPanel.open(allPosts.filter(post=>!top5.some(tp=>tp.emo===(post.emotion||'').toLowerCase())),'others');});
         },
         renderTrends(){
             hideLd('trendsLoading');

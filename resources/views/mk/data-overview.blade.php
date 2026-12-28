@@ -1935,7 +1935,7 @@
                         distanceToLabelLine: 4,
                         formatter: function(p){
                             var pc = totalAll > 0 ? (p.value / totalAll * 100) : 0;
-                            return '{name|' + p.name + '}\n{pct|' + Math.round(pc) + '%}';
+                            return '{name|' + p.name + '}\n{pct|' + pc.toFixed(1) + '%}';
                         },
                         rich: {
                             name: { fontWeight: '700', fontSize: 10, color: '#374151', lineHeight: 16 },
@@ -2067,7 +2067,7 @@
                             distanceToLabelLine:4,
                             formatter:function(p){
                                 var pc=totalAll>0?(p.value/totalAll*100):0;
-                                return '{name|'+dispName(p.name)+'}\n{pct|'+Math.round(pc)+'%}';
+                                return '{name|'+dispName(p.name)+'}\n{pct|'+pc.toFixed(1)+'%}';
                             },
                             rich:{
                                 name:{fontWeight:'700',fontSize:10,color:'#374151',lineHeight:15},

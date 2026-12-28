@@ -963,7 +963,7 @@ function updateKPIs() {
     el('kpiArts', D.arts.length);
     sub('kpiArtsSub', `<i class="ph-fill ph-newspaper me-1"></i>${String(NTM_SD).replace(/\s+/g,'-')} – ${String(NTM_ED).replace(/\s+/g,'-')}`);
     el('kpiTop', top.topic||'—');
-    const topLbl = top.count === 1 ? 'article' : 'articles';
+    const topLbl = top.count === 1 ? 'mention' : 'mentions';
     sub('kpiTopSub', top.count ? `<i class="ph-fill ph-trophy me-1"></i>${numF(top.count)} ${topLbl}` : '<i class="ph-fill ph-trophy me-1"></i>—');
     el('kpiPubs', pubCount||D.allPubs.length);
     sub('kpiPubsSub', `<i class="ph-fill ph-globe me-1"></i>Unique online publishers`);
@@ -1173,7 +1173,7 @@ function doMap(data) {
             </div>
         </div>`;
 
-        tile.addEventListener('mouseenter', e => showTip(e, `<b>${esc(d.topic)}</b><br><small>${numF(d.count)} articles / mentions</small>`));
+        tile.addEventListener('mouseenter', e => showTip(e, `<b>${esc(d.topic)}</b><br><small>${numF(d.count)} mentions</small>`));
         tile.addEventListener('mousemove', moveTip);
         tile.addEventListener('mouseleave', hideTip);
         tile.addEventListener('click', () => { hideTip(); openDetail(d, i); });
@@ -1197,7 +1197,7 @@ function renderList(data) {
             </div>
             <div>
                 <div class="ntm-li-cnt">${numF(d.count)}</div>
-                <div class="ntm-li-lbl">articles</div>
+                <div class="ntm-li-lbl">mentions</div>
             </div>
         </div>`;
     });
@@ -1249,11 +1249,11 @@ function doBub(data) {
         .attr('text-anchor','middle').attr('dy','1.1em')
         .attr('font-family','inherit').attr('font-weight','500').attr('fill','rgba(255,255,255,.7)')
         .attr('font-size',d=>Math.max(8,Math.min(11,d.r*.21))+'px')
-        .text(d=>numF(d.data.count)+' articles')
+        .text(d=>numF(d.data.count)+' mentions')
         .style('opacity',0).transition().duration(300).delay((_,i)=>i*12+400).style('opacity',1);
 
     nodes
-        .on('mouseenter',(e,d)=>{ showTip(e,`<b>${d.data.topic}</b><br><small>${numF(d.data.count)} articles</small>`); d3.select(e.currentTarget).select('circle').transition().duration(120).attr('stroke-opacity',.9).attr('stroke-width',2.5); })
+        .on('mouseenter',(e,d)=>{ showTip(e,`<b>${d.data.topic}</b><br><small>${numF(d.data.count)} mentions</small>`); d3.select(e.currentTarget).select('circle').transition().duration(120).attr('stroke-opacity',.9).attr('stroke-width',2.5); })
         .on('mousemove',moveTip)
         .on('mouseleave',e=>{ hideTip(); d3.select(e.currentTarget).select('circle').transition().duration(120).attr('stroke-opacity',.4).attr('stroke-width',1.5); })
         .on('click',(e,d)=>openDetail(d.data, D.raw.indexOf(d.data)));

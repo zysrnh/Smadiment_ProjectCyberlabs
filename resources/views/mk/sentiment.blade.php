@@ -601,6 +601,18 @@
     const numK   = n => { n = parseInt(n || 0); return n >= 1e6 ? (n/1e6).toFixed(1)+'M' : n >= 1000 ? (n/1000).toFixed(1)+'k' : String(n); };
     const hideSk = id => { const e = document.getElementById(id); if (e) e.style.display = 'none'; };
     const pct    = (v,t) => t > 0 ? ((v/t)*100).toFixed(1)+'%' : '0%';
+    function pctList(vals) {
+      const tot = vals.reduce((a, b) => a + (Number(b) || 0), 0);
+      if (tot <= 0) return vals.map(() => 0);
+      const exact = vals.map(v => ((Number(v) || 0) / tot) * 1000);
+      const floored = exact.map(v => Math.floor(v));
+      let rem = 1000 - floored.reduce((a, b) => a + b, 0);
+      const order = exact.map((v, i) => ({ i, frac: v - floored[i] })).sort((a, b) => b.frac - a.frac);
+      for (let k = 0; k < order.length && rem > 0; k++, rem--) {
+        floored[order[k].i]++;
+      }
+      return floored.map(v => parseFloat((v / 10).toFixed(1)));
+    }
     const emptyHtml = msg => `<div class="chart-empty"><i class="ph ph-warning-circle"></i><span>${msg}</span></div>`;
 
     /* ── SAFARI: wait for DOM paint ── */
@@ -778,9 +790,10 @@
       document.getElementById('valPos').textContent = numFmt(pos);
       document.getElementById('valNeu').textContent = numFmt(neu);
       document.getElementById('valTot').textContent = numFmt(tot);
-      document.getElementById('pctNeg').innerHTML = `<i class="ph ph-chart-line-up me-1"></i>${pct(neg, tot)}`;
-      document.getElementById('pctPos').innerHTML = `<i class="ph ph-chart-line-up me-1"></i>${pct(pos, tot)}`;
-      document.getElementById('pctNeu').innerHTML = `<i class="ph ph-chart-line-up me-1"></i>${pct(neu, tot)}`;
+      const [negPctVal, posPctVal, neuPctVal] = pctList([neg, pos, neu]);
+      document.getElementById('pctNeg').innerHTML = `<i class="ph ph-chart-line-up me-1"></i>${negPctVal.toFixed(1)}%`;
+      document.getElementById('pctPos').innerHTML = `<i class="ph ph-chart-line-up me-1"></i>${posPctVal.toFixed(1)}%`;
+      document.getElementById('pctNeu').innerHTML = `<i class="ph ph-chart-line-up me-1"></i>${neuPctVal.toFixed(1)}%`;
       renderOverviewBar();
       renderSovDoughnut('chSovTotal', ['Negative','Positive','Neutral'], [neg,pos,neu], ['#ef4444','#2FC6F6','#94a3b8'], true);
       hideSk('skSovTotal');
@@ -928,9 +941,10 @@
       if (!bm.length) { document.getElementById('chByType').parentElement.innerHTML = emptyHtml('Tidak ada data'); return; }
       const chart = SNTCharts.make('chByType'); if (!chart) return;
       const labels  = bm.map(m => m.label);
-      const negPcts = bm.map(m => { const t=m.neg+m.pos+m.neu; return t>0?parseFloat((m.neg/t*100).toFixed(1)):0; });
-      const posPcts = bm.map(m => { const t=m.neg+m.pos+m.neu; return t>0?parseFloat((m.pos/t*100).toFixed(1)):0; });
-      const neuPcts = bm.map(m => { const t=m.neg+m.pos+m.neu; return t>0?parseFloat((m.neu/t*100).toFixed(1)):0; });
+      const _rowPcts = bm.map(m => pctList([m.neg, m.pos, m.neu]));
+      const negPcts = _rowPcts.map(r => r[0]);
+      const posPcts = _rowPcts.map(r => r[1]);
+      const neuPcts = _rowPcts.map(r => r[2]);
       chart.setOption({
         animation:true, animationDuration: _isSafari ? 400 : 900, animationEasing:'elasticOut', backgroundColor:'#fff',
         tooltip: {
@@ -964,9 +978,11 @@
       const groups    = ['Mass Media','Social Media'];
       const mNeg=massDat.reduce((s,m)=>s+m.neg,0), mPos=massDat.reduce((s,m)=>s+m.pos,0), mNeu=massDat.reduce((s,m)=>s+m.neu,0), mTot=mNeg+mPos+mNeu;
       const sNeg=socialDat.reduce((s,m)=>s+m.neg,0), sPos=socialDat.reduce((s,m)=>s+m.pos,0), sNeu=socialDat.reduce((s,m)=>s+m.neu,0), sTot=sNeg+sPos+sNeu;
-      const negPct=[mTot>0?(mNeg/mTot*100).toFixed(1):0, sTot>0?(sNeg/sTot*100).toFixed(1):0];
-      const posPct=[mTot>0?(mPos/mTot*100).toFixed(1):0, sTot>0?(sPos/sTot*100).toFixed(1):0];
-      const neuPct=[mTot>0?(mNeu/mTot*100).toFixed(1):0, sTot>0?(sNeu/sTot*100).toFixed(1):0];
+      const [mNegP, mPosP, mNeuP] = pctList([mNeg, mPos, mNeu]);
+      const [sNegP, sPosP, sNeuP] = pctList([sNeg, sPos, sNeu]);
+      const negPct=[mNegP, sNegP];
+      const posPct=[mPosP, sPosP];
+      const neuPct=[mNeuP, sNeuP];
       chart.setOption({
         animation:true, animationDuration: _isSafari ? 400 : 900, backgroundColor:'#fff',
         tooltip: {

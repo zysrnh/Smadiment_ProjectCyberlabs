@@ -689,7 +689,7 @@ function renderGauge(nss){
     const isPos=val>5,isNeg=val<-5;
     const color=isPos?'#0ea5e9':isNeg?'#EF4444':'#94A3B8';
     const lbl=isPos?'POSITIF':isNeg?'NEGATIF':'NETRAL';
-    const finalStr=(val>0?'+':'')+val.toFixed(0)+'%';
+    const finalStr=(val>=0?'+':'')+val.toFixed(1)+'%';
     if(_raf){cancelAnimationFrame(_raf);_raf=null;}
     if(needle)needle.setAttribute('transform',`rotate(${targetRot.toFixed(3)},250,260)`);
     if(scoreEl){scoreEl.textContent=finalStr;scoreEl.style.color=color;}

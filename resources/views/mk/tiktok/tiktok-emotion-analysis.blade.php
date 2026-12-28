@@ -488,7 +488,7 @@
         .do-dp2-content { font-size: 12px; color: var(--slate-700); line-height: 1.7; margin-bottom: 12px; background: var(--slate-50); border-radius: var(--radius-sm); padding: 10px 12px; border: 1px solid var(--slate-200); word-break: break-word; }
         .do-dp2-media   { border-radius: var(--radius-sm); overflow: hidden; margin-bottom: 10px; }
         .do-dp2-media iframe { width: 100%; height: 480px; border: none; display: block; }
-        .do-dp2-stats   { display: grid; grid-template-columns: repeat(3,1fr); gap: 6px; margin-bottom: 10px; }
+        .do-dp2-stats   { display: grid; grid-template-columns: repeat(4,1fr); gap: 6px; margin-bottom: 10px; }
         .do-dp2-stat    { background: var(--slate-50); border-radius: var(--radius-sm); padding: 8px 10px; border: 1px solid var(--slate-200); text-align: center; }
         .do-dp2-stat-val { font-size: 14px; font-weight: 700; color: var(--slate-900); }
         .do-dp2-stat-lbl { font-size: 9px; font-weight: 700; color: var(--slate-400); text-transform: uppercase; letter-spacing: .4px; margin-top: 1px; }
@@ -995,6 +995,7 @@ document.addEventListener('DOMContentLoaded',start);return{goTo,start,stop};})()
         function getViews(item)    { return parseInt(item.view_cnt||item.views||item.freq||0); }
         function getLikes(item)    { return parseInt(item.likes||item.num_likes||item.digg_count||item.like_count||0); }
         function getComments(item) { return parseInt(item.comments||item.num_comments||item.comment_count||0); }
+        function getShares(item)   { return parseInt(item.shares||item.num_shares||item.share_count||0); }
         function normSent(item) {
             const r = String(item.sentiment_str||item.sentiment||'').toLowerCase();
             return r.includes('pos') ? 'pos' : r.includes('neg') ? 'neg' : 'neu';
@@ -1141,15 +1142,15 @@ document.addEventListener('DOMContentLoaded',start);return{goTo,start,stop};})()
                 const content = dec((post.content||'').replace(/<[^>]*>/g,'').replace(/\s+/g,' ').trim()).slice(0,200);
                 const dt      = (post.date_created||'').split('T')[0];
                 const url     = post.url || post.link || '';
-                const v = getViews(post), l = getLikes(post), c = getComments(post);
-                const total   = v + l + c;
+                const v = getViews(post), l = getLikes(post), c = getComments(post), s = getShares(post);
+                const total   = v + l + c + s;
                 const emo     = post.emotion || 'trust';
                 const ec      = EMO_COLORS[emo] || '#64748b';
                 const sentLbl = { pos:'Positive', neg:'Negative', neu:'Neutral' }[sent];
                 const enc     = encodeURIComponent(JSON.stringify(post));
 
-                const thumbHtml = (thumb && thumb.startsWith('http'))
-                    ? `<div class="fea-post-thumb"><img src="${esc(thumb)}" loading="lazy" onerror="this.parentElement.innerHTML='<div class=\\'fea-post-thumb-ph\\'><i class=\\'ph ph-video-camera\\'></i></div>'"><div class="fea-post-thumb-play"><i class="ph ph-play-fill"></i></div></div>`
+                const thumbHtml = thumb
+                    ? `<div class="fea-post-thumb"><img src="${esc(thumb)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentElement.innerHTML='<div class=\\'fea-post-thumb-ph\\'><i class=\\'ph ph-video-camera\\'></i></div>'"><div class="fea-post-thumb-play"><i class="ph ph-play-fill"></i></div></div>`
                     : `<div class="fea-post-thumb"><div class="fea-post-thumb-ph"><i class="ph ph-video-camera"></i></div></div>`;
 
                 return `<div class="fea-post" data-item="${esc(enc)}">
@@ -1168,6 +1169,7 @@ document.addEventListener('DOMContentLoaded',start);return{goTo,start,stop};})()
                             <span class="fea-metric fea-metric--primary"><i class="ph ph-eye me-1"></i>${numF(v)}</span>
                             <span class="fea-metric fea-metric--amber"><i class="ph ph-thumbs-up me-1"></i>${numF(l)}</span>
                             <span class="fea-metric fea-metric--cyan"><i class="ph ph-chat-circle me-1"></i>${numF(c)}</span>
+                            <span class="fea-metric"><i class="ph ph-share-network me-1"></i>${numF(s)}</span>
                             <span class="fea-metric" style="font-weight:800;">∑ ${numF(total)}</span>
                             <span class="fea-sent fea-sent--${sent}">${sentLbl}</span>
                             ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener" class="fea-view-link" onclick="event.stopPropagation()"><i class="ph ph-arrow-square-out me-1"></i>TikTok</a>` : ''}
@@ -1319,9 +1321,15 @@ document.addEventListener('DOMContentLoaded',start);return{goTo,start,stop};})()
                     return;
                 }
                 const total = getTotalPosts() || top5.reduce((s,x) => s+x.count, 0);
+                const top5Sum = top5.reduce((s,x) => s+x.count, 0);
+                const othersCount = Math.max(0, total - top5Sum);
+                const pieItems = [
+                    ...top5.map((x,i) => ({ name: x.emo.charAt(0).toUpperCase()+x.emo.slice(1), count: x.count, emo: x.emo, color: DONUT_COLORS[i] })),
+                    ...(othersCount > 0 ? [{ name: 'Others', count: othersCount, emo: null, color: '#94A3B8' }] : [])
+                ];
                 const legEl = _$('donutLegend');
-                if (legEl) legEl.innerHTML = top5.map((x,i) =>
-                    `<div class="donut-leg-item" onclick="FEAPanel.open(allPosts.filter(p=>(p.emotion||'').toLowerCase()==='${x.emo}'),'${x.emo}')"><span class="donut-dot" style="background:${DONUT_COLORS[i]};"></span>${x.emo.charAt(0).toUpperCase()+x.emo.slice(1)} · ${numF(x.count)}</div>`
+                if (legEl) legEl.innerHTML = pieItems.map(x =>
+                    `<div class="donut-leg-item" onclick="${x.emo ? `FEAPanel.open(allPosts.filter(p=>(p.emotion||'').toLowerCase()==='${x.emo}'),'${x.emo}')` : `FEAPanel.open(allPosts.filter(p=>!top5.some(tp=>tp.emo===(p.emotion||'').toLowerCase())),'others')`}"><span class="donut-dot" style="background:${x.color};"></span>${x.name} · ${numF(x.count)}</div>`
                 ).join('');
 
                 loadEl.style.display = 'none';
@@ -1335,10 +1343,10 @@ document.addEventListener('DOMContentLoaded',start);return{goTo,start,stop};})()
                 window.__feaDonut = chart;
                 window.addEventListener('resize', () => { try { chart.resize(); } catch(e) {} });
 
-                const pieData = top5.map((x,i) => ({
-                    name: x.emo.charAt(0).toUpperCase()+x.emo.slice(1),
+                const pieData = pieItems.map(x => ({
+                    name: x.name,
                     value: x.count, _emo: x.emo,
-                    itemStyle: { color: DONUT_COLORS[i] },
+                    itemStyle: { color: x.color },
                 }));
 
                 chart.setOption({
@@ -1379,7 +1387,7 @@ document.addEventListener('DOMContentLoaded',start);return{goTo,start,stop};})()
                 let _ttTimer = null;
                 chart.on('mouseover', p => {
                     if (p.componentType !== 'series') return;
-                    const color = DONUT_COLORS[p.dataIndex]; clearTimeout(_ttTimer);
+                    const color = pieItems[p.dataIndex]?.color || DONUT_COLORS[p.dataIndex] || '#94A3B8'; clearTimeout(_ttTimer);
                     _tt.innerHTML = `<div style="display:flex;align-items:center;gap:6px;margin-bottom:5px;"><span style="width:9px;height:9px;border-radius:50%;background:${color};display:inline-block;"></span><b>${esc(p.name)}</b></div><div style="display:flex;align-items:center;gap:8px;"><b style="font-size:13px;">${numF(p.value)} posts</b><span style="color:${color};font-weight:700;">${p.percent.toFixed(1)}%</span></div>`;
                     _tt.style.display = 'block';
                     requestAnimationFrame(() => { _tt.style.opacity='1'; _tt.style.transform='translateY(0) scale(1)'; });
@@ -1396,8 +1404,10 @@ document.addEventListener('DOMContentLoaded',start);return{goTo,start,stop};})()
                     _tt.style.left=x+'px'; _tt.style.top=y+'px';
                 });
                 chart.on('click', p => {
-                    const x = top5[p.dataIndex];
-                    if (x) FEAPanel.open(allPosts.filter(post => post.emotion === x.emo), x.emo);
+                    const x = pieItems[p.dataIndex];
+                    if (!x) return;
+                    if (x.emo) FEAPanel.open(allPosts.filter(post => (post.emotion||'').toLowerCase() === x.emo), x.emo);
+                    else FEAPanel.open(allPosts.filter(post => !top5.some(tp => tp.emo === (post.emotion||'').toLowerCase())), 'others');
                 });
             },
 
@@ -1533,7 +1543,7 @@ document.addEventListener('DOMContentLoaded',start);return{goTo,start,stop};})()
                 const raw=(item.content||'').replace(/<[^>]*>/g,'').trim();
                 const content=raw?dec(raw):'';
                 const url=item.url||item.link||'', dt=item.date_created||'';
-                const v=getViews(item), l=getLikes(item), c=getComments(item);
+                const v=getViews(item), l=getLikes(item), c=getComments(item), s=getShares(item);
                 const sent=normSent(item), sentLbl={ pos:'Positif', neg:'Negatif', neu:'Netral' }[sent];
 
                 let dtFmt='';
@@ -1551,7 +1561,7 @@ document.addEventListener('DOMContentLoaded',start);return{goTo,start,stop};})()
                 const watchUrl = window.MKSourceUrl.resolve(item, 'tiktok') || (qFallback ? `https://www.tiktok.com/search?q=${encodeURIComponent(qFallback)}` : '');
                 const rawVideoSrc = item.video_url || item.media_url || '';
                 const hasDirectVideo = Boolean(rawVideoSrc && /^https?:\/\//i.test(rawVideoSrc) && !rawVideoSrc.includes('mixkit.co'));
-                const thumbSrc = [item.thumbnail_url, item.cover_url, item.video_cover, item.thumbnail, item.image].find(u => typeof u === 'string' && /^https?:\/\//i.test(u) && !u.includes('ui-avatars.com')) || '';
+                const thumbSrc = getThumb(item);
                 const playBtnHtml = ttVidId
                     ? `<button type="button" data-tt-play="${esc(ttVidId)}" style="display:inline-flex;align-items:center;gap:6px;background:#fe2c55;color:#fff;border:none;padding:8px 16px;border-radius:6px;font-size:12px;font-weight:700;cursor:pointer;">
                             <i class="ph-fill ph-play"></i>
@@ -1562,7 +1572,7 @@ document.addEventListener('DOMContentLoaded',start);return{goTo,start,stop};})()
                     ? `<video id="feaDrawerVid" src="${esc(rawVideoSrc)}" ${thumbSrc || av ? `poster="${esc(thumbSrc || av)}"` : ''} playsinline controls loop style="width:100%;max-height:360px;object-fit:cover;display:block;background:#0f172a;"></video>`
                     : (thumbSrc && ttVidId
                         ? `<div style="position:relative;background:#0f172a;">
-                            <img src="${esc(thumbSrc)}" alt="${esc(name)}" style="width:100%;max-height:260px;object-fit:cover;display:block;opacity:0.85;" onerror="this.style.display='none'">
+                            <img src="${esc(thumbSrc)}" alt="${esc(name)}" referrerpolicy="no-referrer" style="width:100%;max-height:260px;object-fit:cover;display:block;opacity:0.85;" onerror="this.style.display='none'">
                             <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(15,23,42,.35);">
                                 ${playBtnHtml}
                             </div>
@@ -1625,6 +1635,7 @@ document.addEventListener('DOMContentLoaded',start);return{goTo,start,stop};})()
                     <div class="do-dp2-stat"><div class="do-dp2-stat-val">${numF(v)}</div><div class="do-dp2-stat-lbl">Views</div></div>
                     <div class="do-dp2-stat"><div class="do-dp2-stat-val">${numF(l)}</div><div class="do-dp2-stat-lbl">Likes</div></div>
                     <div class="do-dp2-stat"><div class="do-dp2-stat-val">${numF(c)}</div><div class="do-dp2-stat-lbl">Comments</div></div>
+                    <div class="do-dp2-stat"><div class="do-dp2-stat-val">${numF(s)}</div><div class="do-dp2-stat-lbl">Shares</div></div>
                 </div>
                 <div style="margin-bottom:12px;">
                     <div style="font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.5px;color:var(--slate-400);margin-bottom:8px;">Distribusi Emosi (semua post)</div>

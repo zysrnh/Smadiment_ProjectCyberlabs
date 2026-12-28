@@ -468,8 +468,7 @@ async function loadData() {
             .map(t => ({ name:String(t.hashtag||t.name||'').trim(), size:+(t.size||t.total_volume||t.appearances||1) }))
             .filter(t => t.name && t.size > 0);
         if (data.length >= 3) {
-            const isKw = data.filter(t=>!t.name.startsWith('#')).length > data.length * 0.5;
-            buildTopics(data, isKw ? 'keyword' : 'hashtag'); return;
+            buildTopics(data, 'hashtag'); return;
         }
     }
 
@@ -478,7 +477,7 @@ async function loadData() {
         const j = await r.json();
         if (j.success && j.data?.hashtags?.length >= 3) {
             const data = j.data.hashtags.map(t=>({name:(t.hashtag||t.name||'').trim(),size:+(t.size||1)})).filter(t=>t.name&&t.size>0);
-            if (data.length >= 3) { const isKw=data.filter(t=>!t.name.startsWith('#')).length>data.length*.5; buildTopics(data,isKw?'keyword':'hashtag'); return; }
+            if (data.length >= 3) { buildTopics(data, 'hashtag'); return; }
         }
     } catch(e) { console.warn('[YTWC] Step 2 failed:', e.message); }
 
@@ -509,7 +508,7 @@ function buildTopics(data, mode) {
     document.querySelectorAll('.mode-btn').forEach(b=>b.classList.toggle('active',b.dataset.mode===mode));
     _$('wcSubtitle').textContent = mode==='keyword'
         ? 'Keyword dari judul video — klik untuk cari di YouTube'
-        : 'Klik hashtag untuk cari di YouTube';
+        : 'Topik & hashtag teratas — klik untuk cari di YouTube';
     allTopics = data.map(t=>{const n=String(t.name||'').replace(/[\u00C2\uFFFD]+$/g,'').trim();return {name:n,size:t.size,sent:getSent(n)};}).filter(t=>t.name);
     if (!allTopics.length) { showEmpty(); return; }
     applyFilter();

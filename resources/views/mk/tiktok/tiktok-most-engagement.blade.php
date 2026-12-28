@@ -808,7 +808,7 @@
                 </div>
                 <div>
                     <h6 class="mb-0">View vs Like vs Comment vs Share — Top 10</h6>
-                    <small class="text-muted">Perbandingan engagement keseluruhan</small>
+                    <small class="text-muted">Top 10 berdasarkan total engagement (Views + Likes + Comments + Shares)</small>
                 </div>
             </div>
             <div class="d-flex align-items-center gap-2">
