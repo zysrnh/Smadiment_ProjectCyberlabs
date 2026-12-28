@@ -195,12 +195,15 @@
                 </li>
                 --}}
 
+                {{-- Main -> Word Cloud (disembunyikan) --}}
+                {{--
                 <li class="pc-item {{ request()->routeIs('mk.topic-map') ? 'active' : '' }}">
                     <a href="{{ route('mk.topic-map') }}{{ $qs }}" class="pc-link">
                         <span class="pc-micon"><i class="ph ph-globe-hemisphere-west"></i></span>
                         <span class="pc-mtext">Word Cloud</span>
                     </a>
                 </li>
+                --}}
 
                 <li class="pc-item {{ request()->routeIs('mk.x.geographic') ? 'active' : '' }}">
                     <a href="{{ route('mk.x.geographic') }}{{ $qs }}" class="pc-link">
@@ -270,18 +273,22 @@
                         <li class="pc-item {{ request()->routeIs('mk.x.most-engagement') ? 'active' : '' }}">
                             <a class="pc-link" href="{{ route('mk.x.most-engagement') }}{{ $qs }}">Most Engagement</a>
                         </li>
+                        {{--
                         <li class="pc-item {{ request()->routeIs('mk.x.trending-word-cloud') ? 'active' : '' }}">
                             <a class="pc-link" href="{{ route('mk.x.trending-word-cloud') }}{{ $qs }}">Word Cloud</a>
                         </li>
+                        --}}
                         <li class="pc-item {{ request()->routeIs('mk.x.most-active-users') ? 'active' : '' }}">
                             <a class="pc-link" href="{{ route('mk.x.most-active-users') }}{{ $qs }}">Most Active Users</a>
                         </li>
                         <li class="pc-item {{ request()->routeIs('mk.x.top-influencers') ? 'active' : '' }}">
                             <a class="pc-link" href="{{ route('mk.x.top-influencers') }}{{ $qs }}">Top Influencers</a>
                         </li>
+                        {{--
                         <li class="pc-item {{ request()->routeIs('mk.x.emotion-analysis') ? 'active' : '' }}">
                             <a class="pc-link" href="{{ route('mk.x.emotion-analysis') }}{{ $qs }}">Emotion Analysis</a>
                         </li>
+                        --}}
                         <li class="pc-item {{ request()->routeIs('mk.x.ai-analysis') ? 'active' : '' }}">
                             <a class="pc-link" href="{{ route('mk.x.ai-analysis') }}{{ $qs }}">AI Analysis</a>
                         </li>
@@ -298,15 +305,19 @@
                         <li class="pc-item {{ request()->routeIs('mk.facebook.overview') ? 'active' : '' }}">
                             <a class="pc-link" href="{{ route('mk.facebook.overview') }}{{ $qs }}">Overview</a>
                         </li>
+                        {{--
                         <li class="pc-item {{ request()->routeIs('mk.facebook.trending-word-cloud') ? 'active' : '' }}">
                             <a class="pc-link" href="{{ route('mk.facebook.trending-word-cloud') }}{{ $qs }}">Word Cloud</a>
                         </li>
+                        --}}
                         <li class="pc-item {{ request()->routeIs('mk.facebook.most-engagement') ? 'active' : '' }}">
                             <a class="pc-link" href="{{ route('mk.facebook.most-engagement') }}{{ $qs }}">Most Engagement</a>
                         </li>
+                        {{--
                         <li class="pc-item {{ request()->routeIs('mk.facebook.emotion-analysis') ? 'active' : '' }}">
                             <a class="pc-link" href="{{ route('mk.facebook.emotion-analysis') }}{{ $qs }}">Emotion Analysis</a>
                         </li>
+                        --}}
                         <li class="pc-item {{ request()->routeIs('mk.facebook.ai-analysis') ? 'active' : '' }}">
                             <a class="pc-link" href="{{ route('mk.facebook.ai-analysis') }}{{ $qs }}">AI Analysis</a>
                         </li>
@@ -323,15 +334,19 @@
                         <li class="pc-item {{ request()->routeIs('mk.instagram.overview') ? 'active' : '' }}">
                             <a class="pc-link" href="{{ route('mk.instagram.overview') }}{{ $qs }}">Overview</a>
                         </li>
+                        {{--
                         <li class="pc-item {{ request()->routeIs('mk.instagram.trending-word-cloud') ? 'active' : '' }}">
                             <a class="pc-link" href="{{ route('mk.instagram.trending-word-cloud') }}{{ $qs }}">Word Cloud</a>
                         </li>
+                        --}}
                         <li class="pc-item {{ request()->routeIs('mk.instagram.most-engagement') ? 'active' : '' }}">
                             <a class="pc-link" href="{{ route('mk.instagram.most-engagement') }}{{ $qs }}">Most Engagement</a>
                         </li>
+                        {{--
                         <li class="pc-item {{ request()->routeIs('mk.instagram.emotion-analysis') ? 'active' : '' }}">
                             <a class="pc-link" href="{{ route('mk.instagram.emotion-analysis') }}{{ $qs }}">Emotion Analysis</a>
                         </li>
+                        --}}
                         <li class="pc-item {{ request()->routeIs('mk.instagram.ai-analysis') ? 'active' : '' }}">
                             <a class="pc-link" href="{{ route('mk.instagram.ai-analysis') }}{{ $qs }}">AI Analysis</a>
                         </li>
@@ -348,15 +363,19 @@
                         <li class="pc-item {{ request()->routeIs('mk.youtube.overview') ? 'active' : '' }}">
                             <a class="pc-link" href="{{ route('mk.youtube.overview') }}{{ $qs }}">Overview</a>
                         </li>
+                        {{--
                         <li class="pc-item {{ request()->routeIs('mk.youtube.trending-word-cloud') ? 'active' : '' }}">
                             <a class="pc-link" href="{{ route('mk.youtube.trending-word-cloud') }}{{ $qs }}">Word Cloud</a>
                         </li>
+                        --}}
                         <li class="pc-item {{ request()->routeIs('mk.youtube.most-engagement') ? 'active' : '' }}">
                             <a class="pc-link" href="{{ route('mk.youtube.most-engagement') }}{{ $qs }}">Most Engagement</a>
                         </li>
+                        {{--
                         <li class="pc-item {{ request()->routeIs('mk.youtube.emotion-analysis') ? 'active' : '' }}">
                             <a class="pc-link" href="{{ route('mk.youtube.emotion-analysis') }}{{ $qs }}">Emotion Analysis</a>
                         </li>
+                        --}}
                         <li class="pc-item {{ request()->routeIs('mk.youtube.ai-analysis') ? 'active' : '' }}">
                             <a class="pc-link" href="{{ route('mk.youtube.ai-analysis') }}{{ $qs }}">AI Analysis</a>
                         </li>
@@ -373,15 +392,19 @@
                         <li class="pc-item {{ request()->routeIs('mk.tiktok.overview') ? 'active' : '' }}">
                             <a class="pc-link" href="{{ route('mk.tiktok.overview') }}{{ $qs }}">Overview</a>
                         </li>
+                        {{--
                         <li class="pc-item {{ request()->routeIs('mk.tiktok.trending-word-cloud') ? 'active' : '' }}">
                             <a class="pc-link" href="{{ route('mk.tiktok.trending-word-cloud') }}{{ $qs }}">Word Cloud</a>
                         </li>
+                        --}}
                         <li class="pc-item {{ request()->routeIs('mk.tiktok.most-engagement') ? 'active' : '' }}">
                             <a class="pc-link" href="{{ route('mk.tiktok.most-engagement') }}{{ $qs }}">Most Engagement</a>
                         </li>
+                        {{--
                         <li class="pc-item {{ request()->routeIs('mk.tiktok.emotion-analysis') ? 'active' : '' }}">
                             <a class="pc-link" href="{{ route('mk.tiktok.emotion-analysis') }}{{ $qs }}">Emotion Analysis</a>
                         </li>
+                        --}}
                         <li class="pc-item {{ request()->routeIs('mk.tiktok.ai-analysis') ? 'active' : '' }}">
                             <a class="pc-link" href="{{ route('mk.tiktok.ai-analysis') }}{{ $qs }}">AI Analysis</a>
                         </li>
