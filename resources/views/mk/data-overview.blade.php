@@ -464,6 +464,14 @@
         .do-tbl-num { text-align:right; font-weight:700; font-size:11px; color:var(--slate-500); }
         .topic-link { color:var(--slate-800); text-decoration:none; -webkit-transition:color .14s; transition:color .14s; }
         .topic-link:hover { color:var(--primary); }
+        .do-trending-grid {
+            display:grid; grid-template-columns:repeat(2,minmax(0,1fr));
+            gap:0 28px;
+        }
+        .do-trending-col .do-tbl-name { max-width:none; }
+        @media(max-width:767px) {
+            .do-trending-grid { grid-template-columns:1fr; }
+        }
 
         .do-view-all {
             display:-webkit-inline-flex; display:inline-flex;
@@ -875,8 +883,8 @@
         {{-- ══ DASHBOARD GRID ══ --}}
         <div class="do-dashboard-grid">
 
-            {{-- Trending Topics --}}
-            <div class="card" data-lazy="trending-topics" id="do-card-trending" style="-webkit-animation:fadeUp .38s ease-out .18s both;animation:fadeUp .38s ease-out .18s both;">
+            {{-- Trending Topics (Full Width 2-Column) --}}
+            <div class="card do-col-full" data-lazy="trending-topics" id="do-card-trending" style="-webkit-animation:fadeUp .38s ease-out .18s both;animation:fadeUp .38s ease-out .18s both;">
                 <div id="card-export-trending">
                     <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
                         <div class="d-flex align-items-center gap-2">
@@ -891,7 +899,7 @@
                             </div>
                         </div>
                     </div>
-                    <div class="card-body do-body-scroll" id="trendingBody">
+                    <div class="card-body" id="trendingBody">
                         <div class="sk-block" style="height:22px;margin-bottom:8px;"></div>
                         <div class="sk-block" style="height:22px;margin-bottom:8px;"></div>
                         <div class="sk-block" style="height:22px;margin-bottom:8px;"></div>
@@ -900,7 +908,8 @@
                 </div>
             </div>
 
-            {{-- Top Hashtag --}}
+            {{-- Top Hashtag (disembunyikan) --}}
+            {{--
             <div class="card" data-lazy="top-hashtags" id="do-card-hashtag" style="-webkit-animation:fadeUp .38s ease-out .21s both;animation:fadeUp .38s ease-out .21s both;">
                 <div id="card-export-hashtag">
                     <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
@@ -924,6 +933,7 @@
                     </div>
                 </div>
             </div>
+            --}}
 
             {{-- Mention --}}
             <div class="card" data-lazy="mention-combined" id="do-card-mention" style="-webkit-animation:fadeUp .38s ease-out .24s both;animation:fadeUp .38s ease-out .24s both;">
@@ -1882,9 +1892,15 @@
                 if(!topics.length){body.innerHTML=emptyHtml();return;}
                 if(topics.length>10) $('trendingHead').insertAdjacentHTML('beforeend','<button class="do-view-all" onclick="DOListModal.openTrending(window._doTopics)"><i class="ph ph-caret-right"></i>All</button>');
                 window._doTopics=topics;
-                var h='<table class="do-tbl"><thead><tr><th style="width:22px;">#</th><th>Topic</th></tr></thead><tbody>';
-                topics.slice(0,10).forEach(function(t,i){ var name=t.title||t.name||t.topic||'Unknown', url=t.reference||t.url||'#'; h+='<tr><td class="do-tbl-rank">'+(i+1)+'</td><td class="do-tbl-name">'+(url!=='#'?'<a href="'+url+'" target="_blank" class="topic-link">'+esc(name)+'</a>':esc(name))+'</td></tr>'; });
-                h+='</tbody></table>'; body.innerHTML=h;
+                var top10 = topics.slice(0,10);
+                var buildTbl = function(rows, offset){
+                    if(!rows.length) return '';
+                    var s='<div class="do-trending-col"><table class="do-tbl"><thead><tr><th style="width:26px;">#</th><th>Topic</th></tr></thead><tbody>';
+                    rows.forEach(function(t,i){ var name=t.title||t.name||t.topic||'Unknown', url=t.reference||t.url||'#'; s+='<tr><td class="do-tbl-rank">'+(offset+i+1)+'</td><td class="do-tbl-name">'+(url!=='#'?'<a href="'+url+'" target="_blank" class="topic-link">'+esc(name)+'</a>':esc(name))+'</td></tr>'; });
+                    return s+'</tbody></table></div>';
+                };
+                var h='<div class="do-trending-grid">'+buildTbl(top10.slice(0,5),0)+buildTbl(top10.slice(5,10),5)+'</div>';
+                body.innerHTML=h;
             }).catch(function(e){ $('trendingBody').innerHTML=emptyHtml('Gagal memuat'); });
         },
 
