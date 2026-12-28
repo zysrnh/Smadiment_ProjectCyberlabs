@@ -114,26 +114,25 @@ class TopicMapController extends Controller
                 return response()->json(['error' => 'project_id required'], 400);
             }
 
-            $cacheKey = "mk:topic_map:v4:" . md5("{$projectId}_{$media}_{$startDate}_{$endDate}_{$startTime}_{$endTime}");
+            $cacheKey = "mk:topic_map:v5:" . md5("{$projectId}_{$media}_{$startDate}_{$endDate}_{$startTime}_{$endTime}");
 
             $topics = Cache::remember($cacheKey, 1800, function () use ($projectId, $media, $startDate, $startTime, $endDate, $endTime) {
-                // Mode khusus News (dipakai oleh News -> Topic Map)
+                // Mode khusus News (dipakai oleh News -> Topic Map): pakai snapshot asli news_word_cloud
                 if ($media === 'doc' || $media === 'news') {
                     $newsTopics = $this->buildNewsTopicMapTopics($projectId, $startDate, $endDate);
                     $newsTopics = $this->mergeTopics($newsTopics);
                     usort($newsTopics, fn($a, $b) => $b['count'] <=> $a['count']);
-                    return array_slice($newsTopics, 0, 80);
+                    return array_slice($newsTopics, 0, 150);
                 }
 
-                // Mode All Media (Main -> Word Cloud): gabungkan Word Cloud global + News + seluruh Sosmed
-                $fromLiveApi = false;
+                // Mode All Media (Main -> Word Cloud): pakai snapshot asli word_cloud (150 topik, #1 Subianto 3.003)
                 $rawResult = $this->vault->remember(
                     $projectId,
                     'all',
                     'word_cloud',
                     $startDate,
                     $endDate,
-                    function () use ($projectId, $startDate, $startTime, $endDate, $endTime, &$fromLiveApi) {
+                    function () use ($projectId, $startDate, $startTime, $endDate, $endTime) {
                         $resp = $this->mkClient->wordCloud(
                             $projectId,
                             $startDate,
@@ -142,37 +141,31 @@ class TopicMapController extends Controller
                             $endTime
                         );
                         $phrases = $resp['data']['phrases'] ?? $resp['phrases'] ?? [];
-                        if (!empty($phrases)) {
-                            $fromLiveApi = true;
-                            return $phrases;
-                        }
-                        return null;
+                        return !empty($phrases) ? $phrases : null;
                     },
                     1800
                 );
 
-                // Simpan snapshot word_cloud murni hanya jika baru dari upstream API (sebelum digabung lintas platform)
-                if ($fromLiveApi && !empty($rawResult)) {
-                    try {
-                        ProjectApiSnapshot::storeSnapshot(
-                            $projectId,
-                            'all',
-                            'word_cloud',
-                            $startDate,
-                            $endDate,
-                            $rawResult
-                        );
-                    } catch (\Throwable $storeErr) {
-                        // non-blocking
+                $topics = $this->parseRawTopics($rawResult);
+                $topics = $this->mergeTopics($topics);
+
+                if (count($topics) < 120) {
+                    $existingKeys = [];
+                    foreach ($topics as $t) {
+                        $existingKeys[mb_strtolower($t['name'], 'UTF-8')] = true;
                     }
+                    foreach ($this->buildNewsTopicMapTopics($projectId, $startDate, $endDate) as $ft) {
+                        $fk = mb_strtolower($ft['name'], 'UTF-8');
+                        if (!isset($existingKeys[$fk])) {
+                            $topics[] = $ft;
+                            $existingKeys[$fk] = true;
+                        }
+                    }
+                    $topics = $this->mergeTopics($topics);
                 }
 
-                $topics = $this->parseRawTopics($rawResult);
-                $crossPlatform = $this->collectCrossPlatformTopics($projectId, $startDate, $endDate);
-                $topics = $this->mergeTopics(array_merge($topics, $crossPlatform));
-
                 usort($topics, fn($a, $b) => $b['count'] <=> $a['count']);
-                return array_slice($topics, 0, 120);
+                return array_slice($topics, 0, 150);
             });
 
             return response()->json([
@@ -372,12 +365,23 @@ class TopicMapController extends Controller
     ];
 
     /**
-     * Bangun daftar topik khusus Online News (dipakai untuk mode News -> Topic Map).
+     * Bangun daftar topik khusus Online News (dipakai untuk mode News -> Topic Map):
+     * prioritaskan snapshot asli news_word_cloud_2 yang bersih, lalu artikel doc jika snapshot belum ada.
      */
     private function buildNewsTopicMapTopics(int $projectId, string $startDate, string $endDate): array
     {
-        $freq = [];
+        $newsWcSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'news', 'news_word_cloud_2', $startDate, $endDate)
+                   ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'news', 'news_word_cloud_0', $startDate, $endDate)
+                   ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'news', 'news_word_cloud_1', $startDate, $endDate);
 
+        if (is_array($newsWcSnap) && !empty($newsWcSnap)) {
+            $parsed = $this->parseRawTopics($newsWcSnap);
+            if (!empty($parsed)) {
+                return $parsed;
+            }
+        }
+
+        $freq = [];
         $chunkRows = ProjectApiSnapshot::where('project_id', $projectId)
             ->where('media', 'doc')
             ->where('endpoint_key', 'like', 'articles_doc_all_%')
@@ -415,16 +419,6 @@ class TopicMapController extends Controller
 
                 $parsedArticles++;
                 if ($parsedArticles >= 1200) break 2;
-            }
-        }
-
-        // Fallback jika snapshot artikel kosong: ambil dari news_word_cloud_2 yang sudah dibersihkan
-        if (count($freq) < 30) {
-            $newsWcSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'news', 'news_word_cloud_2', $startDate, $endDate)
-                       ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'news', 'news_word_cloud_0', $startDate, $endDate);
-            foreach ($this->parseRawTopics($newsWcSnap) as $tp) {
-                $k = mb_strtolower($tp['name'], 'UTF-8');
-                $freq[$k] = ['name' => $tp['name'], 'count' => ($freq[$k]['count'] ?? 0) + $tp['count']];
             }
         }
 

@@ -226,114 +226,121 @@ class NewsController extends Controller
                 return response()->json(['success' => false, 'error' => 'Project ID is required'], 400);
             }
 
-            $cacheKey = "mk:news_wordcloud:v2:" . md5("{$projectId}_{$startDate}_{$endDate}_{$sentiment}");
+            $cacheKey = "mk:news_wordcloud:v3:" . md5("{$projectId}_{$startDate}_{$endDate}_{$sentiment}");
 
             $phrases = Cache::remember($cacheKey, 1800, function () use ($projectId, $startDate, $endDate, $sentiment) {
                 $phrases = [];
                 $stopwords = $this->getStopwords();
 
-                // ── 1. Collect real Online News (doc) articles from DB chunks first, then live API ──
-                $articles = [];
-                $seenDocs = [];
+                // ── 1. Utamakan snapshot asli news_word_cloud_* dari DB / live vault ──
+                $snap = $this->vault->remember($projectId, 'news', "news_word_cloud_{$sentiment}", $startDate, $endDate, function () use ($projectId, $startDate, $endDate, $sentiment) {
+                    $wc = $this->mkClient->wordCloud($projectId, $startDate, 0, $endDate, 23, $sentiment);
+                    $p  = $wc['data']['phrases'] ?? $wc['phrases'] ?? [];
+                    return !empty($p) ? $p : null;
+                }, 1800);
 
-                $chunkRows = ProjectApiSnapshot::where('project_id', $projectId)
-                    ->where('media', 'doc')
-                    ->where('endpoint_key', 'like', 'articles_doc_all_%')
-                    ->where('start_date', '<=', $endDate)
-                    ->where('end_date', '>=', $startDate)
-                    ->orderByRaw("CASE WHEN start_date = ? AND end_date = ? THEN 0 ELSE 1 END", [$startDate, $endDate])
-                    ->orderBy('synced_at', 'desc')
-                    ->limit(15)
-                    ->get(['payload']);
-
-                foreach ($chunkRows as $sr) {
-                    $decoded = json_decode((string) $sr->payload, true);
-                    $rows = is_array($decoded) ? ($decoded['data'] ?? $decoded) : [];
-                    if (!is_array($rows)) continue;
-
-                    foreach ($rows as $art) {
-                        if (!is_array($art)) continue;
-                        $rawDt = substr((string) ($art['date_created'] ?? $art['date'] ?? ''), 0, 10);
-                        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $rawDt) && ($rawDt < $startDate || $rawDt > $endDate)) {
-                            continue;
+                $snapPhrases = is_array($snap) ? ($snap['data']['phrases'] ?? $snap['phrases'] ?? $snap) : [];
+                if (is_array($snapPhrases) && !empty($snapPhrases)) {
+                    foreach ($snapPhrases as $w => $c) {
+                        if (is_array($c)) {
+                            $w = $c['name'] ?? $c['phrase'] ?? '';
+                            $c = $c['count'] ?? $c['size'] ?? 0;
                         }
-                        $dedup = (string) ($art['docid'] ?? $art['id'] ?? $art['url'] ?? '');
-                        if ($dedup !== '' && isset($seenDocs[$dedup])) continue;
-                        if ($dedup !== '') $seenDocs[$dedup] = true;
-
-                        $articles[] = $art;
-                        if (count($articles) >= 1500) break 2;
+                        if (!is_numeric($c) || (int) $c <= 0) continue;
+                        $wordStr = trim((string) $w);
+                        if ($wordStr === '') continue;
+                        $phrases[$wordStr] = ($phrases[$wordStr] ?? 0) + (int) $c;
                     }
                 }
 
-                if (empty($articles)) {
-                    try {
-                        $liveArts = $this->mkClient->articles($projectId, 'doc', $startDate, $endDate, 0, 23, 0, 1000, true);
-                        if (is_array($liveArts)) {
-                            $articles = $liveArts['data'] ?? $liveArts;
-                        }
-                    } catch (\Exception $e) {
-                        Log::warning('⚠️ Articles live fetch for News Word Cloud failed', ['error' => $e->getMessage()]);
-                    }
-                }
-
-                foreach ($articles as $article) {
-                    if (!is_array($article)) continue;
-                    if ($sentiment !== '2') {
-                        $articleSentiment = (string) ($article['class_sentiment'] ?? $article['sentiment_id'] ?? '0');
-                        $sentimentStr = strtolower((string) ($article['sentiment'] ?? ''));
-                        if (str_contains($sentimentStr, 'positif') || str_contains($sentimentStr, 'positive')) {
-                            $articleSentiment = '0';
-                        } elseif (str_contains($sentimentStr, 'negatif') || str_contains($sentimentStr, 'negative')) {
-                            $articleSentiment = '-1';
-                        } elseif (str_contains($sentimentStr, 'netral') || str_contains($sentimentStr, 'neutral')) {
-                            $articleSentiment = '1';
-                        }
-                        if ($articleSentiment !== $sentiment) continue;
-                    }
-
-                    $title = strip_tags((string) ($article['title'] ?? ''));
-                    foreach ($this->extractWords($title, $stopwords) as $word => $count) {
-                        $phrases[$word] = ($phrases[$word] ?? 0) + ($count * 3);
-                    }
-
-                    $content = strip_tags((string) ($article['summary'] ?? $article['content'] ?? ''));
-                    if (strlen($content) > 40) {
-                        foreach ($this->extractWords(mb_substr($content, 0, 600, 'UTF-8'), $stopwords) as $word => $count) {
-                            $phrases[$word] = ($phrases[$word] ?? 0) + $count;
-                        }
-                    }
-                }
-
-                // ── 2. Fallback ke snapshot news_word_cloud jika artikel doc kosong ──
+                // ── 2. Fallback ke mining artikel News (doc) jika snapshot kosong ──
                 if (count($phrases) < 25) {
-                    $snap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'news', "news_word_cloud_{$sentiment}", $startDate, $endDate)
-                         ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'news', 'news_word_cloud_2', $startDate, $endDate);
-                    $snapPhrases = is_array($snap) ? ($snap['data']['phrases'] ?? $snap['phrases'] ?? $snap) : [];
-                    if (is_array($snapPhrases)) {
-                        foreach ($snapPhrases as $w => $c) {
-                            if (!is_numeric($c) || (int) $c <= 0) continue;
-                            $lower = mb_strtolower(trim((string) $w), 'UTF-8');
-                            if (in_array($lower, $stopwords, true)) continue;
-                            $phrases[(string) $w] = ($phrases[(string) $w] ?? 0) + (int) $c;
+                    $articles = [];
+                    $seenDocs = [];
+
+                    $chunkRows = ProjectApiSnapshot::where('project_id', $projectId)
+                        ->where('media', 'doc')
+                        ->where('endpoint_key', 'like', 'articles_doc_all_%')
+                        ->where('start_date', '<=', $endDate)
+                        ->where('end_date', '>=', $startDate)
+                        ->orderByRaw("CASE WHEN start_date = ? AND end_date = ? THEN 0 ELSE 1 END", [$startDate, $endDate])
+                        ->orderBy('synced_at', 'desc')
+                        ->limit(15)
+                        ->get(['payload']);
+
+                    foreach ($chunkRows as $sr) {
+                        $decoded = json_decode((string) $sr->payload, true);
+                        $rows = is_array($decoded) ? ($decoded['data'] ?? $decoded) : [];
+                        if (!is_array($rows)) continue;
+
+                        foreach ($rows as $art) {
+                            if (!is_array($art)) continue;
+                            $rawDt = substr((string) ($art['date_created'] ?? $art['date'] ?? ''), 0, 10);
+                            if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $rawDt) && ($rawDt < $startDate || $rawDt > $endDate)) {
+                                continue;
+                            }
+                            $dedup = (string) ($art['docid'] ?? $art['id'] ?? $art['url'] ?? '');
+                            if ($dedup !== '' && isset($seenDocs[$dedup])) continue;
+                            if ($dedup !== '') $seenDocs[$dedup] = true;
+
+                            $articles[] = $art;
+                            if (count($articles) >= 1500) break 2;
+                        }
+                    }
+
+                    if (empty($articles)) {
+                        try {
+                            $liveArts = $this->mkClient->articles($projectId, 'doc', $startDate, $endDate, 0, 23, 0, 1000, true);
+                            if (is_array($liveArts)) {
+                                $articles = $liveArts['data'] ?? $liveArts;
+                            }
+                        } catch (\Exception $e) {
+                            Log::warning('⚠️ Articles live fetch for News Word Cloud failed', ['error' => $e->getMessage()]);
+                        }
+                    }
+
+                    foreach ($articles as $article) {
+                        if (!is_array($article)) continue;
+                        if ($sentiment !== '2') {
+                            $articleSentiment = (string) ($article['class_sentiment'] ?? $article['sentiment_id'] ?? '0');
+                            $sentimentStr = strtolower((string) ($article['sentiment'] ?? ''));
+                            if (str_contains($sentimentStr, 'positif') || str_contains($sentimentStr, 'positive')) {
+                                $articleSentiment = '0';
+                            } elseif (str_contains($sentimentStr, 'negatif') || str_contains($sentimentStr, 'negative')) {
+                                $articleSentiment = '-1';
+                            } elseif (str_contains($sentimentStr, 'netral') || str_contains($sentimentStr, 'neutral')) {
+                                $articleSentiment = '1';
+                            }
+                            if ($articleSentiment !== $sentiment) continue;
+                        }
+
+                        $title = strip_tags((string) ($article['title'] ?? ''));
+                        foreach ($this->extractWords($title, $stopwords) as $word => $count) {
+                            $phrases[$word] = ($phrases[$word] ?? 0) + ($count * 3);
+                        }
+
+                        $content = strip_tags((string) ($article['summary'] ?? $article['content'] ?? ''));
+                        if (strlen($content) > 40) {
+                            foreach ($this->extractWords(mb_substr($content, 0, 600, 'UTF-8'), $stopwords) as $word => $count) {
+                                $phrases[$word] = ($phrases[$word] ?? 0) + $count;
+                            }
                         }
                     }
                 }
 
-                // ── 3. Cleanup & filter strict stopwords ────────────────────
+                // ── 3. Cleanup & filter stopwords/noise ──────────────────────
                 $banned = array_merge($stopwords, [
                     'http', 'https', 'www', 'com', 'net', 'org', 'co', 'id',
                     'quot', 'amp', 'nbsp', 'ndash', 'mdash', 'rsquo', 'ldquo',
                     'rdquo', 'lsquo', 'hellip', 'raquo', 'laquo', 'html', 'php',
-                    'halaman', 'baca', 'berita', 'sumber', 'foto', 'artikel',
-                    'tribunnews', 'kompas', 'detik', 'antara', 'okezone', 'sindonews',
-                    'hell', 'deepest', 'root', 'issues', 'fyi', 'barangkali', 'khilaf', 'website', 'text',
+                    'paling', 'hell', 'deepest', 'root', 'issues', 'most', 'did', 'may',
+                    'fyi', 'barangkali', 'khilaf', 'website', 'text',
                 ]);
 
                 $phrases = array_filter($phrases, function ($word) use ($banned) {
                     $lower = mb_strtolower($word, 'UTF-8');
-                    return mb_strlen($word, 'UTF-8') >= 3
-                        && mb_strlen($word, 'UTF-8') <= 30
+                    return mb_strlen($word, 'UTF-8') >= 2
+                        && mb_strlen($word, 'UTF-8') <= 35
                         && !in_array($lower, $banned, true)
                         && !is_numeric($word)
                         && !str_starts_with($word, '&')
@@ -343,7 +350,7 @@ class NewsController extends Controller
                 }, ARRAY_FILTER_USE_KEY);
 
                 arsort($phrases);
-                return array_slice($phrases, 0, 100, true);
+                return array_slice($phrases, 0, 150, true);
             });
 
             $phrases = is_array($phrases) ? $phrases : [];
