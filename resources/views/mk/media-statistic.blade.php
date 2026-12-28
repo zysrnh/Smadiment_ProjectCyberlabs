@@ -561,7 +561,8 @@
     </div>
 </div>
 
-{{-- ══ Tabs ══ --}}
+{{-- Tabs Pola Waktu disembunyikan --}}
+{{--
 <div class="ms-tabs fade-up" data-html2canvas-ignore="true">
     <button class="ms-tab-btn active" id="tabBtnTrend" onclick="MSTab.show('trend')">
         <i class="ph ph-pulse"></i> Trend Mentions
@@ -570,6 +571,7 @@
         <i class="ph ph-clock"></i> Pola Waktu Posting
     </button>
 </div>
+--}}
 
 {{-- ══ TAB: TREND ══ --}}
 <div class="ms-tab-panel active" id="panelTrend">
@@ -653,7 +655,8 @@
 
 </div>
 
-{{-- ══ TAB: POLA WAKTU ══ --}}
+{{-- TAB: POLA WAKTU (Mentions by Weekday & Mentions by Hour disembunyikan) --}}
+{{--
 <div class="ms-tab-panel" id="panelPola">
     <div class="row g-3">
         <div class="col-xl-6">
@@ -720,6 +723,7 @@
         </div>
     </div>
 </div>
+--}}
 
 {{-- /pageExportArea --}}
 </div>

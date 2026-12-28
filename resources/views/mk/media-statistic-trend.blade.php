@@ -416,7 +416,8 @@
     @endforeach
   </div>
 
-  {{-- TAB BUTTONS --}}
+  {{-- TAB BUTTONS (Pola Waktu disembunyikan) --}}
+  {{--
   <div class="ms-tabs">
     <button class="ms-tab-btn active" id="tabBtnTrend" onclick="TrTab.show('trend')">
       <svg viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
@@ -427,6 +428,7 @@
       Pola Waktu Posting
     </button>
   </div>
+  --}}
 
   {{-- TAB PANEL: TREND MENTIONS --}}
   <div class="ms-tab-panel active" id="panelTrend">
@@ -474,7 +476,8 @@
     </div>
   </div>
 
-  {{-- TAB PANEL: POLA WAKTU --}}
+  {{-- TAB PANEL: POLA WAKTU (Mentions by Weekday & Mentions by Hour disembunyikan) --}}
+  {{--
 <div class="ms-tab-panel" id="panelPola">
     <div class="ms-pola-grid">
       <div class="do-card">
@@ -516,7 +519,7 @@
             </button>
             <span class="do-badge">24 Jam</span>
           </div>
-        </div>{{-- ← THIS closing tag was missing --}}
+        </div>
         <div class="do-card-body">
           <div class="ms-ch-280">
             <div id="chHour" style="width:100%;height:100%;"></div>
@@ -526,6 +529,7 @@
       </div>
     </div>
   </div>
+  --}}
 
 </div>{{-- /tr-page --}}
 @endsection
