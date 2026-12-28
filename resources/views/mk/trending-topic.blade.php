@@ -280,20 +280,6 @@
     font-size:10px; font-weight:700; color:var(--slate-400);
 }
 
-/* ══ Sort Options ══ */
-.tt-sort-group {
-    display:flex; background:var(--slate-50); border-radius:var(--radius-sm);
-    padding:2px; gap:2px; border:1px solid var(--slate-200);
-}
-.tt-sort-btn {
-    display:flex; align-items:center; gap:4px;
-    padding:5px 12px; border-radius:3px; border:none; background:transparent;
-    font-size:11px; font-weight:600; color:var(--slate-500);
-    cursor:pointer; transition:background .12s, color .12s;
-}
-.tt-sort-btn:hover  { background:#fff; color:var(--slate-800); }
-.tt-sort-btn.active { background:#fff; color:var(--primary); box-shadow:0 1px 3px rgba(0,0,0,.07); }
-
 /* ══ Empty / Error ══ */
 .tt-empty {
     display:flex; flex-direction:column; align-items:center; justify-content:center;
@@ -490,14 +476,6 @@
             </div>
         </div>
         <div class="d-flex align-items-center gap-2 flex-wrap">
-            <div class="tt-sort-group">
-                <button class="tt-sort-btn" onclick="TTSort('mention')" id="sortMention">
-                    <i class="ph ph-sort-descending"></i> By Mention
-                </button>
-                <button class="tt-sort-btn active" onclick="TTSort('rank')" id="sortRank">
-                    <i class="ph ph-list-numbers"></i> By Rank
-                </button>
-            </div>
             <span class="badge bg-light-primary text-primary" id="ttBadge">Loading…</span>
             {{-- Global export removed — each card now has its own export buttons --}}
         </div>
@@ -542,7 +520,6 @@
 const TTLoader = {
     rawData: {},
     sortedKeys: [],
-    sortBy: 'rank',
     PER_PAGE: 20,
     pageState: {},
 
@@ -621,17 +598,7 @@ const TTLoader = {
 
         this.sortedKeys.forEach((key, colIndex) => {
             const period = this.rawData[key];
-            let items = [...(period.data || [])];
-
-            if (this.sortBy === 'rank') {
-                items.sort((a, b) => (a.rank_i || 999) - (b.rank_i || 999));
-            } else {
-                items.sort((a, b) => {
-                    const aFreq = this._topicFreq[a.name] || 0;
-                    const bFreq = this._topicFreq[b.name] || 0;
-                    return bFreq - aFreq || (a.rank_i || 999) - (b.rank_i || 999);
-                });
-            }
+            let items = [...(period.data || [])].sort((a, b) => (a.rank_i || 999) - (b.rank_i || 999));
 
             this.pageState[key] = this.pageState[key] || 0;
             const page    = this.pageState[key];
@@ -761,34 +728,15 @@ const TTLoader = {
     },
 
     /**
-     * Return all items for a given data key, sorted according to the current sortBy.
-     * Used by both the renderer and the export engine.
+     * Return all items for a given data key, sorted strictly by original Twitter rank (rank_i).
      *
      * @param {string} key
      * @returns {Array}
      */
     getSortedItems(key) {
-        const items = [...(this.rawData[key]?.data || [])];
-        if (this.sortBy === 'rank') {
-            items.sort((a, b) => (a.rank_i || 999) - (b.rank_i || 999));
-        } else {
-            items.sort((a, b) => {
-                const aFreq = (this._topicFreq?.[a.name] || 0);
-                const bFreq = (this._topicFreq?.[b.name] || 0);
-                return bFreq - aFreq || (a.rank_i || 999) - (b.rank_i || 999);
-            });
-        }
-        return items;
+        return [...(this.rawData[key]?.data || [])].sort((a, b) => (a.rank_i || 999) - (b.rank_i || 999));
     },
 };
-
-function TTSort(by) {
-    TTLoader.sortBy = by;
-    TTLoader.pageState = {};
-    document.getElementById('sortMention').classList.toggle('active', by === 'mention');
-    document.getElementById('sortRank').classList.toggle('active', by === 'rank');
-    TTLoader.render();
-}
 
 // ========================================
 // EXPORT ENGINE
