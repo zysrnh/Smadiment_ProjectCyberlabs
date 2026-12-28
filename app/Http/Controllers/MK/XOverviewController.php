@@ -68,7 +68,7 @@
         /**
          * Fallback generator for realistic X (Twitter) posts when live API returns empty.
          */
-        private function getFallbackXPosts(int $projectId, string $startDate, string $endDate, int $limit = 100): array
+        private function getFallbackXPosts(int $projectId, string $startDate, string $endDate, int $limit = 100, bool $strictDateRange = false): array
         {
             $volCheck = OfflineDateFallbackService::getVolumeAndChart($projectId, 'twitter', $startDate, $endDate);
             if (($volCheck['total'] ?? 0) === 0 && empty($volCheck['chart'])) {
@@ -124,8 +124,13 @@
 
                     $rawDt = (string) ($item['date_created'] ?? '');
                     $curDate = substr($rawDt, 0, 10);
-                    // Preserve monthly most_retweets/most_status tweets retweeted in the period even if originally authored earlier
-                    if ((!$fromRtSnap || $startDate === $endDate) && $curDate && preg_match('/^\d{4}-\d{2}-\d{2}$/', $curDate) && ($curDate < $startDate || $curDate > $endDate)) {
+                    if ($rawDt !== '' && (!$fromRtSnap || $startDate === $endDate || $strictDateRange)) {
+                        try {
+                            $curDate = Carbon::parse($rawDt, 'UTC')->timezone('Asia/Jakarta')->format('Y-m-d');
+                        } catch (\Throwable $e) {}
+                    }
+                    // Preserve monthly most_retweets/most_status tweets retweeted in the period even if originally authored earlier (unless strictDateRange)
+                    if ((!$fromRtSnap || $startDate === $endDate || $strictDateRange) && $curDate && preg_match('/^\d{4}-\d{2}-\d{2}$/', $curDate) && ($curDate < $startDate || $curDate > $endDate)) {
                         continue;
                     }
 
@@ -3144,7 +3149,7 @@ public function mostEngagementData(Request $request)
         $subOptions   = ['postbyrt', 'postbyview'];
 
         // DB-first fast path: jika snapshot lokal sudah punya >= 10 tweets, langsung pakai tanpa menunggu timeout API
-        $preloaded = $this->getFallbackXPosts((int)$projectId, $startDate, $endDate, $rows ?: 100);
+        $preloaded = $this->getFallbackXPosts((int)$projectId, $startDate, $endDate, $rows ?: 100, true);
         if (count($preloaded) >= 10) {
             foreach ($preloaded as $item) {
                 $uid = !empty($item['sub_id'])
@@ -3240,7 +3245,7 @@ public function mostEngagementData(Request $request)
 
         // Fallback 2: jika masih kosong atau < 10 tweets, gabungkan dengan real snapshot dari getFallbackXPosts
         if (count($allPosts) < 10) {
-            $fallbackPosts = $this->getFallbackXPosts((int)$projectId, $startDate, $endDate, $rows ?: 100);
+            $fallbackPosts = $this->getFallbackXPosts((int)$projectId, $startDate, $endDate, $rows ?: 100, true);
             foreach ($fallbackPosts as $item) {
                 $uid = !empty($item['sub_id']) ? (string) $item['sub_id'] : (!empty($item['id']) ? (string) $item['id'] : md5(($item['content'] ?? '') . ($item['name'] ?? '')));
                 if (!isset($seenIds[$uid])) {

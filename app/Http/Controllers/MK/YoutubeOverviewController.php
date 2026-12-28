@@ -537,7 +537,7 @@ class YoutubeOverviewController extends Controller
                         'engagement'      => $likes + $comments,
                         'sentiment_str'   => $item['sentiment_str']  ?? 'Neutral',
                         'sentiment_prec'  => $item['sentiment_prec'] ?? 0,
-                        'date_created'    => $item['date_created']   ?? '',
+                        'date_created'    => $this->formatYoutubeWibDate((string) ($item['date_created'] ?? '')),
                         'url'             => $postUrl,
                         'avatar_url'      => $profilePic,
                         'thumbnail_url'   => $thumbUrl,
@@ -679,7 +679,7 @@ class YoutubeOverviewController extends Controller
                 'engagement'      => $likes + $comments,
                 'sentiment_str'   => $item['sentiment_str'] ?? 'Neutral',
                 'sentiment_prec'  => $item['sentiment_prec'] ?? 0,
-                'date_created'    => $item['date_created'] ?? '',
+                'date_created'    => $this->formatYoutubeWibDate((string) ($item['date_created'] ?? '')),
                 'url'             => $postUrl,
                 'channel_url'     => $channelUrl,
                 'avatar_url'      => $profilePic,
@@ -1726,6 +1726,20 @@ public function aiAnalysisProxy(Request $request)
     } catch (\Throwable $e) {
         Log::error('YT aiAnalysisProxy error', ['error' => $e->getMessage()]);
         return response()->json(['error' => $e->getMessage()], 500);
+    }
+}
+
+private function formatYoutubeWibDate(string $rawDt): string
+{
+    $rawDt = trim($rawDt);
+    if ($rawDt === '') return '';
+    try {
+        if (preg_match('/(Z|[+-]\d{2}:?\d{2})$/i', $rawDt)) {
+            return Carbon::parse($rawDt)->timezone('Asia/Jakarta')->format('Y-m-d\TH:i:s+07:00');
+        }
+        return Carbon::parse($rawDt, 'UTC')->timezone('Asia/Jakarta')->format('Y-m-d\TH:i:s+07:00');
+    } catch (\Throwable $e) {
+        return $rawDt;
     }
 }
 }

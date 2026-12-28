@@ -282,7 +282,7 @@
     <script src="/assets/js/plugins/simplebar.min.js"></script>
     <script src="/assets/js/plugins/bootstrap.min.js"></script>
     <script src="/assets/js/script.js"></script>
-    <script src="/assets/js/theme.js"></script>
+    <script src="/assets/js/theme.js?v=2"></script>
 
     <script>
         layout_change('light');

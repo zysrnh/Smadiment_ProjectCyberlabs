@@ -244,7 +244,9 @@
     display:flex; flex-direction:column; align-items:center; justify-content:center;
     gap:8px; background:#fff; z-index:2; transition:opacity .3s;
 }
-.chart-loading.hidden { opacity:0; pointer-events:none; }
+.chart-loading.hidden { opacity:0; pointer-events:none; display:none; }
+#pageExportArea { overflow-x:clip; min-width:0; padding:0 12px; }
+#pageExportArea .card { min-width:0; overflow:hidden; }
 .chart-loading span { font-size:11px; font-weight:600; color:var(--slate-400); }
 .chart-empty {
     height:100%; display:flex; flex-direction:column;
@@ -931,7 +933,6 @@ function makeApex(id, opts) {
     Charts[id].render();
     return Charts[id];
 }
-window.addEventListener('resize', () => Object.values(Charts).forEach(c => { try { c.updateOptions({}); } catch(e) {} }));
 
 /* ══ ECHARTS REGISTRY ══ */
 const ECharts = {};
@@ -1634,7 +1635,7 @@ const FEADetail = {
 
         let dtFmt = '';
         if (dt) {
-            try { dtFmt = new Date(dt).toLocaleDateString('id-ID', { weekday:'long', day:'2-digit', month:'long', year:'numeric', hour:'2-digit', minute:'2-digit' }); }
+            try { dtFmt = new Date(dt).toLocaleDateString('id-ID', { timeZone:'Asia/Jakarta', weekday:'long', day:'2-digit', month:'long', year:'numeric', hour:'2-digit', minute:'2-digit' }) + ' WIB'; }
             catch(e) { dtFmt = dt.split('T')[0]; }
         }
 

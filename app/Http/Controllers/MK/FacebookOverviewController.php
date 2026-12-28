@@ -178,10 +178,10 @@ class FacebookOverviewController extends Controller
                 Log::warning('FB topHashtags live API failed: ' . $e->getMessage());
             }
 
-            // Fallback 1: Database Snapshot
+            // Fallback 1: Database Snapshot (STRICTLY Facebook only — never fall back to All-Media)
             if (empty($rawItems)) {
                 $snap = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'fb', 'top_hashtags', $startDate, $endDate)
-                     ?? ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'all', 'top_hashtags', $startDate, $endDate);
+                     ?? ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'facebook', 'top_hashtags', $startDate, $endDate);
                 if (!empty($snap) && is_array($snap)) {
                     $rawItems = $snap['data']['hashtags'] ?? $snap['hashtags'] ?? $snap;
                 }
@@ -205,6 +205,52 @@ class FacebookOverviewController extends Controller
                         $hashtags[]     = ['name' => $cleanName, 'size' => $size, 'hashtag' => $cleanName];
                         $totalMentions += $size;
                     }
+                }
+            }
+
+            // Fallback 2: Extract real hashtags from Facebook-only post snapshots
+            if (empty($hashtags)) {
+                $fbTexts = [];
+                foreach ([
+                    ['fb', 'fb_top_status_fblike_100'],
+                    ['facebook', 'fb_top_status_postbylike_0_300'],
+                    ['facebook', 'fb_top_status_fblike_0_300'],
+                    ['fb', 'most_engagement_fblike'],
+                ] as [$mKey, $epKey]) {
+                    $pSnap = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, $mKey, $epKey, $startDate, $endDate);
+                    $pRows = is_array($pSnap) ? ($pSnap['data'] ?? $pSnap) : [];
+                    if (!is_array($pRows)) continue;
+                    foreach ($pRows as $p) {
+                        if (!is_array($p)) continue;
+                        $d = substr((string) ($p['date_created'] ?? ''), 0, 10);
+                        if ($d !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $d) && ($d < $startDate || $d > $endDate)) {
+                            continue;
+                        }
+                        $fbTexts[] = (string) ($p['content'] ?? '') . ' ' . (string) ($p['name'] ?? '');
+                    }
+                }
+
+                if (empty($fbTexts)) {
+                    foreach ($this->getFallbackFacebookPosts((int)$projectId, $startDate, $endDate, 500, 'fblike') as $fp) {
+                        $fbTexts[] = (string) ($fp['content'] ?? '');
+                    }
+                }
+
+                $tagMap = [];
+                foreach ($fbTexts as $txt) {
+                    if (preg_match_all('/#([a-zA-Z0-9_\x{00C0}-\x{024F}]+)/u', $txt, $m)) {
+                        foreach ($m[1] as $t) {
+                            $clean = strtolower(trim($t));
+                            if (strlen($clean) >= 2 && !ctype_digit($clean)) {
+                                $tagMap[$clean] = ($tagMap[$clean] ?? 0) + 1;
+                            }
+                        }
+                    }
+                }
+                arsort($tagMap);
+                foreach (array_slice($tagMap, 0, 100, true) as $clean => $cnt) {
+                    $hashtags[]     = ['name' => $clean, 'size' => $cnt, 'hashtag' => $clean];
+                    $totalMentions += $cnt;
                 }
             }
 

@@ -928,7 +928,7 @@ const OVDetail = {
               l=parseInt(item.num_likes||item.likes||0),
               c=parseInt(item.num_comments||item.comments||0);
         const sn=OVData._normSent(item), sl={pos:'Positif',neg:'Negatif',neu:'Netral'}[sn];
-        let dtF=''; if(dt) try{ dtF=new Date(dt).toLocaleDateString('id-ID',{weekday:'long',day:'2-digit',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit'}); }catch(e){ dtF=dt.split('T')[0]; }
+        let dtF=''; if(dt) try{ dtF=new Date(dt).toLocaleDateString('id-ID',{timeZone:'Asia/Jakarta',weekday:'long',day:'2-digit',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit'})+' WIB'; }catch(e){ dtF=dt.split('T')[0]; }
         let vid = (item.video_id || '').trim();
         if (!vid && item.docid) {
             const cleanDoc = String(item.docid).replace(/^yt-/, '').trim();

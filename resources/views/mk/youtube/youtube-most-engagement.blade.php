@@ -230,7 +230,9 @@
     display:flex; flex-direction:column; align-items:center; justify-content:center;
     gap:8px; background:#fff; z-index:2; transition:opacity .3s;
 }
-.chart-loading.hidden { opacity:0; pointer-events:none; }
+.chart-loading.hidden { opacity:0; pointer-events:none; display:none; }
+#pageExportArea { overflow-x:clip; min-width:0; padding:0 12px; }
+#pageExportArea .card { min-width:0; overflow:hidden; }
 .chart-loading span { font-size:11px; font-weight:600; color:var(--slate-400); }
 .chart-empty {
     height:100%; display:flex; flex-direction:column;
@@ -908,7 +910,6 @@ function makeChart(id, opts) {
     el.style.display='block';
     return Charts[id];
 }
-window.addEventListener('resize',()=>Object.values(Charts).forEach(c=>{ try{ c.updateOptions({}); }catch(e){} }));
 
 /* ══ TABS ══ */
 const YMETab = {
@@ -1358,7 +1359,7 @@ const YMEDetail = {
         const c=parseInt(item.num_comments||item.comments||0);
         const sent=YMEData._normSent(item);
         const sentLbl={pos:'Positif',neg:'Negatif',neu:'Netral'}[sent];
-        let dtFmt=''; if(dt){ try{ dtFmt=new Date(dt).toLocaleDateString('id-ID',{weekday:'long',day:'2-digit',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit'}); }catch(e){ dtFmt=dt.split('T')[0]; } }
+        let dtFmt=''; if(dt){ try{ dtFmt=new Date(dt).toLocaleDateString('id-ID',{timeZone:'Asia/Jakarta',weekday:'long',day:'2-digit',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit'})+' WIB'; }catch(e){ dtFmt=dt.split('T')[0]; } }
 
         let mediaHtml='';
         if(vidId && /^[a-zA-Z0-9_-]{11}$/.test(vidId)){

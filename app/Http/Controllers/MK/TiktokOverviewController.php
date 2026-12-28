@@ -405,7 +405,7 @@ class TiktokOverviewController extends Controller
             // Fallback to getFallbackTiktokPosts
             if (empty($items)) {
                 $posts = $this->getFallbackTiktokPosts((int)$projectId, $startDate, $endDate, 100, $sub);
-                return response()->json(['success' => true, 'data' => $posts]);
+                return response()->json(['success' => true, 'data' => array_slice($posts, 0, max(1, min($rows, 200)))]);
             }
 
             $posts = [];
@@ -470,7 +470,7 @@ class TiktokOverviewController extends Controller
                 default         => fn($a,$b) => $b['likes']     <=> $a['likes'],
             });
 
-            return response()->json(['success' => true, 'data' => $posts]);
+            return response()->json(['success' => true, 'data' => array_slice($posts, 0, max(1, min($rows, 200)))]);
 
         } catch (\Exception $e) {
             Log::error('TikTok mostViewedPostsData error', ['error' => $e->getMessage()]);
@@ -753,19 +753,32 @@ class TiktokOverviewController extends Controller
                 Log::warning('TikTok mostEngagementData live API failed: ' . $e->getMessage());
             }
 
-            // Fallback 1: snapshot khusus tiktok
-            if (empty($items)) {
-                $snap = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'tiktok', 'most_engagement_' . $sub, $startDate, $endDate)
-                     ?? ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'tiktok', 'most_viewed_posts_' . $sub, $startDate, $endDate);
-                if (!empty($snap) && is_array($snap)) {
-                    $items = $snap;
+            // Fallback 1: snapshot khusus tiktok (merge semua sumber snapshot jika live API kosong atau < 10 item)
+            if (count($items) < 10) {
+                $snapItems = $this->collectBestTiktokSnapshotItems((int)$projectId, $startDate, $endDate, $sub);
+                if (!empty($snapItems)) {
+                    $seenSnap = [];
+                    foreach ($items as $existing) {
+                        if (!is_array($existing)) continue;
+                        $k = self::extractTiktokVideoId($existing, (string)($existing['url'] ?? $existing['link'] ?? ''))
+                          ?: (string)($existing['sub_id'] ?? $existing['id'] ?? '');
+                        if ($k !== '') $seenSnap[$k] = true;
+                    }
+                    foreach ($snapItems as $si) {
+                        $k = self::extractTiktokVideoId($si, (string)($si['url'] ?? $si['link'] ?? ''))
+                          ?: (string)($si['sub_id'] ?? $si['id'] ?? '');
+                        if ($k === '' || !isset($seenSnap[$k])) {
+                            if ($k !== '') $seenSnap[$k] = true;
+                            $items[] = $si;
+                        }
+                    }
                 }
             }
 
             // Fallback 2: gunakan generator fallback posts TikTok
             if (empty($items)) {
                 $posts = $this->getFallbackTiktokPosts((int)$projectId, $startDate, $endDate, $rows, $sub);
-                return response()->json(['success' => true, 'data' => $posts]);
+                return response()->json(['success' => true, 'data' => array_slice($posts, 0, max(1, min($rows, 200)))]);
             }
 
             $posts = [];
@@ -835,7 +848,7 @@ class TiktokOverviewController extends Controller
                 default         => fn($a,$b) => $b['view_cnt']  <=> $a['view_cnt'],
             });
 
-            return response()->json(['success' => true, 'data' => $posts]);
+            return response()->json(['success' => true, 'data' => array_slice($posts, 0, max(1, min($rows, 200)))]);
 
         } catch (\Exception $e) {
             Log::error('TikTok mostEngagementData error', ['error' => $e->getMessage()]);
@@ -969,11 +982,25 @@ class TiktokOverviewController extends Controller
             Log::warning('TikTok emotionAnalysis posts API failed: ' . $e->getMessage());
         }
 
-        if (empty($rawPosts)) {
-            $snap = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'tiktok', 'most_engagement_postbyview', $startDate, $endDate)
-                 ?? ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'tiktok', 'most_viewed_posts_postbylike', $startDate, $endDate);
-            if (!empty($snap) && is_array($snap)) {
-                $rawPosts = $snap;
+        if (count($rawPosts) < 10) {
+            $snapPosts = $this->collectBestTiktokSnapshotItems((int)$projectId, $startDate, $endDate, 'postbyview');
+            if (!empty($snapPosts)) {
+                $seenEmo = [];
+                foreach ($rawPosts as $existing) {
+                    if (!is_array($existing)) continue;
+                    $k = self::extractTiktokVideoId($existing, (string)($existing['url'] ?? $existing['link'] ?? ''))
+                      ?: (string)($existing['sub_id'] ?? $existing['id'] ?? '');
+                    if ($k !== '') $seenEmo[$k] = true;
+                }
+                foreach ($snapPosts as $sp) {
+                    $k = self::extractTiktokVideoId($sp, (string)($sp['url'] ?? $sp['link'] ?? ''))
+                      ?: (string)($sp['sub_id'] ?? $sp['id'] ?? '');
+                    if ($k === '' || !isset($seenEmo[$k])) {
+                        if ($k !== '') $seenEmo[$k] = true;
+                        $rawPosts[] = $sp;
+                    }
+                }
+                $rawPosts = array_slice($rawPosts, 0, max(1, min($rows, 200)));
             }
         }
 
@@ -1361,25 +1388,7 @@ class TiktokOverviewController extends Controller
             }
         }
 
-        $items = [];
-        $candidates = [
-            ['tiktok', 'tiktok_top_status_postbylike_100'],
-            ['tt',     'tiktok_top_status_postbylike_100'],
-            ['tiktok', 'most_viewed_posts_' . $sub],
-            ['tiktok', 'most_engagement_' . $sub],
-            ['tiktok', 'most_viewed_posts_postbylike'],
-            ['tiktok', 'most_engagement_postbylike'],
-        ];
-        foreach ($candidates as [$mKey, $epKey]) {
-            $snap = ProjectApiSnapshot::findSnapshotForQuery($projectId, $mKey, $epKey, $startDate, $endDate);
-            if (is_array($snap) && !empty($snap)) {
-                $rawList = isset($snap['data']) && is_array($snap['data']) ? $snap['data'] : $snap;
-                if (!empty($rawList)) {
-                    $items = $rawList;
-                    break;
-                }
-            }
-        }
+        $items = $this->collectBestTiktokSnapshotItems($projectId, (string)($startDate ?? ''), (string)($endDate ?? ''), $sub);
 
         if (empty($items)) {
             $newsSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'news_mentions', $startDate, $endDate);
@@ -1517,6 +1526,75 @@ class TiktokOverviewController extends Controller
         }
 
         return array_slice($out, 0, 30);
+    }
+
+    private function collectBestTiktokSnapshotItems(int $projectId, string $startDate, string $endDate, string $sub = 'postbyview'): array
+    {
+        $candidates = [
+            ['tiktok', 'most_viewed_posts_' . $sub],
+            ['tiktok', 'most_viewed_posts_postbyview'],
+            ['tiktok', 'most_viewed_posts_postbylike'],
+            ['tiktok', 'tiktok_top_status_postbylike_100'],
+            ['tt',     'tiktok_top_status_postbylike_100'],
+            ['tiktok', 'tiktok_top_status_postbylike_0_300'],
+            ['tiktok', 'tiktok_top_status_postbyview_100'],
+            ['tiktok', 'tiktok_top_status_postbyview_0_300'],
+            ['tiktok', 'most_engagement_' . $sub],
+            ['tiktok', 'most_engagement_postbyview'],
+            ['tiktok', 'most_engagement_postbylike'],
+        ];
+
+        $merged = [];
+        $indexByKey = [];
+
+        foreach ($candidates as [$mKey, $epKey]) {
+            $snap = ProjectApiSnapshot::findSnapshotForQuery($projectId, $mKey, $epKey, $startDate, $endDate);
+            if (!is_array($snap) || empty($snap)) continue;
+            $rawList = isset($snap['data']) && is_array($snap['data']) ? $snap['data'] : $snap;
+            if (!is_array($rawList) || empty($rawList)) continue;
+
+            foreach ($rawList as $it) {
+                if (!is_array($it)) continue;
+
+                if ($startDate && $endDate && !empty($it['date_created'])) {
+                    try {
+                        $wibDate = Carbon::parse((string) $it['date_created'], 'UTC')->timezone('Asia/Jakarta')->format('Y-m-d');
+                        if ($wibDate < $startDate || $wibDate > $endDate) {
+                            continue;
+                        }
+                    } catch (\Throwable $e) {
+                        $dOnly = substr((string) $it['date_created'], 0, 10);
+                        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $dOnly) && ($dOnly < $startDate || $dOnly > $endDate)) {
+                            continue;
+                        }
+                    }
+                }
+
+                $vid = self::extractTiktokVideoId($it, (string) ($it['url'] ?? $it['link'] ?? ''));
+                $key = $vid !== '' ? $vid : (string) ($it['sub_id'] ?? $it['docid'] ?? $it['id'] ?? md5((string) ($it['content'] ?? '') . ($it['name'] ?? '')));
+
+                if ($key !== '' && isset($indexByKey[$key])) {
+                    $idx = $indexByKey[$key];
+                    foreach (['views', 'view_cnt', 'num_views', 'likes', 'num_likes', 'comments', 'num_comments', 'shares', 'num_shares', 'freq'] as $mk) {
+                        if ((int) ($it[$mk] ?? 0) > (int) ($merged[$idx][$mk] ?? 0)) {
+                            $merged[$idx][$mk] = $it[$mk];
+                        }
+                    }
+                    foreach (['thumbnail_url', 'cover_url', 'video_cover', 'thumbnail', 'image', 'avatar_url', 'profile_url', 'url', 'content', 'caption'] as $sk) {
+                        if (empty($merged[$idx][$sk]) && !empty($it[$sk])) {
+                            $merged[$idx][$sk] = $it[$sk];
+                        }
+                    }
+                } else {
+                    if ($key !== '') {
+                        $indexByKey[$key] = count($merged);
+                    }
+                    $merged[] = $it;
+                }
+            }
+        }
+
+        return $merged;
     }
 
     private function getInitials(string $name): string

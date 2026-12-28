@@ -48,7 +48,9 @@
 @keyframes modalIn       { from{transform:translateY(-16px) scale(.96);opacity:0} to{transform:translateY(0) scale(1);opacity:1} }
 
 body { background: var(--bg); }
-.dashboard-container { padding: 24px; max-width: 1600px; margin: 0 auto; }
+.dashboard-container { padding: 24px; max-width: 1600px; margin: 0 auto; overflow-x: clip; min-width: 0; }
+#pageExportArea { overflow-x: clip; min-width: 0; padding: 0 12px; }
+#pageExportArea .card { min-width: 0; overflow: hidden; }
 .page-header { margin-bottom: 24px; }
 .page-header h1 { font-size: 22px; font-weight: 700; color: var(--slate-900); margin: 0 0 4px 0; }
 .page-header p  { font-size: 13px; color: var(--slate-400); margin: 0; font-weight: 500; }
@@ -87,7 +89,7 @@ body { background: var(--bg); }
 
 .chart-container { position: relative; }
 .chart-loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; background: #fff; z-index: 2; transition: opacity .3s; }
-.chart-loading.hidden { opacity: 0; pointer-events: none; }
+.chart-loading.hidden { opacity: 0; pointer-events: none; display: none; }
 .chart-empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: var(--slate-400); font-size: 12px; font-weight: 600; }
 .chart-empty i { font-size: 34px; color: var(--slate-300); display: block; }
 
@@ -176,7 +178,7 @@ body { background: var(--bg); }
     transition: opacity .4s ease;
     pointer-events: none;
 }
-.map-loading-overlay.hidden { opacity: 0; pointer-events: none; }
+.map-loading-overlay.hidden { opacity: 0; pointer-events: none; display: none; }
 .map-loading-overlay.gone   { display: none; }
 .panel-skeleton      { padding: 10px 14px; }
 .panel-skeleton .sk-line { height: 18px; border-radius: 4px; margin-bottom: 8px; background: linear-gradient(90deg, var(--slate-100) 25%, var(--slate-200) 50%, var(--slate-100) 75%); background-size: 200% 100%; animation: shimmer 1.4s infinite; }
@@ -247,6 +249,7 @@ body { background: var(--bg); }
 .card-exp-btn.exporting .export-spinner { display:inline-block; }
 .card-exp-btn.exporting .export-icon { display:none; }
 .export-toast { position:fixed; bottom:24px; left:50%; transform:translateX(-50%) translateY(20px); background:var(--slate-900); color:#fff; border-radius:var(--radius); padding:10px 18px; font-size:12px; font-weight:600; box-shadow:var(--shadow-lg); z-index:99999; opacity:0; pointer-events:none; transition:opacity .22s ease, transform .22s ease; display:flex; align-items:center; gap:8px; white-space:nowrap; }
+.export-toast:not(.show) { display:none; }
 .export-toast.show    { opacity:1; transform:translateX(-50%) translateY(0); }
 .export-toast.success { background:#065f46; }
 .export-toast.error   { background:#991b1b; }
@@ -727,17 +730,25 @@ const XGeo = {
 
     _initObserver() {
         var self = this;
+        var triggerSection = function(el) {
+            var sec = el.dataset.lazy;
+            if (!sec || self._loaded.has(sec)) return;
+            self._loaded.add(sec);
+            self._load(sec, el);
+        };
         var obs = new IntersectionObserver(function(entries) {
             entries.forEach(function(e) {
                 if (!e.isIntersecting) return;
-                var el = e.target, sec = el.dataset.lazy;
-                if (!sec || self._loaded.has(sec)) return;
-                self._loaded.add(sec);
-                obs.unobserve(el);
-                setTimeout(function() { self._load(sec, el); }, 60);
+                obs.unobserve(e.target);
+                triggerSection(e.target);
             });
         }, { rootMargin: '200px', threshold: 0 });
-        document.querySelectorAll('[data-lazy]').forEach(function(el) { obs.observe(el); });
+        var lazyEls = document.querySelectorAll('[data-lazy]');
+        lazyEls.forEach(function(el, idx) {
+            obs.observe(el);
+            // Eagerly stagger load off-screen cards so exports and full-page loads never leave skeletons stuck
+            setTimeout(function() { triggerSection(el); }, 120 + (idx * 80));
+        });
     },
 
     async _load(sec, el) {

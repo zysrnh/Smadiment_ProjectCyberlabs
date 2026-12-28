@@ -111,7 +111,9 @@
 
 .chart-container { height:280px;position:relative; }
 .chart-loading { position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:#fff;z-index:2;transition:opacity .3s; }
-.chart-loading.hidden { opacity:0;pointer-events:none; }
+.chart-loading.hidden { opacity:0;pointer-events:none;display:none; }
+#pageExportArea { overflow-x:clip;min-width:0;padding:0 12px; }
+#pageExportArea .card { min-width:0;overflow:hidden; }
 .chart-loading span { font-size:11px;font-weight:600;color:var(--slate-400); }
 .chart-empty { height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:var(--slate-400);font-size:12px;font-weight:600; }
 .chart-empty i { font-size:34px;color:var(--slate-300);display:block; }
@@ -551,7 +553,6 @@ const Store={like:[],comment:[]};
 const Pag={like:1,comment:1};
 const Charts={};
 function makeChart(id,opts){if(Charts[id]){try{Charts[id].destroy();}catch(e){}}const el=_$(id);if(!el)return null;Charts[id]=new ApexCharts(el,opts);Charts[id].render();el.style.display='block';return Charts[id];}
-window.addEventListener('resize',()=>Object.values(Charts).forEach(c=>{try{c.updateOptions({});}catch(e){}}));
 
 const IMETab={
     _loaded:{like:false,comment:false},

@@ -237,7 +237,9 @@
     display:flex; flex-direction:column; align-items:center; justify-content:center;
     gap:8px; background:#fff; z-index:2; transition:opacity .3s;
 }
-.chart-loading.hidden { opacity:0; pointer-events:none; }
+.chart-loading.hidden { opacity:0; pointer-events:none; display:none; }
+#pageExportArea { overflow-x:clip; min-width:0; padding:0 12px; }
+#pageExportArea .card { min-width:0; overflow:hidden; }
 .chart-loading span { font-size:11px; font-weight:600; color:var(--slate-400); }
 .chart-empty {
     height:100%; display:flex; flex-direction:column;
@@ -504,6 +506,7 @@
     transition:opacity .22s ease, transform .22s ease;
     display:flex; align-items:center; gap:8px; white-space:nowrap;
 }
+.export-toast:not(.show) { display:none; }
 .export-toast.show    { opacity:1; transform:translateX(-50%) translateY(0); }
 .export-toast.success { background:#065f46; }
 .export-toast.error   { background:#991b1b; }
@@ -928,7 +931,6 @@ function makeChart(id, opts) {
     el.style.display = 'block';
     return Charts[id];
 }
-window.addEventListener('resize', () => Object.values(Charts).forEach(c=>{ try{ c.updateOptions({}); }catch(e){} }));
 
 function getPrimary() {
     return getComputedStyle(document.documentElement).getPropertyValue('--bs-primary').trim() || TMECfg.primary;
@@ -960,6 +962,10 @@ const TMEData = {
         }
         TMETab._loaded.view = true;
         await this.loadTab('view');
+        ['like','comment','share'].forEach(t => {
+            TMETab._loaded[t] = true;
+            this.loadTab(t).catch(()=>{});
+        });
     },
 
     async loadTab(type) {
