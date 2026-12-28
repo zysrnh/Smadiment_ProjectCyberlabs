@@ -623,6 +623,8 @@
         </div>
     </div>
 
+{{-- The Trends of Total Articles by Media Types disembunyikan (tidak ada endpoint API harian artikel) --}}
+{{--
     <div class="card mb-3" id="card-export-article-trend">
         <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
             <div class="d-flex align-items-center gap-2">
@@ -652,6 +654,7 @@
             </div>
         </div>
     </div>
+--}}
 
 </div>
 
