@@ -798,11 +798,12 @@
                     ], 400);
                 }
 
+                $rows = max(10, min(1000, (int) $request->query('rows', 100)));
                 $fromLiveApi = false;
-                $result = $this->getFallbackXPosts((int)$projectId, $startDate, $endDate, 100);
+                $result = $this->getFallbackXPosts((int)$projectId, $startDate, $endDate, $rows, true);
                 if (count($result) < 10) {
                     try {
-                        $apiRes = $this->client->mostRetweets($projectId, $startDate, $endDate);
+                        $apiRes = $this->client->mostRetweets($projectId, $startDate, $endDate, 0, 23, $rows);
                         if (!empty($apiRes) && is_array($apiRes)) {
                             $result = $apiRes;
                             $fromLiveApi = true;
@@ -862,7 +863,7 @@
                 }
 
                 if (empty($tweets)) {
-                    $fallbackPosts = $this->getFallbackXPosts((int)$projectId, $startDate, $endDate, 100);
+                    $fallbackPosts = $this->getFallbackXPosts((int)$projectId, $startDate, $endDate, $rows, true);
                     $existingTexts = array_map(fn($t) => substr($t['content'] ?? '', 0, 50), $tweets);
                     foreach ($fallbackPosts as $item) {
                         $content = $item['content'] ?? '';
@@ -891,9 +892,25 @@
                                 'image'    => $avatar,
                             ],
                         ];
-                        if (count($tweets) >= 30) break;
+                        if (count($tweets) >= $rows) break;
                     }
                     usort($tweets, fn($a, $b) => $b['freq'] - $a['freq']);
+                }
+
+                // Pastikan tweet berada dalam rentang tanggal (WIB) agar tweet tahun lama / bulan lalu tidak bocor
+                $inRangeTweets = array_values(array_filter($tweets, function (array $t) use ($startDate, $endDate): bool {
+                    $rawDt = trim((string) ($t['date_created'] ?? ''));
+                    if ($rawDt === '') return true;
+                    try {
+                        $wib = Carbon::parse($rawDt, 'UTC')->timezone('Asia/Jakarta')->format('Y-m-d');
+                        return $wib >= $startDate && $wib <= $endDate;
+                    } catch (\Throwable $e) {
+                        $d = substr($rawDt, 0, 10);
+                        return !preg_match('/^\d{4}-\d{2}-\d{2}$/', $d) || ($d >= $startDate && $d <= $endDate);
+                    }
+                }));
+                if (!empty($inRangeTweets)) {
+                    $tweets = array_slice($inRangeTweets, 0, $rows);
                 }
 
                 if ($fromLiveApi && !empty($tweets)) {
@@ -1676,10 +1693,11 @@
                 $endDate   = $request->query('end_date');
                 if (!$projectId || !$startDate || !$endDate) return response()->json(['success' => false, 'error' => 'Missing required parameters: project_id, start_date, end_date'], 400);
 
-                $result = $this->getFallbackXPosts((int)$projectId, $startDate, $endDate, 100);
+                $rows = max(10, min(1000, (int) $request->query('rows', 100)));
+                $result = $this->getFallbackXPosts((int)$projectId, $startDate, $endDate, $rows, true);
                 if (count($result) < 10) {
                     try {
-                        $apiRes = $this->client->mostStatus($projectId, 'all', $startDate, $endDate);
+                        $apiRes = $this->client->mostStatus($projectId, 'all', $startDate, $endDate, 0, 23, $rows, 'view_all');
                         if (!empty($apiRes) && is_array($apiRes)) {
                             $result = $apiRes;
                         }
@@ -1813,7 +1831,7 @@
 
                 // Fallback 2: use getFallbackXPosts if still empty
                 if (empty($posts)) {
-                    $fallbackPosts = $this->getFallbackXPosts((int)$projectId, $startDate, $endDate, 100);
+                    $fallbackPosts = $this->getFallbackXPosts((int)$projectId, $startDate, $endDate, $rows, true);
                     foreach ($fallbackPosts as $item) {
                         $avatar = $item['avatar_url'] ?? '';
                         if (str_starts_with((string) $avatar, '/external') || str_contains((string) $avatar, 'twitteravatar')) $avatar = '';
@@ -1839,6 +1857,21 @@
                             ],
                         ];
                     }
+                }
+
+                $inRangeStatus = array_values(array_filter($posts, function (array $p) use ($startDate, $endDate): bool {
+                    $rawDt = trim((string) ($p['date_created'] ?? ''));
+                    if ($rawDt === '') return true;
+                    try {
+                        $wib = Carbon::parse($rawDt, 'UTC')->timezone('Asia/Jakarta')->format('Y-m-d');
+                        return $wib >= $startDate && $wib <= $endDate;
+                    } catch (\Throwable $e) {
+                        $d = substr($rawDt, 0, 10);
+                        return !preg_match('/^\d{4}-\d{2}-\d{2}$/', $d) || ($d >= $startDate && $d <= $endDate);
+                    }
+                }));
+                if (!empty($inRangeStatus)) {
+                    $posts = array_slice($inRangeStatus, 0, $rows);
                 }
 
                 usort($posts, fn($a, $b) => $b['view_cnt'] - $a['view_cnt']);
@@ -2142,19 +2175,87 @@
                 $endDate   = $request->query('end_date');
                 if (!$projectId || !$startDate || !$endDate) return response()->json(['success' => false, 'error' => 'Missing required parameters: project_id, start_date, end_date'], 400);
 
-                $result = $this->client->sharedUrlFreq($projectId, $startDate, $endDate);
-                $urls   = [];
-                if (isset($result['data']) && is_array($result['data'])) {
-                    foreach ($result['data'] as $item) {
-                        $url      = $item['url']      ?? '';
+                $urls = [];
+                $snap = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'twit', 'shared_urls', $startDate, $endDate)
+                     ?? ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'all', 'shared_urls', $startDate, $endDate);
+
+                $rawList = is_array($snap) ? ($snap['data'] ?? $snap) : [];
+                if (empty($rawList)) {
+                    try {
+                        $result = $this->client->sharedUrlFreq($projectId, $startDate, $endDate);
+                        if (isset($result['data']) && is_array($result['data']) && !empty($result['data'])) {
+                            $rawList = $result['data'];
+                            ProjectApiSnapshot::storeSnapshot((int)$projectId, 'twit', 'shared_urls', $startDate, $endDate, $rawList);
+                        }
+                    } catch (\Throwable $apiErr) {
+                        Log::warning('sharedUrls live API failed: ' . $apiErr->getMessage());
+                    }
+                }
+
+                if (is_array($rawList) && !empty($rawList)) {
+                    foreach ($rawList as $item) {
+                        if (!is_array($item)) continue;
+                        $url      = trim((string) ($item['url'] ?? ''));
                         $freq     = (int) ($item['freq'] ?? 0);
-                        $hostname = $item['hostname']  ?? '';
-                        if (!$hostname && $url) { try { $hostname = parse_url($url, PHP_URL_HOST) ?: ''; } catch (\Exception $e) { $hostname = ''; } }
-                        if (!$url) continue;
+                        $hostname = trim((string) ($item['hostname'] ?? ''));
+                        if (!$hostname && $url) {
+                            $hostname = (string) (parse_url($url, PHP_URL_HOST) ?: '');
+                        }
+                        if ($url === '') continue;
                         $urls[] = ['url' => $url, 'freq' => $freq, 'hostname' => $hostname];
                     }
-                    usort($urls, fn($a, $b) => $b['freq'] - $a['freq']);
                 }
+
+                // Fallback DB: ekstrak tautan asli yang dibagikan pada tweet snapshot (most_retweets & news_mentions X)
+                if (empty($urls)) {
+                    $urlCounts = [];
+                    $addUrl = static function (string $u, int $weight = 1) use (&$urlCounts): void {
+                        $u = rtrim(trim($u), ".,;:!?)\"'");
+                        if ($u === '' || !preg_match('/^https?:\/\//i', $u)) return;
+                        $host = strtolower((string) (parse_url($u, PHP_URL_HOST) ?: ''));
+                        if ($host === '') return;
+                        $host = preg_replace('/^www\./', '', $host);
+                        if (!isset($urlCounts[$u])) {
+                            $urlCounts[$u] = ['url' => $u, 'freq' => 0, 'hostname' => $host];
+                        }
+                        $urlCounts[$u]['freq'] += max(1, $weight);
+                    };
+
+                    foreach ($this->getFallbackXPosts((int)$projectId, $startDate, $endDate, 200, true) as $tw) {
+                        $txt = (string) ($tw['content'] ?? '');
+                        if (preg_match_all('/https?:\/\/[^\s"\'<>]+/i', $txt, $m)) {
+                            foreach ($m[0] as $u) {
+                                $addUrl($u, 1);
+                            }
+                        }
+                        if (!empty($tw['media_url']) && is_string($tw['media_url'])) {
+                            $addUrl($tw['media_url'], 1);
+                        }
+                    }
+
+                    $nmSnap = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'all', 'news_mentions_0_1200', $startDate, $endDate)
+                           ?? ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'all', 'news_mentions_0_500', $startDate, $endDate);
+                    $nmRows = is_array($nmSnap) ? ($nmSnap['data'] ?? $nmSnap) : [];
+                    if (is_array($nmRows)) {
+                        foreach ($nmRows as $row) {
+                            if (!is_array($row)) continue;
+                            $docId = strtolower((string) ($row['docid'] ?? $row['id'] ?? ''));
+                            $mtId  = (string) ($row['media_type_id'] ?? '');
+                            if ($mtId !== '5' && !str_starts_with($docId, 'tw-')) continue;
+                            $txt = (string) ($row['content'] ?? '');
+                            if (preg_match_all('/https?:\/\/[^\s"\'<>]+/i', $txt, $m)) {
+                                foreach ($m[0] as $u) {
+                                    $addUrl($u, 1);
+                                }
+                            }
+                        }
+                    }
+
+                    $urls = array_values($urlCounts);
+                }
+
+                usort($urls, fn($a, $b) => $b['freq'] - $a['freq']);
+                $urls = array_slice($urls, 0, 200);
 
                 Log::info('sharedUrls controller', ['project_id' => $projectId, 'total_items' => count($urls), 'sample' => array_slice($urls, 0, 3)]);
                 return response()->json(['success' => true, 'data' => $urls, 'total' => count($urls)]);

@@ -724,7 +724,7 @@
 
   async function loadHashtags() {
     try {
-      const url  = '/mk/api/facebook/trending-topics?project_id=' + projectId + '&start_date=' + startDate + '&end_date=' + endDate;
+      const url  = '/mk/api/x/top-hashtags-data?project_id=' + projectId + '&start_date=' + startDate + '&end_date=' + endDate;
       const res  = await fetch(url);
       const data = await res.json();
 

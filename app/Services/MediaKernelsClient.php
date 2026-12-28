@@ -2158,20 +2158,21 @@ public function mostStatus(
     ): array {
         try {
             $token = $this->getToken();
+            $mentionType = ($sub === 'postbyview' || $sub === '') ? 'view_all' : $sub;
 
             $res = Http::timeout(60)->acceptJson()->get(
-                $this->baseUrl() . '/most_status/',
+                $this->baseUrl() . '/twitter_most_status/',
                 [
-                    'project_id' => $projectId,
-                    'media'      => $media,
-                    'start_date' => $startDate,
-                    'end_date'   => $endDate,
-                    'start_time' => $startTime,
-                    'end_time'   => $endTime,
-                    'rows'       => $rows,
-                    'sub'        => $sub,
-                    'is_cache'   => 'true',
-                    'token'      => $token,
+                    'project_id'   => $projectId,
+                    'media'        => $media,
+                    'start_date'   => $startDate,
+                    'end_date'     => $endDate,
+                    'start_time'   => $startTime,
+                    'end_time'     => $endTime,
+                    'rows'         => $rows,
+                    'mention_type' => $mentionType,
+                    'is_cache'     => 'true',
+                    'token'        => $token,
                 ]
             );
 

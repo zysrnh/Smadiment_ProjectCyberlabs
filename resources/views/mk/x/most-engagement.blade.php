@@ -656,6 +656,7 @@ $panelCfg = [
                     <option value="20">Top 20</option>
                     <option value="50">Top 50</option>
                     <option value="100" selected>Top 100</option>
+                    <option value="200">Top 200</option>
                 </select>
                 <span class="badge bg-light-primary text-primary" id="badge-{{ $tp }}">Loading…</span>
                 <div class="d-flex gap-1" data-html2canvas-ignore="true">
