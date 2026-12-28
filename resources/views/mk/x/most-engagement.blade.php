@@ -619,9 +619,11 @@
     <button class="xmv-tab-btn" id="tab-follower"  onclick="XMVTab.show('follower')">
         <i class="ph ph-users"></i> Top Followers <span class="xmv-tab-chip" id="chip-follower">—</span>
     </button>
+    @if(false)
     <button class="xmv-tab-btn" id="tab-sentiment" onclick="XMVTab.show('sentiment')">
         <i class="ph ph-smiley"></i> Sentiment <span class="xmv-tab-chip" id="chip-sentiment">—</span>
     </button>
+    @endif
 </div>
 
 {{-- ══ TAB PANELS ══ --}}
@@ -630,7 +632,6 @@ $panelCfg = [
     'view'      => ['label' => 'Most Viewed',    'icon' => 'ph-eye',      'metric' => 'Views'],
     'retweet'   => ['label' => 'Most Retweeted', 'icon' => 'ph-repeat',   'metric' => 'Retweets'],
     'follower'  => ['label' => 'Top Followers',  'icon' => 'ph-users',    'metric' => 'Followers'],
-    'sentiment' => ['label' => 'Sentiment',      'icon' => 'ph-smiley',   'metric' => 'Posts'],
 ];
 @endphp
 
@@ -846,18 +847,18 @@ function makeChart(id, opts) {
 
 /* ══ TABS ══ */
 const XMVTab = {
-    _loaded:{ view:false, retweet:false, follower:false, sentiment:false },
+    _loaded:{ view:false, retweet:false, follower:false },
     show(type) {
-        ['view','retweet','follower','sentiment'].forEach(t => {
+        ['view','retweet','follower'].forEach(t => {
             _$('tab-'+t)?.classList.toggle('active', t===type);
             _$('panel-'+t)?.classList.toggle('active', t===type);
         });
-        const lblMap = { view:'Distribusi Views — Top 5', retweet:'Distribusi Retweets — Top 5', follower:'Distribusi Followers — Top 5', sentiment:'Distribusi Sentiment' };
+        const lblMap = { view:'Distribusi Views — Top 5', retweet:'Distribusi Retweets — Top 5', follower:'Distribusi Followers — Top 5' };
         const dtitle = _$('donutTitle'); if(dtitle) dtitle.textContent = lblMap[type] || '';
         if(!this._loaded[type]) { this._loaded[type]=true; XMVData.loadTab(type); }
         else { if(Store[type].length) XMVData._renderDonut(type, Store[type]); }
     },
-    reset() { this._loaded = {view:false,retweet:false,follower:false,sentiment:false}; }
+    reset() { this._loaded = {view:false,retweet:false,follower:false}; }
 };
 
 /* ══ DATA ══ */
@@ -865,11 +866,11 @@ const XMVData = {
     async loadAll() {
         if(!XMVCfg.pid) {
             ['kpiPosts','kpiViews','kpiRetweets','kpiAvg'].forEach(id => { const e=_$(id); if(e) e.textContent='—'; });
-            ['list-view','list-retweet','list-follower','list-sentiment'].forEach(id => { const e=_$(id); if(e) e.innerHTML=this._emptyHtml('Pilih project terlebih dahulu'); });
+            ['list-view','list-retweet','list-follower'].forEach(id => { const e=_$(id); if(e) e.innerHTML=this._emptyHtml('Pilih project terlebih dahulu'); });
             return;
         }
-        ['view','retweet','follower','sentiment'].forEach(t => { XMVTab._loaded[t] = true; });
-        await Promise.all(['view','retweet','follower','sentiment'].map(t => this.loadTab(t)));
+        ['view','retweet','follower'].forEach(t => { XMVTab._loaded[t] = true; });
+        await Promise.all(['view','retweet','follower'].map(t => this.loadTab(t)));
     },
 
     async loadTab(type) {
@@ -878,7 +879,7 @@ const XMVData = {
         if(listEl) listEl.innerHTML = `<div class="spinner-state"><div class="spin-ring"></div>Memuat data…</div>`;
         try {
             const [resStatus, resVol] = await Promise.allSettled([
-                fetch(`/mk/api/x/most-status?project_id=${XMVCfg.pid}&start_date=${XMVCfg.sd}&end_date=${XMVCfg.ed}`).then(r => r.json()),
+                fetch(`/mk/api/x/most-status?project_id=${XMVCfg.pid}&start_date=${XMVCfg.sd}&end_date=${XMVCfg.ed}&rows=${rows}`).then(r => r.json()),
                 fetch(`/mk/api/x/volume-total?project_id=${XMVCfg.pid}&start_date=${XMVCfg.sd}&end_date=${XMVCfg.ed}`).then(r => r.json())
             ]);
             let items = (resStatus.status === 'fulfilled' && resStatus.value) ? (resStatus.value.data || resStatus.value || []) : [];
@@ -1432,7 +1433,7 @@ const XMVExport = (() => {
         _btnState(btnPdf,true); _btnState(btnImg,true);
         _toast(type==='pdf'?'Menyiapkan PDF…':'Mengambil gambar…','default',99999);
 
-        const TAB_KEYS=['view','retweet','follower','sentiment'];
+        const TAB_KEYS=['view','retweet','follower'];
         const originalTab=TAB_KEYS.find(t=>_$('tab-'+t)?.classList.contains('active'))||'view';
         const area=_$('pageExportArea');
         const stamp=new Date().toISOString().slice(0,10).replace(/-/g,'');
@@ -1451,7 +1452,6 @@ const XMVExport = (() => {
                 {key:'view',      label:'Most Viewed'},
                 {key:'retweet',   label:'Most Retweeted'},
                 {key:'follower',  label:'Top Followers'},
-                {key:'sentiment', label:'Sentiment'},
             ];
 
             // Load semua tab yang belum loaded
@@ -1468,7 +1468,7 @@ const XMVExport = (() => {
             const canvases=[];
             for(let i=0;i<TAB_ORDER.length;i++){
                 const {key,label}=TAB_ORDER[i];
-                _toast(`Mengambil tab ${i+1}/4: ${label}…`,'default',99999);
+                _toast(`Mengambil tab ${i+1}/${TAB_ORDER.length}: ${label}…`,'default',99999);
 
                 // Aktifkan tab
                 TAB_KEYS.forEach(x=>{

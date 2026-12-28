@@ -274,11 +274,13 @@
 
     {{-- ══ Tabs ══ --}}
     <div class="tme-tabs" id="ovTabsBar">
-        <button class="tme-tab-btn active" id="tab-hashtag" onclick="OVTab.show('hashtag')">
+        @if(false)
+        <button class="tme-tab-btn" id="tab-hashtag" onclick="OVTab.show('hashtag')">
             <i class="ph ph-hash"></i> Top Hashtags
             <span class="tme-tab-chip" id="chip-hashtag">—</span>
         </button>
-        <button class="tme-tab-btn" id="tab-view" onclick="OVTab.show('view')">
+        @endif
+        <button class="tme-tab-btn active" id="tab-view" onclick="OVTab.show('view')">
             <i class="ph ph-eye"></i> Most Viewed
             <span class="tme-tab-chip" id="chip-view">—</span>
         </button>
@@ -292,8 +294,9 @@
         </button>
     </div>
 
+    @if(false)
     {{-- ══ Panel: Top Hashtags ══ --}}
-    <div class="tme-tab-panel active" id="panel-hashtag">
+    <div class="tme-tab-panel" id="panel-hashtag">
 
         <div class="card mb-3" style="animation:fadeUp .38s ease-out .18s both;">
             <div id="card-export-hashtag-donut">
@@ -347,6 +350,7 @@
         </div>
 
     </div>
+    @endif
 
     {{-- ══ Panel: Most Viewed / Most Liked / Most Comments ══ --}}
     @foreach(['view' => 'Most Viewed', 'like' => 'Most Liked', 'comment' => 'Most Comments'] as $tp => $tpLabel)
@@ -354,7 +358,7 @@
         $tpIcons = ['view' => 'ph-eye', 'like' => 'ph-thumbs-up', 'comment' => 'ph-chat-circle'];
         $tpIcon  = $tpIcons[$tp];
     @endphp
-    <div class="tme-tab-panel" id="panel-{{ $tp }}">
+    <div class="tme-tab-panel {{ $tp === 'view' ? 'active' : '' }}" id="panel-{{ $tp }}">
 
         <div class="card mb-3" style="animation:fadeUp .38s ease-out .18s both;">
             <div id="card-export-donut-{{ $tp }}">
@@ -467,7 +471,7 @@ const OVCfg    = {
     perPage: 10,
 };
 const DONUT_COLORS = ['#EF4444','#10B981','#F59E0B','#273B4A','#06B6D4'];
-const TAB_TYPES    = ['hashtag','view','like','comment'];
+const TAB_TYPES    = ['view','like','comment'];
 
 const _$   = id => document.getElementById(id);
 const numF = n  => parseInt(n||0).toLocaleString('id-ID');
@@ -1251,7 +1255,6 @@ const YTExport = (() => {
             const uw=pW-M*2, uh=pH-14-10;
 
             const TAB_ORDER=[
-                {key:'hashtag',label:'Top Hashtags'},
                 {key:'view',   label:'Most Viewed'},
                 {key:'like',   label:'Most Liked'},
                 {key:'comment',label:'Most Comments'},
@@ -1261,7 +1264,7 @@ const YTExport = (() => {
             const canvases=[];
             for(let i=0; i<TAB_ORDER.length; i++){
                 const {key,label}=TAB_ORDER[i];
-                _toast(`Mengambil tab ${i+1}/4: ${label}…`,'default',99999);
+                _toast(`Mengambil tab ${i+1}/${TAB_ORDER.length}: ${label}…`,'default',99999);
                 OVTab.show(key);
                 await new Promise(r=>setTimeout(r,800));
                 const canvas=await _doCapture(area, false, key);
@@ -1376,7 +1379,7 @@ const YTExport = (() => {
 /* ── INIT ── */
 document.addEventListener('DOMContentLoaded', () => {
     if (!OVCfg.pid) return;
-    OVTab.show('hashtag');
+    OVTab.show('view');
     document.addEventListener('keydown', e => { if(e.key==='Escape') OVPanel.close(); });
 });
 </script>

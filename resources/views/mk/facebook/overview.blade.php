@@ -272,11 +272,14 @@
         <button class="tme-tab-btn" id="tab-comment" onclick="OVTab.show('comment')">
             <i class="ph ph-chat-circle"></i> Most Comments <span class="tme-tab-chip" id="chip-comment">—</span>
         </button>
+        @if(false)
         <button class="tme-tab-btn" id="tab-hashtag" onclick="OVTab.show('hashtag')">
             <i class="ph ph-hash"></i> Top Hashtags <span class="tme-tab-chip" id="chip-hashtag">—</span>
         </button>
+        @endif
     </div>
 
+    @if(false)
     {{-- ══ Panel: Top Hashtags ══ --}}
     <div class="tme-tab-panel" id="panel-hashtag">
 
@@ -332,6 +335,7 @@
         </div>
 
     </div>
+    @endif
 
     {{-- ══ Panel: Most Liked / Most Shared / Most Comments ══ --}}
     @foreach(['like' => 'Most Liked', 'share' => 'Most Shared', 'comment' => 'Most Comments'] as $tp => $tpLabel)
@@ -451,7 +455,7 @@ const OVCfg    = {
     perPage: 10,
 };
 const DONUT_COLORS = ['#EF4444','#F59E0B','#10B981','#273B4A','#06B6D4'];
-const TAB_TYPES    = ['like','share','comment','hashtag'];
+const TAB_TYPES    = ['like','share','comment'];
 
 const _$   = id => document.getElementById(id);
 const numF = n  => parseInt(n||0).toLocaleString('id-ID');
@@ -1061,7 +1065,6 @@ const OVExport = (() => {
             const pW=pdf.internal.pageSize.getWidth(), pH=pdf.internal.pageSize.getHeight(), M=10;
             const uw=pW-M*2, uh=pH-14-10;
             const TAB_ORDER=[
-                {key:'hashtag',label:'Top Hashtags'},
                 {key:'like',   label:'Most Liked'},
                 {key:'share',  label:'Most Shared'},
                 {key:'comment',label:'Most Comments'},
@@ -1069,7 +1072,7 @@ const OVExport = (() => {
             const canvases=[];
             for(let i=0;i<TAB_ORDER.length;i++){
                 const {key,label}=TAB_ORDER[i];
-                _toast(`Mengambil tab ${i+1}/4: ${label}…`,'default',99999);
+                _toast(`Mengambil tab ${i+1}/${TAB_ORDER.length}: ${label}…`,'default',99999);
                 OVTab.show(key);
                 // Tunggu data + chart render
                 await new Promise(r=>setTimeout(r,800));

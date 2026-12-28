@@ -354,6 +354,13 @@
                         </div>
                     </div>
                     <div class="d-flex align-items-center gap-2">
+                        <select class="tme-rows-sel" id="rtRowsSel" onchange="loadData()" data-html2canvas-ignore="true">
+                            <option value="10">Top 10</option>
+                            <option value="20">Top 20</option>
+                            <option value="50">Top 50</option>
+                            <option value="100" selected>Top 100</option>
+                            <option value="200">Top 200</option>
+                        </select>
                         <span class="badge bg-light-primary text-primary" id="badgeTotal">Loading…</span>
                         <div class="d-flex gap-1" data-html2canvas-ignore="true">
                             <button class="card-exp-btn card-exp-btn-pdf"
@@ -477,7 +484,8 @@ const _tweetUrl = it => {
 async function loadData() {
     if (!CFG.pid) return;
     try {
-        const r = await fetch(`/mk/api/x/most-retweets?project_id=${CFG.pid}&start_date=${CFG.sd}&end_date=${CFG.ed}`);
+        const rows = parseInt(_$('rtRowsSel')?.value || '100');
+        const r = await fetch(`/mk/api/x/most-retweets?project_id=${CFG.pid}&start_date=${CFG.sd}&end_date=${CFG.ed}&rows=${rows}`);
         const j = await r.json();
         let items = j.data || j || [];
         if (!Array.isArray(items)) items = [];

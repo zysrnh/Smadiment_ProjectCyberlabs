@@ -99,11 +99,13 @@
 
 @include('mk.layouts.partials.filter-datepicker')
 
+@if(false)
 {{-- Tab --}}
 <div class="sent-tabs mb-3" id="subTabs">
     <button class="sent-tab active" data-s="rt"><i class="ph ph-chat-circle-dots me-1"></i> By Collected Mentions</button>
     <button class="sent-tab" data-s="rt_all"><i class="ph ph-repeat me-1"></i> By Total Retweets</button>
 </div>
+@endif
 
 {{-- ════ PAGE EXPORT WRAPPER ════ --}}
 <div id="pageExportArea">
@@ -331,7 +333,7 @@ const _cleanName = (n, h) => {
     return s;
 };
 
-let Store=[], curPage=1, curSub='rt';
+let Store=[], curPage=1, curSub='rt_all';
 const PP = 15;
 let donutInst = null;
 

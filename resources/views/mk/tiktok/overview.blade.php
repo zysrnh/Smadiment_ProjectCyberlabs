@@ -134,7 +134,9 @@
     <button class="tme-tab-btn" id="tab-like"    onclick="OVTab.show('like')"><i class="ph ph-thumbs-up"></i> Most Liked <span class="tme-tab-chip" id="chip-like">—</span></button>
     <button class="tme-tab-btn" id="tab-comment" onclick="OVTab.show('comment')"><i class="ph ph-chat-circle"></i> Most Comments <span class="tme-tab-chip" id="chip-comment">—</span></button>
     <button class="tme-tab-btn" id="tab-share"   onclick="OVTab.show('share')"><i class="ph ph-share-network"></i> Most Shares <span class="tme-tab-chip" id="chip-share">—</span></button>
+    @if(false)
     <button class="tme-tab-btn" id="tab-hashtag" onclick="OVTab.show('hashtag')"><i class="ph ph-hash"></i> Top Hashtags <span class="tme-tab-chip" id="chip-hashtag">—</span></button>
+    @endif
 </div>
 
 
@@ -198,6 +200,7 @@
 </div>
 @endforeach
 
+@if(false)
 {{-- Hashtag Panel --}}
 <div class="tme-tab-panel" id="panel-hashtag">
 
@@ -250,6 +253,7 @@
     </div>
 
 </div>
+@endif
 
 </div>{{-- /pageExportArea --}}
 
@@ -298,7 +302,7 @@ window.addEventListener('resize', () => {
 const OVTab={
     _loaded:{hashtag:false,view:false,like:false,comment:false,share:false},
     show(type){
-        ['view','like','comment','share','hashtag'].forEach(t=>{
+        ['view','like','comment','share'].forEach(t=>{
             _$('tab-'+t)?.classList.toggle('active',t===type);
             _$('panel-'+t)?.classList.toggle('active',t===type);
         });
@@ -899,8 +903,8 @@ const OVExport = (() => {
         _btnState(btnPdf, true); _btnState(btnImg, true);
         _toast(type === 'pdf' ? 'Menyiapkan PDF semua tab…' : 'Mengambil gambar…', 'default', 99999);
 
-        const originalTab = ['hashtag','view','like','comment','share']
-            .find(t => _$('tab-'+t)?.classList.contains('active')) || 'hashtag';
+        const originalTab = ['view','like','comment','share']
+            .find(t => _$('tab-'+t)?.classList.contains('active')) || 'view';
         const area  = _$('pageExportArea');
         const stamp = _stamp();
 
@@ -916,7 +920,6 @@ const OVExport = (() => {
             }
 
             const TAB_ORDER = [
-                { key:'hashtag', label:'Top Hashtags'  },
                 { key:'view',    label:'Most Viewed'   },
                 { key:'like',    label:'Most Liked'    },
                 { key:'comment', label:'Most Comments' },
@@ -932,7 +935,7 @@ const OVExport = (() => {
 
             for (let i = 0; i < TAB_ORDER.length; i++) {
                 const { key, label } = TAB_ORDER[i];
-                _toast(`Mengambil tab ${i+1}/5: ${label}…`, 'default', 99999);
+                _toast(`Mengambil tab ${i+1}/${TAB_ORDER.length}: ${label}…`, 'default', 99999);
                 OVTab.show(key);
                 /* Tunggu lebih lama — beri waktu chart re-render setelah tab switch */
                 await new Promise(r => setTimeout(r, 1500));
@@ -1054,7 +1057,6 @@ document.addEventListener('DOMContentLoaded', () => {
         ['like','comment','share'].forEach(t => {
             OVData.loadEngagement(t).then(() => { OVTab._loaded[t] = true; }).catch(()=>{});
         });
-        OVData.loadHashtags().then(() => { OVTab._loaded.hashtag = true; }).catch(()=>{});
     });
     document.addEventListener('keydown', e => { if(e.key==='Escape') OVPanel.close(); });
 });

@@ -396,7 +396,6 @@
                 { label: 'Word Cloud',     path: '/mk/news/word-cloud' },
                 { label: 'Top Publishers', path: '/mk/news/top-publishers' },
                 { label: 'Mention',        path: '/mk/news/timeline' },
-                { label: 'Topic Map',      path: '/mk/news/topic-map' },
                 { label: 'AI Analysis',    path: '/mk/news/ai-analysis' },
             ],
             'Social Media': [
