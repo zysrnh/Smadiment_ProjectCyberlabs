@@ -1239,8 +1239,8 @@
         var sub = function(id,txt) { var e=$(id); if(e) e.innerHTML=txt; };
         el('kpiTotal',total); el('kpiNews',news); el('kpiSocial',social); el('kpiPlatforms',6);
         sub('kpiTotalSub', '<i class="ph ph-chart-line-up me-1"></i>'+numFmt(total)+' total periode ini');
-        sub('kpiNewsSub',  '<i class="ph ph-newspaper me-1"></i>'+(total>0?(news/total*100).toFixed(1):0)+'% dari total');
-        sub('kpiSocialSub','<i class="ph ph-share-network me-1"></i>'+(total>0?(social/total*100).toFixed(1):0)+'% dari total');
+        sub('kpiNewsSub',  '<i class="ph ph-newspaper me-1"></i>'+(total>0?Math.round(news/total*100):0)+'% dari total');
+        sub('kpiSocialSub','<i class="ph ph-share-network me-1"></i>'+(total>0?Math.round(social/total*100):0)+'% dari total');
         sub('kpiPlatformsSub','<i class="ph ph-circles-four me-1"></i>News + 5 social platforms');
     }
 
@@ -1913,7 +1913,7 @@
                 tooltip: Object.assign({}, EC_TT, {
                     trigger: 'item', confine: true, formatter: function(p){
                         var pct = totalAll > 0 ? (p.value / totalAll * 100) : 0;
-                        return '<div style="font-weight:700;font-size:13px;margin-bottom:5px;">' + p.name + '</div><div style="display:flex;justify-content:space-between;gap:20px;margin-top:4px;"><span style="color:#94a3b8;">Mentions</span><span style="font-weight:700;">' + numFmt(p.value) + '</span></div><div style="display:flex;justify-content:space-between;gap:20px;margin-top:3px;"><span style="color:#94a3b8;">Share</span><span style="font-weight:700;color:#34d399;">' + (pct < 1 && pct > 0 ? '<1' : pct.toFixed(1)) + '%</span></div>';
+                        return '<div style="font-weight:700;font-size:13px;margin-bottom:5px;">' + p.name + '</div><div style="display:flex;justify-content:space-between;gap:20px;margin-top:4px;"><span style="color:#94a3b8;">Mentions</span><span style="font-weight:700;">' + numFmt(p.value) + '</span></div><div style="display:flex;justify-content:space-between;gap:20px;margin-top:3px;"><span style="color:#94a3b8;">Share</span><span style="font-weight:700;color:#34d399;">' + (pct < 1 && pct > 0 ? '<1' : Math.round(pct)) + '%</span></div>';
                     }
                 }),
                 legend: { show: false },
@@ -1935,7 +1935,7 @@
                         distanceToLabelLine: 4,
                         formatter: function(p){
                             var pc = totalAll > 0 ? (p.value / totalAll * 100) : 0;
-                            return '{name|' + p.name + '}\n{pct|' + pc.toFixed(1) + '%}';
+                            return '{name|' + p.name + '}\n{pct|' + Math.round(pc) + '%}';
                         },
                         rich: {
                             name: { fontWeight: '700', fontSize: 10, color: '#374151', lineHeight: 16 },
@@ -1952,7 +1952,7 @@
                         label: {
                             show: true, fontFamily: 'inherit', formatter: function(p){
                                 var pc = totalAll > 0 ? p.value / totalAll * 100 : 0;
-                                return '{n|' + p.name + '}\n{v|' + numK(p.value) + '}\n{p|' + pc.toFixed(1) + '%}';
+                                return '{n|' + p.name + '}\n{v|' + numK(p.value) + '}\n{p|' + Math.round(pc) + '%}';
                             },
                             rich: {
                                 n: { fontSize: 10, color: '#94A3B8', fontWeight: '600', lineHeight: 14 },
@@ -1983,8 +1983,8 @@
                     $('mentionNewsVal').textContent = numFmt(news);
                     $('mentionSocialVal').textContent = numFmt(social);
                     $('mentionTotalVal').textContent = numFmt(total);
-                    var newsPct = total > 0 ? (news / total * 100).toFixed(1) + '%' : '';
-                    var socialPct = total > 0 ? (social / total * 100).toFixed(1) + '%' : '';
+                    var newsPct = total > 0 ? Math.round(news / total * 100) + '%' : '';
+                    var socialPct = total > 0 ? Math.round(social / total * 100) + '%' : '';
                     var epNews = $('mentionNewsPct'), epSoc = $('mentionSocialPct');
                     if(epNews) epNews.textContent = newsPct;
                     if(epSoc) epSoc.textContent = socialPct;
@@ -2041,7 +2041,7 @@
                         var pct=totalAll>0?(p.value/totalAll*100):0;
                         return '<div style="font-weight:700;font-size:13px;margin-bottom:5px;">'+dispName(p.name)+'</div>'+
                                '<div style="display:flex;justify-content:space-between;gap:20px;margin-top:4px;"><span style="color:#94a3b8;">Mentions</span><span style="font-weight:700;">'+numFmt(p.value)+'</span></div>'+
-                               '<div style="display:flex;justify-content:space-between;gap:20px;margin-top:3px;"><span style="color:#94a3b8;">Share</span><span style="font-weight:700;color:#34d399;">'+pct.toFixed(1)+'%</span></div>';
+                               '<div style="display:flex;justify-content:space-between;gap:20px;margin-top:3px;"><span style="color:#94a3b8;">Share</span><span style="font-weight:700;color:#34d399;">'+Math.round(pct)+'%</span></div>';
                     }}),
                     legend:{show:false},
                     series:[{
@@ -2067,7 +2067,7 @@
                             distanceToLabelLine:4,
                             formatter:function(p){
                                 var pc=totalAll>0?(p.value/totalAll*100):0;
-                                return '{name|'+dispName(p.name)+'}\n{pct|'+pc.toFixed(1)+'%}';
+                                return '{name|'+dispName(p.name)+'}\n{pct|'+Math.round(pc)+'%}';
                             },
                             rich:{
                                 name:{fontWeight:'700',fontSize:10,color:'#374151',lineHeight:15},
@@ -2095,7 +2095,7 @@
                                 ellipsis:'…',
                                 formatter:function(p){
                                     var pc=totalAll>0?(p.value/totalAll*100):0;
-                                    return '{n|'+dispName(p.name)+'}\n{v|'+numK(p.value)+'}\n{p|'+pc.toFixed(1)+'%}';
+                                    return '{n|'+dispName(p.name)+'}\n{v|'+numK(p.value)+'}\n{p|'+Math.round(pc)+'%}';
                                 },
                                 rich:{
                                     n:{fontSize:10,color:'#94A3B8',fontWeight:'600',lineHeight:14, overflow:'none'},
