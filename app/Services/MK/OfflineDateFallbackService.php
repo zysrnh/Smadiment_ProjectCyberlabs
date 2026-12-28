@@ -954,4 +954,371 @@ class OfflineDateFallbackService
 
         return null;
     }
+
+    /**
+     * Partial/excluded months kept unchanged per QA instruction (2025-12, 2026-11, 2026-12).
+     */
+    public static function isExcludedPartialMonth(string $startDate, string $endDate): bool
+    {
+        $sMonth = substr($startDate, 0, 7);
+        $eMonth = substr($endDate, 0, 7);
+        return $sMonth === $eMonth && in_array($sMonth, ['2025-12', '2026-11', '2026-12'], true);
+    }
+
+    /**
+     * Detect whether a cached top_influencers snapshot is empty, polluted with non-X channel IDs,
+     * cloned from most_active_users, or synthesized with a fixed 85/15 RT/Reply split.
+     */
+    public static function isPollutedTopInfluencersSnapshot(
+        int $projectId,
+        mixed $rawData,
+        string $startDate,
+        string $endDate
+    ): bool {
+        if (!is_array($rawData) || empty($rawData)) {
+            return true;
+        }
+
+        $items = $rawData['data']['data'] ?? $rawData['data'] ?? $rawData;
+        if (!is_array($items) || empty($items)) {
+            return true;
+        }
+
+        $ytCount = 0;
+        $splitChecked = 0;
+        $splitMatched = 0;
+        $infPairs = [];
+
+        foreach (array_slice(array_values($items), 0, 6) as $item) {
+            if (!is_array($item)) continue;
+            $info = is_array($item['info'] ?? null) ? $item['info'] : [];
+            $scr = ltrim((string) ($item['screen_name'] ?? $info['screen_name'] ?? $item['username'] ?? $item['name'] ?? ''), '@');
+            if ($scr !== '' && preg_match('/^UC[A-Za-z0-9_-]{20,}$/', $scr)) {
+                $ytCount++;
+            }
+
+            $total = (int) ($item['total'] ?? $item['y'] ?? 0);
+            $hasRtRep = array_key_exists('retweets', $item) && array_key_exists('replies', $item);
+            if ($total >= 10 && $hasRtRep) {
+                $rt = (int) $item['retweets'];
+                $rep = (int) $item['replies'];
+                $splitChecked++;
+                if ($rt === (int) round($total * 0.85) && $rep === ($total - $rt)) {
+                    $splitMatched++;
+                }
+            }
+
+            if ($scr !== '' && count($infPairs) < 3) {
+                $infPairs[] = [
+                    'scr'   => strtolower(str_replace(['.', ' ', '-'], '', $scr)),
+                    'total' => $total,
+                ];
+            }
+        }
+
+        if ($ytCount >= 2) {
+            return true;
+        }
+        if ($splitChecked >= 2 && $splitMatched === $splitChecked) {
+            return true;
+        }
+
+        if (!empty($infPairs)) {
+            $activeSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'twit', 'most_active_users', $startDate, $endDate)
+                       ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'all', 'most_active_users', $startDate, $endDate);
+            $activeItems = is_array($activeSnap) ? ($activeSnap['data']['data'] ?? $activeSnap['data'] ?? $activeSnap) : [];
+            if (is_array($activeItems) && !empty($activeItems)) {
+                $activeMap = [];
+                foreach (array_slice($activeItems, 0, 5) as $au) {
+                    if (!is_array($au)) continue;
+                    $cj = is_array($au['contentJson'] ?? null) ? $au['contentJson'] : [];
+                    $uScr = (string) ($au['username'] ?? $cj['screen_name'] ?? '');
+                    if ($uScr === '' && preg_match('/@(\w+)/', (string) ($au['name'] ?? ''), $m)) {
+                        $uScr = $m[1];
+                    }
+                    $norm = strtolower(str_replace(['.', ' ', '-'], '', ltrim($uScr, '@')));
+                    $val = (int) ($au['engagement'] ?? $au['y'] ?? 0);
+                    if ($norm !== '') {
+                        $activeMap[$norm] = $val;
+                    }
+                }
+                $matches = 0;
+                foreach ($infPairs as $p) {
+                    if (isset($activeMap[$p['scr']]) && $activeMap[$p['scr']] === $p['total'] && $p['total'] > 0) {
+                        $matches++;
+                    }
+                }
+                if ($matches >= 2) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Collect deduplicated real X (Twitter) tweets (numeric Snowflake IDs only) from DB snapshots within [startDate, endDate].
+     *
+     * @return array<string, array> Map keyed by numeric tweet ID
+     */
+    public static function collectRealTweetsFromSnapshots(int $projectId, string $startDate, string $endDate): array
+    {
+        $sDate = Carbon::parse($startDate)->format('Y-m-d');
+        $eDate = Carbon::parse($endDate)->format('Y-m-d');
+
+        $records = ProjectApiSnapshot::where('project_id', $projectId)
+            ->whereIn('media', ['twit', 'twitter'])
+            ->whereIn('endpoint_key', ['most_retweets', 'most_status'])
+            ->where('start_date', '>=', $sDate)
+            ->where('end_date', '<=', $eDate)
+            ->get(['start_date', 'end_date', 'endpoint_key', 'payload']);
+
+        $payloadSources = [];
+        foreach ($records as $rec) {
+            if (empty($rec->payload)) continue;
+            $dec = json_decode($rec->payload, true);
+            if (!is_array($dec)) continue;
+            $rStart = $rec->start_date instanceof Carbon ? $rec->start_date->format('Y-m-d') : substr((string) $rec->start_date, 0, 10);
+            $rEnd   = $rec->end_date instanceof Carbon ? $rec->end_date->format('Y-m-d') : substr((string) $rec->end_date, 0, 10);
+            $payloadSources[] = [
+                'strict_date' => false,
+                'is_monthly'  => ($rStart !== $rEnd),
+                'items'       => $dec['data']['data'] ?? $dec['data'] ?? $dec,
+            ];
+        }
+
+        // If no snapshot sits strictly inside [sDate, eDate] (e.g. partial week inside a monthly snapshot), inspect covering snapshots with strict WIB date filter
+        if (empty($payloadSources)) {
+            foreach (['most_retweets', 'most_status'] as $epKey) {
+                $covering = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'twit', $epKey, $sDate, $eDate);
+                if (is_array($covering) && !empty($covering)) {
+                    $payloadSources[] = [
+                        'strict_date' => true,
+                        'is_monthly'  => false,
+                        'items'       => $covering['data']['data'] ?? $covering['data'] ?? $covering,
+                    ];
+                }
+            }
+        }
+
+        $tweetsById = [];
+        foreach ($payloadSources as $src) {
+            $items = $src['items'] ?? [];
+            if (!is_array($items)) continue;
+            $strictDate = (bool) $src['strict_date'];
+
+            foreach ($items as $item) {
+                if (!is_array($item)) continue;
+                $docid = (string) ($item['docid'] ?? '');
+                $rawId = (string) ($item['sub_id'] ?? $item['id'] ?? '');
+                $twId  = str_starts_with($docid, 'tw-')
+                    ? substr($docid, 3)
+                    : (str_starts_with($rawId, 'tw-') ? substr($rawId, 3) : $rawId);
+
+                // Reject synthetic hex MD5 / non-tweet IDs
+                if (!preg_match('/^\d{15,20}$/', $twId)) {
+                    continue;
+                }
+
+                $rawDt = trim((string) ($item['date_created'] ?? $item['created_at'] ?? ''));
+                if ($strictDate && $rawDt !== '') {
+                    try {
+                        $wib = Carbon::parse($rawDt, 'UTC')->timezone('Asia/Jakarta')->format('Y-m-d');
+                        if ($wib < $sDate || $wib > $eDate) continue;
+                    } catch (\Throwable $e) {}
+                }
+
+                $au = is_string($item['author'] ?? null)
+                    ? (json_decode($item['author'], true) ?: [])
+                    : (is_array($item['author'] ?? null) ? $item['author'] : []);
+                $cj = is_string($item['contentJson'] ?? null)
+                    ? (json_decode($item['contentJson'], true) ?: [])
+                    : (is_array($item['contentJson'] ?? null) ? $item['contentJson'] : []);
+
+                $rawScr = trim((string) ($au['scr_name'] ?? $item['author_scr_name'] ?? $au['username'] ?? $item['screen_name'] ?? $item['name'] ?? ''), '@ ');
+                if ($rawScr === '' || preg_match('/^UC[A-Za-z0-9_-]{20,}$/', $rawScr)) {
+                    continue;
+                }
+
+                $rt  = (int) ($item['retweets'] ?? $item['rt'] ?? $item['freq'] ?? $item['num_retweeted'] ?? $item['num_shares'] ?? $cj['rt_cnt'] ?? 0);
+                $rep = (int) ($item['replies'] ?? $item['rep'] ?? $item['num_comments'] ?? $item['reply_cnt'] ?? $cj['reply_cnt'] ?? 0);
+                $fav = (int) ($item['likes'] ?? $item['fav'] ?? $item['fav_count'] ?? $item['num_likes'] ?? $cj['fav_cnt'] ?? 0);
+                $flw = (int) ($au['flw_cnt'] ?? $item['followers_count'] ?? $item['followers'] ?? 0);
+
+                $authorName = self::cleanText((string) ($au['name'] ?? $item['author_name'] ?? $rawScr));
+                $authorDesc = self::cleanText((string) ($au['description'] ?? ''));
+
+                if (!isset($tweetsById[$twId])) {
+                    $tweetsById[$twId] = [
+                        'id'             => $twId,
+                        'author_id'      => (string) ($au['id'] ?? $item['author_id'] ?? ''),
+                        'screen_name'    => $rawScr,
+                        'name'           => $authorName ?: ('@' . $rawScr),
+                        'followers'      => $flw,
+                        'friends'        => (int) ($au['frn_cnt'] ?? 0),
+                        'statuses'       => (int) ($au['sts_cnt'] ?? 0),
+                        'listed'         => (int) ($au['lst_cnt'] ?? 0),
+                        'description'    => $authorDesc,
+                        'location'       => self::cleanText((string) ($au['loc'] ?? '')),
+                        'created_at'     => (string) ($au['created_at'] ?? ''),
+                        'retweets'       => $rt,
+                        'replies'        => $rep,
+                        'likes'          => $fav,
+                        'content'        => self::cleanText((string) ($item['content'] ?? '')),
+                        'sentiment_str'  => (string) ($item['sentiment_str'] ?? 'Neutral'),
+                        'date_created'   => $rawDt,
+                    ];
+                } else {
+                    if ($rt > $tweetsById[$twId]['retweets']) $tweetsById[$twId]['retweets'] = $rt;
+                    if ($rep > $tweetsById[$twId]['replies']) $tweetsById[$twId]['replies'] = $rep;
+                    if ($fav > $tweetsById[$twId]['likes']) $tweetsById[$twId]['likes'] = $fav;
+                    if ($flw > $tweetsById[$twId]['followers']) $tweetsById[$twId]['followers'] = $flw;
+                    if ($authorDesc !== '' && $tweetsById[$twId]['description'] === '') {
+                        $tweetsById[$twId]['description'] = $authorDesc;
+                    }
+                    if (!empty($au['id']) && $tweetsById[$twId]['author_id'] === '') {
+                        $tweetsById[$twId]['author_id'] = (string) $au['id'];
+                    }
+                }
+            }
+        }
+
+        return $tweetsById;
+    }
+
+    /**
+     * Build authentic Top Influencers list by aggregating retweets & replies received per author
+     * from real X tweets stored in DB snapshots for [startDate, endDate].
+     */
+    public static function getTopInfluencersFromTweetSnapshots(
+        int $projectId,
+        string $startDate,
+        string $endDate,
+        int $limit = 200
+    ): array {
+        $tweetsById = self::collectRealTweetsFromSnapshots($projectId, $startDate, $endDate);
+        if (empty($tweetsById)) {
+            return [];
+        }
+
+        $authors = [];
+        foreach ($tweetsById as $tw) {
+            $rawScr = $tw['screen_name'];
+            $cleanScr = strtolower(str_replace(['.', ' ', '-'], '', $rawScr));
+            if ($cleanScr === '') continue;
+
+            if (!isset($authors[$cleanScr])) {
+                $authors[$cleanScr] = [
+                    'author_id'        => $tw['author_id'] ?: $cleanScr,
+                    'total'            => 0,
+                    'retweets'         => 0,
+                    'replies'          => 0,
+                    'tweets_count'     => 0,
+                    'name'             => $tw['name'] ?: ('@' . $rawScr),
+                    'screen_name'      => $rawScr,
+                    'followers_count'  => $tw['followers'],
+                    'friends_count'    => $tw['friends'],
+                    'statuses_count'   => $tw['statuses'],
+                    'favourites_count' => 0,
+                    'listed_count'     => $tw['listed'],
+                    'verified'         => $tw['followers'] > 500000,
+                    'verified_type'    => $tw['followers'] > 1000000 ? 'blue' : '',
+                    'description'      => $tw['description'] ?: ('Official account of ' . ($tw['name'] ?: '@' . $rawScr)),
+                    'location'         => $tw['location'] ?: 'Indonesia',
+                    'profile_image'    => 'https://unavatar.io/twitter/' . $cleanScr,
+                    'profile_banner'   => '',
+                    'created_at'       => $tw['created_at'],
+                    'profile_url'      => 'https://twitter.com/' . $rawScr,
+                ];
+            }
+
+            $authors[$cleanScr]['retweets'] += $tw['retweets'];
+            $authors[$cleanScr]['replies']  += $tw['replies'];
+            $authors[$cleanScr]['total']     = $authors[$cleanScr]['retweets'] + $authors[$cleanScr]['replies'];
+            $authors[$cleanScr]['tweets_count']++;
+
+            if ($tw['followers'] > $authors[$cleanScr]['followers_count']) {
+                $authors[$cleanScr]['followers_count'] = $tw['followers'];
+                $authors[$cleanScr]['verified']        = $tw['followers'] > 500000;
+                $authors[$cleanScr]['verified_type']   = $tw['followers'] > 1000000 ? 'blue' : '';
+            }
+            if ($tw['friends'] > $authors[$cleanScr]['friends_count']) {
+                $authors[$cleanScr]['friends_count'] = $tw['friends'];
+            }
+            if ($tw['statuses'] > $authors[$cleanScr]['statuses_count']) {
+                $authors[$cleanScr]['statuses_count'] = $tw['statuses'];
+            }
+            if ($tw['listed'] > $authors[$cleanScr]['listed_count']) {
+                $authors[$cleanScr]['listed_count'] = $tw['listed'];
+            }
+            if ($tw['description'] !== '' && str_starts_with($authors[$cleanScr]['description'], 'Official account of ')) {
+                $authors[$cleanScr]['description'] = $tw['description'];
+            }
+            if ($tw['author_id'] !== '' && $authors[$cleanScr]['author_id'] === $cleanScr) {
+                $authors[$cleanScr]['author_id'] = $tw['author_id'];
+            }
+        }
+
+        $list = array_values(array_filter($authors, fn($a) => $a['total'] > 0));
+        usort($list, function ($a, $b) {
+            if ($b['total'] !== $a['total']) return $b['total'] <=> $a['total'];
+            if ($b['retweets'] !== $a['retweets']) return $b['retweets'] <=> $a['retweets'];
+            return $b['followers_count'] <=> $a['followers_count'];
+        });
+
+        return array_slice($list, 0, $limit);
+    }
+
+    /**
+     * Find authentic tweets authored by or mentioning a username across DB tweet snapshots.
+     */
+    public static function getUserTweetsFromSnapshots(
+        int $projectId,
+        string $username,
+        string $startDate,
+        string $endDate,
+        int $limit = 100
+    ): array {
+        $cleanUname = strtolower(ltrim(trim($username), '@'));
+        if ($cleanUname === '') return [];
+        $normUname = str_replace(['.', ' ', '-'], '', $cleanUname);
+
+        $tweetsById = self::collectRealTweetsFromSnapshots($projectId, $startDate, $endDate);
+        if (empty($tweetsById)) return [];
+
+        $authored = [];
+        $mentioned = [];
+        foreach ($tweetsById as $twId => $tw) {
+            $twScr = strtolower(ltrim($tw['screen_name'], '@'));
+            $twNorm = str_replace(['.', ' ', '-'], '', $twScr);
+            $txtLow = strtolower($tw['content']);
+
+            $row = [
+                'id'                   => $twId,
+                'content'              => $tw['content'],
+                'date_created'         => $tw['date_created'],
+                'class_sentiment_code' => $tw['sentiment_str'],
+                'num_likes'            => $tw['likes'],
+                'num_shares'           => $tw['retweets'],
+                'num_comments'         => $tw['replies'],
+                'url'                  => "https://x.com/{$tw['screen_name']}/status/{$twId}",
+                'author_scr_name'      => $tw['screen_name'],
+                'author_name'          => $tw['name'],
+                'author_location'      => $tw['location'],
+                'tcode'                => ($twScr === $cleanUname || $twNorm === $normUname) ? 'tweet' : 'mention',
+            ];
+
+            if ($twScr === $cleanUname || $twNorm === $normUname) {
+                $authored[] = $row;
+            } elseif (str_contains($txtLow, '@' . $cleanUname) || str_contains($txtLow, $cleanUname)) {
+                $mentioned[] = $row;
+            }
+        }
+
+        usort($authored, fn($a, $b) => ($b['num_shares'] + $b['num_likes'] + $b['num_comments']) <=> ($a['num_shares'] + $a['num_likes'] + $a['num_comments']));
+        usort($mentioned, fn($a, $b) => ($b['num_shares'] + $b['num_likes'] + $b['num_comments']) <=> ($a['num_shares'] + $a['num_likes'] + $a['num_comments']));
+
+        return array_slice(array_merge($authored, $mentioned), 0, $limit);
+    }
 }

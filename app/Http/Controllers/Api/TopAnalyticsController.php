@@ -279,20 +279,36 @@ class TopAnalyticsController extends Controller
             $startDate = $request->query('start_date', '2026-06-01');
             $endDate = $request->query('end_date', '2026-09-26');
             $media = $request->query('media', '');
+            $pid = (int) $projectId;
 
-            $response = $this->client->topInfluencers(
-                $projectId,
-                $startDate,
-                $endDate,
-                0,
-                23,
-                '',
-                200
-            );
-
-            // API returns {data: [...]} or [...]
-            $rawData = $response['data'] ?? $response ?? [];
+            $snap = \App\Models\ProjectApiSnapshot::findSnapshotForQuery($pid, 'twit', 'top_influencers', $startDate, $endDate)
+                 ?? \App\Models\ProjectApiSnapshot::findSnapshotForQuery($pid, 'all', 'top_influencers', $startDate, $endDate);
+            $rawData = is_array($snap) ? ($snap['data'] ?? $snap) : [];
             if (!is_array($rawData)) $rawData = [];
+
+            if (!\App\Services\MK\OfflineDateFallbackService::isExcludedPartialMonth($startDate, $endDate)
+                && \App\Services\MK\OfflineDateFallbackService::isPollutedTopInfluencersSnapshot($pid, $rawData, $startDate, $endDate)) {
+                $derived = \App\Services\MK\OfflineDateFallbackService::getTopInfluencersFromTweetSnapshots($pid, $startDate, $endDate, 200);
+                if (!empty($derived)) {
+                    $rawData = $derived;
+                }
+            }
+
+            if (empty($rawData)) {
+                $response = $this->client->topInfluencers(
+                    $projectId,
+                    $startDate,
+                    $endDate,
+                    0,
+                    23,
+                    '',
+                    200
+                );
+
+                // API returns {data: [...]} or [...]
+                $rawData = $response['data'] ?? $response ?? [];
+                if (!is_array($rawData)) $rawData = [];
+            }
 
             // Filter & Sanitize
             $influencers = [];
@@ -301,16 +317,20 @@ class TopAnalyticsController extends Controller
 
                 $name = $item['name'] ?? $item['author'] ?? '';
                 $info = $item['info'] ?? [];
-                $screenName = $info['screen_name'] ?? ltrim($name, '@');
+                $screenName = $item['screen_name'] ?? $info['screen_name'] ?? ltrim((string) $name, '@');
 
                 // Skip YouTube Channel IDs (UC...)
-                if (preg_match('/^UC[A-Za-z0-9_-]{20,}$/', $screenName)) {
+                if (preg_match('/^UC[A-Za-z0-9_-]{20,}$/', (string) $screenName)) {
                     continue;
                 }
 
                 // Clean display name if it's a raw ID
-                if (preg_match('/^UC[A-Za-z0-9_-]{20,}$/', $name)) {
+                if (preg_match('/^UC[A-Za-z0-9_-]{20,}$/', (string) $name)) {
                     $item['name'] = $screenName ? ('@' . $screenName) : 'Unknown';
+                }
+
+                if (!isset($item['followers']) && isset($item['followers_count'])) {
+                    $item['followers'] = (int) $item['followers_count'];
                 }
 
                 $influencers[] = $item;

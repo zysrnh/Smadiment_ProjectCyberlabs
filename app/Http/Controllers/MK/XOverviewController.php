@@ -594,7 +594,7 @@
                     return response()->json(['success' => false, 'error' => 'Missing params'], 400);
                 }
 
-                // DB-first fast path: jika snapshot lokal sudah ada, langsung pakai tanpa menunggu timeout API
+                $fromLiveApi = false;
                 $result = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'twit', 'most_active_users', $startDate, $endDate)
                        ?? ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'all', 'most_active_users', $startDate, $endDate)
                        ?? [];
@@ -605,7 +605,7 @@
                         $apiRes = $this->client->mostActiveUsers($projectId, $startDate, $endDate);
                         if (isset($apiRes['data']['data']) && is_array($apiRes['data']['data']) && count($apiRes['data']['data']) > 0) {
                             $result = $apiRes;
-                            ProjectApiSnapshot::storeSnapshot((int)$projectId, 'twit', 'most_active_users', $startDate, $endDate, $result);
+                            $fromLiveApi = true;
                         }
                     } catch (\Throwable $e) {
                         Log::warning('X mostActiveUsers live API failed: ' . $e->getMessage());
@@ -715,7 +715,7 @@
                     usort($users, fn($a, $b) => $b['engagement'] - $a['engagement']);
                 }
 
-                if (!empty($users)) {
+                if ($fromLiveApi && !empty($users)) {
                     ProjectApiSnapshot::storeSnapshot((int)$projectId, 'twit', 'most_active_users', $startDate, $endDate, ['data' => ['data' => $users]]);
                 }
 
@@ -2353,7 +2353,12 @@
                     Log::warning('userDetailedMentions live API failed: ' . $e->getMessage());
                 }
 
-                // Fallback 1: search database snapshot for tweets by or mentioning this user
+                // Fallback 1: aggregate real tweets authored by or mentioning this user across daily/monthly snapshots
+                if (empty($rawPosts)) {
+                    $rawPosts = OfflineDateFallbackService::getUserTweetsFromSnapshots((int)$projectId, $username, $startDate, $endDate, 100);
+                }
+
+                // Fallback 2: search news_mentions DB snapshot (numeric X IDs or mentions only)
                 if (empty($rawPosts)) {
                     $snapMentions = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'all', 'news_mentions_0_1200', $startDate, $endDate)
                                  ?? ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'all', 'news_mentions_0_2000', $startDate, $endDate)
@@ -2361,6 +2366,11 @@
                     if (!empty($snapMentions) && is_array($snapMentions)) {
                         $cleanUname = strtolower(ltrim($username, '@'));
                         foreach ($snapMentions as $item) {
+                            if (!is_array($item)) continue;
+                            $docid = (string) ($item['docid'] ?? $item['id'] ?? '');
+                            if (str_starts_with($docid, 'tw-') && !preg_match('/^tw-\d{15,20}$/', $docid)) {
+                                continue;
+                            }
                             $scr = strtolower($item['author_scr_name'] ?? $item['author']['scr_name'] ?? $item['name'] ?? '');
                             $txt = strtolower($item['content'] ?? $item['text'] ?? '');
                             if ($scr === $cleanUname || str_contains($txt, '@' . $cleanUname) || str_contains($txt, $cleanUname)) {
@@ -2534,11 +2544,20 @@
             }
 
             try {
-                // DB-first fast path: jika snapshot lokal sudah ada, langsung pakai tanpa menunggu timeout API
+                // DB-first fast path: ambil snapshot DB, dan bypass jika snapshot terdeteksi hasil copy/85-15 dari most_active_users
+                $fromLiveApi = false;
                 $rawData = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'twit', 'top_influencers', $startDate, $endDate)
                         ?? ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'all', 'top_influencers', $startDate, $endDate)
                         ?? [];
                 if (!is_array($rawData)) $rawData = [];
+
+                $skipOverride = OfflineDateFallbackService::isExcludedPartialMonth($startDate, $endDate);
+                if (!$skipOverride && OfflineDateFallbackService::isPollutedTopInfluencersSnapshot((int)$projectId, $rawData, $startDate, $endDate)) {
+                    $derived = OfflineDateFallbackService::getTopInfluencersFromTweetSnapshots((int)$projectId, $startDate, $endDate, 200);
+                    if (!empty($derived)) {
+                        $rawData = $derived;
+                    }
+                }
 
                 if (empty($rawData)) {
                     $response = $this->client->topInfluencers(
@@ -2554,6 +2573,9 @@
                     // Handle jika response berbungkus 'data' atau array langsung
                     $rawData = $response['data'] ?? $response ?? [];
                     if (!is_array($rawData)) $rawData = [];
+                    if (!empty($rawData) && !OfflineDateFallbackService::isPollutedTopInfluencersSnapshot((int)$projectId, $rawData, $startDate, $endDate)) {
+                        $fromLiveApi = true;
+                    }
                 }
 
                 Log::info('topInfluencersData processed', [
@@ -2702,59 +2724,19 @@
                     ];
                 }
 
-                // Fallback: if influencers list is empty, derive from most_active_users snapshot or fallback posts
-                if (empty($influencers)) {
-                    $snapActive = ProjectApiSnapshot::findSnapshotForQuery((int)$projectId, 'twit', 'most_active_users', $startDate, $endDate);
-                    $userList = $snapActive['data']['data'] ?? $snapActive['data'] ?? $snapActive ?? [];
-                    if (empty($userList)) {
-                        $userList = $this->getFallbackXPosts((int)$projectId, $startDate, $endDate, 50);
-                    }
-
-                    foreach ($userList as $u) {
-                        $scr = ltrim($u['username'] ?? $u['screen_name'] ?? $u['author']['scr_name'] ?? $u['name'] ?? '', '@');
-                        if (!$scr) continue;
-                        $displayName = OfflineDateFallbackService::cleanText((string) ($u['name'] ?? $u['author']['name'] ?? $scr)) ?: $scr;
-                        $followers   = (int)($u['followers'] ?? $u['followers_count'] ?? $u['author']['flw_cnt'] ?? 0);
-                        $retweets    = (int)($u['retweets'] ?? $u['rt'] ?? 0);
-                        $replies     = (int)($u['replies'] ?? $u['reply_cnt'] ?? 0);
-                        $total       = (int)($u['engagement'] ?? ($retweets + $replies));
-                        $profileImg  = $u['profile_image_url'] ?? $u['avatar_url'] ?? '';
-                        if (!$profileImg || str_contains($profileImg, 'pbs.twimg.com') || str_contains($profileImg, '/external') || str_contains($profileImg, 'twitteravatar')) {
-                            $profileImg = "https://unavatar.io/twitter/{$scr}";
-                        }
-
-                        $influencers[] = [
-                            'author_id'        => (string)($u['id'] ?? uniqid()),
-                            'total'            => $total,
-                            'retweets'         => $retweets,
-                            'replies'          => $replies,
-                            'name'             => $displayName,
-                            'screen_name'      => $scr,
-                            'followers_count'  => $followers,
-                            'friends_count'    => (int)($u['following'] ?? 0),
-                            'statuses_count'   => (int)($u['posts'] ?? 0),
-                            'favourites_count' => (int)($u['favourites_count'] ?? 0),
-                            'listed_count'     => (int)($u['listed_count'] ?? 0),
-                            'verified'         => $followers > 500000,
-                            'verified_type'    => $followers > 1000000 ? 'blue' : '',
-                            'description'      => OfflineDateFallbackService::cleanText((string) ($u['description'] ?? "Official account of {$displayName}")),
-                            'location'         => $u['location'] ?? 'Indonesia',
-                            'profile_image'    => $profileImg,
-                            'profile_banner'   => '',
-                            'created_at'       => $u['created_at'] ?? '',
-                            'profile_url'      => 'https://twitter.com/' . $scr,
-                        ];
-                    }
+                // Fallback: derive from real tweet engagement in DB if list is still empty (never copy most_active_users)
+                if (empty($influencers) && !$skipOverride) {
+                    $influencers = OfflineDateFallbackService::getTopInfluencersFromTweetSnapshots((int)$projectId, $startDate, $endDate, 200);
                 }
 
                 // Sort berdasarkan tab
                 if ($sub === 'rt_all') {
-                    usort($influencers, fn($a, $b) => $b['retweets'] - $a['retweets']);
+                    usort($influencers, fn($a, $b) => $b['retweets'] <=> $a['retweets']);
                 } else {
-                    usort($influencers, fn($a, $b) => $b['total'] - $a['total']);
+                    usort($influencers, fn($a, $b) => $b['total'] <=> $a['total']);
                 }
 
-                if (!empty($influencers)) {
+                if ($fromLiveApi && !empty($influencers)) {
                     ProjectApiSnapshot::storeSnapshot((int)$projectId, 'twit', 'top_influencers', $startDate, $endDate, $influencers);
                 }
 
