@@ -462,9 +462,9 @@
     </div>
   </div>
 
-  {{-- Weekday + Hour --}}
+  {{-- Weekday (Full Width; Sentiments by Hour disembunyikan karena tidak ada API per jam) --}}
   <div class="row g-3 mb-3">
-    <div class="col-lg-6 col-12">
+    <div class="col-12">
       <div class="card h-100" style="animation:fadeUp .38s ease-out .58s both;">
         <div id="card-export-weekday">
         <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
@@ -494,6 +494,8 @@
         </div>
       </div>
     </div>
+    {{-- Sentiments by Hour disembunyikan (tidak ada endpoint API per jam di MediaKernels) --}}
+    {{--
     <div class="col-lg-6 col-12">
       <div class="card h-100" style="animation:fadeUp .38s ease-out .62s both;">
         <div id="card-export-hour">
@@ -524,6 +526,7 @@
         </div>
       </div>
     </div>
+    --}}
   </div>
 
   </div>{{-- /exportPage2 --}}
@@ -1138,7 +1141,9 @@
       const hTot = hNeg.map((n, i) => n + (hPos[i]||0) + (hNeu[i]||0));
 
       renderTimeChart('chWeekday','skWeekday', SNTData.weekday?.weekdays||[], wNeg, wPos, wNeu, wTot, false);
-      renderTimeChart('chHour','skHour', SNTData.hour?.hours||[], hNeg, hPos, hNeu, hTot, true);
+      if (document.getElementById('chHour')) {
+        renderTimeChart('chHour','skHour', SNTData.hour?.hours||[], hNeg, hPos, hNeu, hTot, true);
+      }
     }
 
     function renderTimeChart(domId, skelId, labels, negData, posData, neuData, totals, isHour = false) {
