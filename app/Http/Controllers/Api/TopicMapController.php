@@ -114,10 +114,10 @@ class TopicMapController extends Controller
                 return response()->json(['error' => 'project_id required'], 400);
             }
 
-            $cacheKey = "mk:topic_map:v5:" . md5("{$projectId}_{$media}_{$startDate}_{$endDate}_{$startTime}_{$endTime}");
+            $cacheKey = "mk:topic_map:v6:" . md5("{$projectId}_{$media}_{$startDate}_{$endDate}_{$startTime}_{$endTime}");
 
             $topics = Cache::remember($cacheKey, 1800, function () use ($projectId, $media, $startDate, $startTime, $endDate, $endTime) {
-                // Mode khusus News (dipakai oleh News -> Topic Map): pakai snapshot asli news_word_cloud
+                // Mode khusus News (dipakai oleh News -> Topic Map): prioritaskan snapshot asli DE topic_map
                 if ($media === 'doc' || $media === 'news') {
                     $newsTopics = $this->buildNewsTopicMapTopics($projectId, $startDate, $endDate);
                     $newsTopics = $this->mergeTopics($newsTopics);
@@ -250,9 +250,22 @@ class TopicMapController extends Controller
 
             $key = mb_strtolower($name, 'UTF-8');
             if (!isset($merged[$key])) {
-                $merged[$key] = ['name' => $name, 'count' => $cnt];
+                $item = ['name' => $name, 'count' => $cnt];
+                if (!empty($t['headline']))  $item['headline']  = $t['headline'];
+                if (!empty($t['publisher'])) $item['publisher'] = $t['publisher'];
+                if (!empty($t['date']))      $item['date']      = $t['date'];
+                $merged[$key] = $item;
             } else {
                 $merged[$key]['count'] += $cnt;
+                if (empty($merged[$key]['headline']) && !empty($t['headline'])) {
+                    $merged[$key]['headline'] = $t['headline'];
+                }
+                if (empty($merged[$key]['publisher']) && !empty($t['publisher'])) {
+                    $merged[$key]['publisher'] = $t['publisher'];
+                }
+                if (empty($merged[$key]['date']) && !empty($t['date'])) {
+                    $merged[$key]['date'] = $t['date'];
+                }
                 // Prefer non-all-lowercase spelling when merging duplicates
                 if ($merged[$key]['name'] === $key && $name !== $key) {
                     $merged[$key]['name'] = $name;
@@ -370,6 +383,43 @@ class TopicMapController extends Controller
      */
     private function buildNewsTopicMapTopics(int $projectId, string $startDate, string $endDate): array
     {
+        // 1. Prioritaskan snapshot asli DroneEmprit News Topic Map (news|topic_map)
+        $tmSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'news', 'topic_map', $startDate, $endDate);
+        if (is_array($tmSnap) && !empty($tmSnap)) {
+            $clusters = $tmSnap['data'] ?? $tmSnap;
+            if (is_array($clusters)) {
+                $out = [];
+                foreach ($clusters as $c) {
+                    if (!is_array($c)) continue;
+                    $name = trim((string) ($c['cluster'] ?? $c['name'] ?? $c['topic'] ?? ''));
+                    $cnt  = (int) ($c['count'] ?? $c['num_articles'] ?? $c['size'] ?? 0);
+                    if ($name === '' || $cnt <= 0) continue;
+                    $out[] = [
+                        'name'      => $this->repairUtf8Text($name),
+                        'count'     => $cnt,
+                        'headline'  => !empty($c['headline']) ? $this->repairUtf8Text((string) $c['headline']) : '',
+                        'publisher' => (string) ($c['publisher'] ?? ''),
+                        'date'      => (string) ($c['date'] ?? ''),
+                    ];
+                }
+                if (!empty($out)) {
+                    return $out;
+                }
+            }
+        }
+
+        // 2. Coba live MediaKernels /topic_map/ jika tersedia (untuk bulan di luar snapshot DB)
+        try {
+            $liveTm = $this->mkClient->topicMap((string) $projectId, 'doc', $startDate, $endDate, 0, 23);
+            $parsedLive = $this->parseRawTopics($liveTm);
+            if (!empty($parsedLive)) {
+                ProjectApiSnapshot::storeSnapshot($projectId, 'news', 'topic_map', $startDate, $endDate, $parsedLive);
+                return $parsedLive;
+            }
+        } catch (\Throwable $e) {
+            // Silent fallback to word_cloud snapshot if API offline
+        }
+
         $newsWcSnap = ProjectApiSnapshot::findSnapshotForQuery($projectId, 'news', 'news_word_cloud_2', $startDate, $endDate)
                    ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'news', 'news_word_cloud_0', $startDate, $endDate)
                    ?? ProjectApiSnapshot::findSnapshotForQuery($projectId, 'news', 'news_word_cloud_1', $startDate, $endDate);

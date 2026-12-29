@@ -242,11 +242,9 @@
                         <li class="pc-item {{ request()->routeIs('mk.news.timeline') ? 'active' : '' }}">
                             <a class="pc-link" href="{{ route('mk.news.timeline') }}{{ $qs }}">Mention</a>
                         </li>
-                        @if(false)
                         <li class="pc-item {{ request()->routeIs('mk.news.topic-map') ? 'active' : '' }}">
                             <a class="pc-link" href="{{ route('mk.news.topic-map') }}{{ $qs }}">Topic Map</a>
                         </li>
-                        @endif
                         <li class="pc-item {{ request()->routeIs('mk.news.ai-analysis') ? 'active' : '' }}">
                             <a class="pc-link" href="{{ route('mk.news.ai-analysis') }}{{ $qs }}">AI Analysis</a>
                         </li>

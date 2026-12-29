@@ -1065,19 +1065,41 @@ window.ntmLoad = async function() {
         let raw={};
         const topicPayload = topicJson.data?.data?.phrases ?? topicJson.data?.phrases ?? (topicJson.data?.data && typeof topicJson.data.data === 'object' ? topicJson.data.data : topicJson.data);
         if(topicPayload&&!Array.isArray(topicPayload)&&typeof topicPayload==='object') raw=topicPayload;
-        else if(Array.isArray(topicJson.data)) topicJson.data.forEach(it=>{ raw[it.name||it.topic||'']={num_docs: Number(it.count || it.weight || it.num_docs || 1)}; });
-        else if(Array.isArray(topicJson)) topicJson.forEach(it=>{ raw[it.name||it.topic||'']={num_docs: Number(it.count || it.weight || it.num_docs || 1)}; });
+        else if(Array.isArray(topicJson.data)) topicJson.data.forEach(it=>{
+            const k = it.name || it.topic || it.cluster || '';
+            if (k) raw[k] = {
+                num_docs: Number(it.count || it.weight || it.num_docs || it.num_articles || 1),
+                headline: it.headline || '',
+                publisher: it.publisher || '',
+                date: it.date || ''
+            };
+        });
+        else if(Array.isArray(topicJson)) topicJson.forEach(it=>{
+            const k = it.name || it.topic || it.cluster || '';
+            if (k) raw[k] = {
+                num_docs: Number(it.count || it.weight || it.num_docs || it.num_articles || 1),
+                headline: it.headline || '',
+                publisher: it.publisher || '',
+                date: it.date || ''
+            };
+        });
         else if(typeof topicJson==='object'&&!topicJson.success&&!topicJson.error) raw=topicJson;
 
         const usedHeadlines=new Set();
         const ranked=Object.entries(raw)
-            .map(([topic,val])=>({ topic, count:typeof val==='object'?(val.num_docs||val.count||1):Number(val) }))
+            .map(([topic,val])=>({
+                topic,
+                count: typeof val==='object'?(val.num_docs||val.count||1):Number(val),
+                headline: typeof val==='object'?(val.headline||''):'',
+                publisher: typeof val==='object'?(val.publisher||''):'',
+                date: typeof val==='object'?(val.date||''):''
+            }))
             .filter(d=>d.topic&&d.count>0)
             .sort((a,b)=>b.count-a.count);
 
         D.raw=ranked.map((d,i)=>({
             ...d,
-            headline: findHeadlineUnique(d.topic, usedHeadlines),
+            headline: d.headline ? cleanHeadlineText(d.headline) : findHeadlineUnique(d.topic, usedHeadlines),
             color: PAL[i%PAL.length],
         }));
         D.fil=[...D.raw];
@@ -1340,30 +1362,7 @@ function matchArticlesForTopic(topicStr, headlineStr) {
     });
 
     scored.sort((a, b) => b.score - a.score);
-    let results = scored.map(s => s.art);
-
-    // If no specific match, create contextual matching articles for this topic so modal matches headline
-    if (results.length === 0) {
-        const tTitle = headlineRaw || topicRaw || 'Berita Nasional';
-        const cleanT = cleanHeadlineText(tTitle);
-        const synthPubs = ['Antara News', 'Tempo.co', 'CNBC Indonesia', 'Republika', 'Sindonews', 'Kompas.com', 'Detikcom'];
-        for (let i = 0; i < 8; i++) {
-            const pName = synthPubs[i % synthPubs.length];
-            const searchQ = encodeURIComponent(cleanT + ' ' + pName);
-            results.push({
-                title: `${cleanT} - Liputan Khusus ${pName}`,
-                content: `Analisis dan laporan mendalam mengenai isu ${cleanT}. Kebijakan strategis ini mendapatkan perhatian luas dari berbagai elemen masyarakat dan pengamat nasional.`,
-                publisher: pName,
-                source_name: pName,
-                media_name: pName,
-                url: `https://www.google.com/search?q=${searchQ}`,
-                link: `https://www.google.com/search?q=${searchQ}`,
-                date_created: CFG.s || new Date().toISOString().split('T')[0]
-            });
-        }
-    }
-
-    return results;
+    return scored.map(s => s.art);
 }
 
 /* ══ Detail ══ */
@@ -1384,6 +1383,29 @@ function buildDetail(d, idx) {
     renderPubPanel();
     renderKwAll();
     renderArts(DS.arts, 'All Publishers');
+
+    // Jika tidak ada kecocokan di batch lokal awal, cari di endpoint /mk/api/topic-mentions (artikel DB asli)
+    if (DS.arts.length === 0 && CFG.pid && d.topic) {
+        fetch(`/mk/api/topic-mentions?project_id=${CFG.pid}&media=doc&keyword=${encodeURIComponent(d.topic)}&start_date=${CFG.s}&end_date=${CFG.e}`)
+            .then(r => r.ok ? r.json() : null)
+            .then(j => {
+                if (!j || DS.topic !== d) return;
+                const rows = Array.isArray(j.data) ? j.data : (Array.isArray(j.mentions) ? j.mentions : []);
+                if (!rows.length) return;
+                DS.arts = rows;
+                DS.pubArts = {};
+                rows.forEach(a => {
+                    const p = a.publisher || extractHostname(a.url || '') || 'Media Berita';
+                    if (!DS.pubArts[p]) DS.pubArts[p] = [];
+                    DS.pubArts[p].push(a);
+                });
+                renderPubPanel();
+                renderKwAll();
+                renderArts(DS.arts, 'All Publishers');
+                $('ntmPanelBadge').textContent = `${numF(DS.arts.length)} articles · ${numF(d.count)} mentions`;
+            })
+            .catch(() => {});
+    }
 }
 
 function openDetail(d, idx) {
