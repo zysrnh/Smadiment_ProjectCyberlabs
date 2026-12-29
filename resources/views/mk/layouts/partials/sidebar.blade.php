@@ -22,9 +22,9 @@
 }
 .pc-sidebar .m-header .sidebar-logo {
     width: 100%;
-    max-width: 236px;
+    max-width: px;
     height: auto;
-    max-height: 86px;
+    max-height: 200px;
     object-fit: contain;
     display: block;
     transition: opacity .2s ease;
