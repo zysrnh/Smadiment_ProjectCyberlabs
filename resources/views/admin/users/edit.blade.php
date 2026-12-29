@@ -8,15 +8,9 @@
 <div class="top-bar">
   <div class="page-title">
     <h2>Edit User</h2>
-    <p class="page-subtitle">Update user information and project access</p>
+    <p class="page-subtitle">Update user information, subscription access, and projects</p>
   </div>
-  <a href="{{ route('admin.users.index') }}" class="btn-back">
-    <svg viewBox="0 0 24 24" style="width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 2;">
-      <line x1="19" y1="12" x2="5" y2="12"/>
-      <polyline points="12 19 5 12 12 5"/>
-    </svg>
-    Back to Users
-  </a>
+  <a href="{{ route('admin.users.index') }}" class="btn-back">Back to Users</a>
 </div>
 
 <!-- Form Section -->
@@ -25,155 +19,161 @@
     <h3 class="section-title">User Information</h3>
   </div>
   <div class="section-body">
-    
+
     <form method="POST" action="{{ route('admin.users.update', $user) }}" class="user-form" id="editUserForm">
       @csrf
       @method('PUT')
-      
+
       <!-- Name Field -->
       <div class="form-group">
         <label for="name" class="form-label">Username</label>
-        <input 
-          type="text" 
-          id="name" 
-          name="name" 
-          class="form-input @error('name') is-invalid @enderror" 
-          value="{{ old('name', $user->name) }}" 
-          required 
+        <input
+          type="text"
+          id="name"
+          name="name"
+          class="form-input @error('name') is-invalid @enderror"
+          value="{{ old('name', $user->name) }}"
+          required
           autofocus
           placeholder="Enter username"
         >
         @error('name')
-        <span class="error-message">{{ $message }}</span>
+          <span class="error-message">{{ $message }}</span>
         @enderror
       </div>
-      
+
       <!-- Email Field -->
       <div class="form-group">
         <label for="email" class="form-label">Email Address</label>
-        <input 
-          type="email" 
-          id="email" 
-          name="email" 
-          class="form-input @error('email') is-invalid @enderror" 
-          value="{{ old('email', $user->email) }}" 
+        <input
+          type="email"
+          id="email"
+          name="email"
+          class="form-input @error('email') is-invalid @enderror"
+          value="{{ old('email', $user->email) }}"
           required
           placeholder="user@smadiment.com"
         >
         @error('email')
-        <span class="error-message">{{ $message }}</span>
+          <span class="error-message">{{ $message }}</span>
         @enderror
       </div>
-      
+
       <!-- Reset Password Section -->
       <div class="form-group">
         <label class="checkbox-label" id="resetPasswordLabel">
-          <input 
-            type="checkbox" 
-            name="reset_password" 
+          <input
+            type="checkbox"
+            name="reset_password"
             id="reset_password"
-            value="1" 
+            value="1"
             {{ old('reset_password') ? 'checked' : '' }}
             onchange="togglePasswordPreview()"
           >
           <span class="checkbox-text">
             <strong>Reset Password</strong>
-            <small>Generate a new password for this user based on their username</small>
+            <small>Centang untuk mengganti password user (minimal 8 karakter, sinkron 100% saat disimpan)</small>
           </span>
         </label>
-        
-        <!-- Password Preview (shown when checkbox is checked) -->
-        <div id="passwordPreviewBox" style="display: none; margin-top: 12px;">
+
+        <div id="passwordPreviewBox" style="display: none; margin-top: 10px;">
           <div class="password-preview-wrapper">
-            <input 
-              type="text" 
-              id="passwordPreview" 
-              class="form-input password-preview-input" 
-              readonly
-              placeholder="Password will be generated..."
+            <input
+              type="text"
+              id="passwordPreview"
+              name="password"
+              minlength="8"
+              class="form-input password-preview-input @error('password') is-invalid @enderror"
+              value="{{ old('password') }}"
+              placeholder="New strong password (min. 8 chars)"
             >
-            <button type="button" class="btn-copy-password" onclick="copyGeneratedPassword()" id="copyPasswordBtn">
-              <svg viewBox="0 0 24 24" style="width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 2;">
-                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
-                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
-              </svg>
-              Copy
-            </button>
+            <button type="button" class="btn-secondary-sm" onclick="regenerateResetPassword()">Generate</button>
+            <button type="button" class="btn-copy-password" onclick="copyGeneratedPassword()" id="copyPasswordBtn">Copy</button>
           </div>
-          <small class="form-hint password-hint">
-            <svg viewBox="0 0 24 24" style="width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 2;">
-              <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
-              <line x1="12" y1="9" x2="12" y2="13"/>
-              <line x1="12" y1="17" x2="12.01" y2="17"/>
-            </svg>
-            <strong>Important!</strong> This password will be shown to you after saving. Make sure to save it.
-          </small>
+          @error('password')
+            <span class="error-message">{{ $message }}</span>
+          @enderror
+          <small class="form-hint">Password ini yang akan langsung tersimpan saat klik Update User.</small>
         </div>
       </div>
 
-      <!-- Subscription & Trial -->
-        <div class="form-group-row">
-          <div class="flex-1">
-            <label for="trial_ends_at" class="form-label">Trial Ends At</label>
-            <input 
-              type="date" 
-              id="trial_ends_at" 
-              name="trial_ends_at" 
-              class="form-input @error('trial_ends_at') is-invalid @enderror" 
-              value="{{ old('trial_ends_at', $user->trial_ends_at ? $user->trial_ends_at->format('Y-m-d') : '') }}"
-            >
-            <div class="quick-select-days mt-2">
-              <button type="button" class="btn-quick-day" onclick="addMonths(1)">+1 Month</button>
-              <button type="button" class="btn-quick-day" onclick="addMonths(2)">+2 Months</button>
-              <button type="button" class="btn-quick-day" onclick="addMonths(3)">+3 Months</button>
-            </div>
-            @error('trial_ends_at')
-            <span class="error-message">{{ $message }}</span>
-            @enderror
-            <small class="form-hint">Date when the user's trial access expires</small>
-          </div>
-          <div class="flex-1">
-            <label for="notice_days" class="form-label">Notice Reminder</label>
-            @php
-              $currentNoticeDays = 7; // Default
-              if($user->trial_ends_at && $user->subscription_notice_at) {
-                  $currentNoticeDays = $user->subscription_notice_at->diffInDays($user->trial_ends_at);
-              }
-            @endphp
-            <select name="notice_days" id="notice_days" class="form-input @error('notice_days') is-invalid @enderror">
-              <option value="7" {{ old('notice_days', $currentNoticeDays) == 7 ? 'selected' : '' }}>1 Week Before (Default)</option>
-              <option value="30" {{ old('notice_days', $currentNoticeDays) == 30 ? 'selected' : '' }}>1 Month Before</option>
-              <option value="1" {{ old('notice_days', $currentNoticeDays) == 1 ? 'selected' : '' }}>1 Day Before</option>
-            </select>
-            @error('notice_days')
-            <span class="error-message">{{ $message }}</span>
-            @enderror
-            <small class="form-hint">When to show expiration warning in user's header</small>
-          </div>
+      <!-- Access Type & Subscription -->
+      @php
+        $defaultAccess = old('access_type', $user->trial_ends_at ? 'trial' : 'permanent');
+        $currentNoticeDays = 7;
+        if ($user->trial_ends_at && $user->subscription_notice_at) {
+            $currentNoticeDays = $user->subscription_notice_at->diffInDays($user->trial_ends_at);
+        }
+      @endphp
+
+      <div class="form-group">
+        <label class="form-label">Access Type</label>
+        <div class="access-toggle">
+          <label class="radio-card">
+            <input type="radio" name="access_type" value="trial" {{ $defaultAccess === 'trial' ? 'checked' : '' }} onchange="toggleEditAccessFields()">
+            <span>Trial / Timed Subscription</span>
+          </label>
+          <label class="radio-card">
+            <input type="radio" name="access_type" value="permanent" {{ $defaultAccess === 'permanent' ? 'checked' : '' }} onchange="toggleEditAccessFields()">
+            <span>Permanent (Unlimited)</span>
+          </label>
         </div>
-      
+      </div>
+
+      <div class="form-group-row" id="editTrialFieldsRow">
+        <div class="flex-1">
+          <label for="trial_ends_at" class="form-label">Trial Ends At</label>
+          <input
+            type="date"
+            id="trial_ends_at"
+            name="trial_ends_at"
+            class="form-input @error('trial_ends_at') is-invalid @enderror"
+            value="{{ old('trial_ends_at', $user->trial_ends_at ? $user->trial_ends_at->format('Y-m-d') : '') }}"
+          >
+          <div class="quick-select-days">
+            <button type="button" class="btn-quick-day" onclick="addMonths(1)">+1 Month</button>
+            <button type="button" class="btn-quick-day" onclick="addMonths(2)">+2 Months</button>
+            <button type="button" class="btn-quick-day" onclick="addMonths(3)">+3 Months</button>
+          </div>
+          @error('trial_ends_at')
+            <span class="error-message">{{ $message }}</span>
+          @enderror
+        </div>
+        <div class="flex-1">
+          <label for="notice_days" class="form-label">Notice Reminder</label>
+          <select name="notice_days" id="notice_days" class="form-input @error('notice_days') is-invalid @enderror">
+            <option value="7" {{ old('notice_days', $currentNoticeDays) == 7 ? 'selected' : '' }}>1 Week Before (Default)</option>
+            <option value="30" {{ old('notice_days', $currentNoticeDays) == 30 ? 'selected' : '' }}>1 Month Before</option>
+            <option value="1" {{ old('notice_days', $currentNoticeDays) == 1 ? 'selected' : '' }}>1 Day Before</option>
+          </select>
+          @error('notice_days')
+            <span class="error-message">{{ $message }}</span>
+          @enderror
+        </div>
+      </div>
+
       <!-- Project Assignment -->
       <div class="form-group">
         <label class="form-label">Assign Projects</label>
         <p class="form-description">Select which projects this user can access</p>
-        
+
         @error('projects')
-        <span class="error-message">{{ $message }}</span>
+          <span class="error-message">{{ $message }}</span>
         @enderror
-        
+
         <div class="projects-grid">
           @forelse($projects as $project)
           <label class="project-checkbox-card">
-            <input 
-              type="checkbox" 
-              name="projects[]" 
+            <input
+              type="checkbox"
+              name="projects[]"
               value="{{ $project['id'] }}"
               {{ in_array($project['id'], old('projects', $assignedProjectIds)) ? 'checked' : '' }}
             >
             <div class="project-checkbox-content">
               <div class="project-checkbox-header">
                 <span class="project-checkbox-icon">
-                  <svg viewBox="0 0 24 24" style="width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 2;">
+                  <svg viewBox="0 0 24 24" style="width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 2;">
                     <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
                   </svg>
                 </span>
@@ -183,33 +183,26 @@
                 </div>
               </div>
               <div class="checkbox-indicator">
-                <svg viewBox="0 0 24 24" style="width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 3;">
+                <svg viewBox="0 0 24 24" style="width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 3;">
                   <polyline points="20 6 9 17 4 12"/>
                 </svg>
               </div>
             </div>
           </label>
           @empty
-          <p class="no-projects-message">No projects available</p>
+            <p class="no-projects-message">No projects available</p>
           @endforelse
         </div>
       </div>
-      
+
       <!-- Submit Button -->
       <div class="form-actions">
-        <button type="submit" class="btn-submit">
-          <svg viewBox="0 0 24 24" style="width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 2;">
-            <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/>
-            <polyline points="17 21 17 13 7 13 7 21"/>
-            <polyline points="7 3 7 8 15 8"/>
-          </svg>
-          Update User
-        </button>
+        <button type="submit" class="btn-submit">Update User</button>
         <a href="{{ route('admin.users.index') }}" class="btn-cancel">Cancel</a>
       </div>
-      
+
     </form>
-    
+
   </div>
 </div>
 
@@ -218,482 +211,315 @@
 @section('styles')
 <style>
 .btn-back {
-  padding: 12px 20px;
-  background: var(--light-gray);
-  color: var(--dark-blue);
-  border: none;
-  border-radius: 10px;
-  font-family: 'Poppins', sans-serif;
-  font-size: 14px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: all 0.2s;
+  padding: 9px 16px;
+  background: #FFFFFF;
+  color: #334155;
+  border: 1px solid #CBD5E1;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
   text-decoration: none;
-  display: flex;
-  align-items: center;
-  gap: 8px;
 }
 
-.btn-back:hover {
-  background: var(--dark-blue);
-  color: var(--white);
-}
+.btn-back:hover { background: #F1F5F9; }
 
-.user-form {
-  max-width: 800px;
-}
-
-.form-group {
-  margin-bottom: 28px;
-}
-
-.form-group-row {
-  display: flex;
-  gap: 20px;
-  margin-bottom: 28px;
-}
-
-.flex-1 {
-  flex: 1;
-}
+.user-form { max-width: 780px; }
+.form-group { margin-bottom: 22px; }
+.form-group-row { display: flex; gap: 16px; margin-bottom: 22px; }
+.flex-1 { flex: 1; }
 
 .form-label {
   display: block;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 700;
-  color: var(--dark-blue);
-  margin-bottom: 8px;
+  color: #0F172A;
+  margin-bottom: 6px;
 }
 
 .form-description {
-  font-size: 13px;
-  color: #6B7280;
-  margin-bottom: 12px;
+  font-size: 12px;
+  color: #64748B;
+  margin-bottom: 10px;
 }
 
 .form-input {
   width: 100%;
-  padding: 12px 16px;
-  border: 2px solid var(--light-gray);
-  border-radius: 10px;
-  font-family: 'Poppins', sans-serif;
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--dark-blue);
-  transition: all 0.2s;
-}
-
-.quick-select-days {
-  display: flex;
-  gap: 8px;
-  margin-top: 8px;
-}
-
-.btn-quick-day {
-  padding: 6px 12px;
-  background: #f1f5f9;
-  border: 1.5px solid #e2e8f0;
+  padding: 10px 12px;
+  border: 1px solid #CBD5E1;
   border-radius: 6px;
-  font-size: 11px;
-  font-weight: 700;
-  color: #475569;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.btn-quick-day:hover {
-  background: var(--primary-green);
-  color: #fff;
-  border-color: var(--primary-green);
-}
-
-.form-input:focus {
+  font-family: 'Poppins', sans-serif;
+  font-size: 13px;
+  color: #0F172A;
+  background: #FFFFFF;
   outline: none;
-  border-color: var(--primary-green);
-  box-shadow: 0 0 0 3px rgba(3, 128, 71, 0.1);
 }
 
-.form-input.is-invalid {
-  border-color: #DC2626;
-}
-
-.error-message {
-  display: block;
-  color: #DC2626;
-  font-size: 12px;
-  font-weight: 600;
-  margin-top: 6px;
-}
+.form-input:focus { border-color: var(--primary-green); }
+.form-input.is-invalid { border-color: #DC2626; }
 
 .checkbox-label {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid #CBD5E1;
+  border-radius: 6px;
   cursor: pointer;
-  padding: 16px;
-  background: #FFF3CD;
-  border: 2px solid #FFE69C;
-  border-radius: 10px;
-  transition: all 0.2s;
+  background: #F8FAFC;
 }
 
-.checkbox-label:hover {
-  background: #FEF3C7;
-  border-color: #FCD34D;
-}
-
-.checkbox-label input[type="checkbox"] {
-  width: 20px;
-  height: 20px;
-  cursor: pointer;
-  flex-shrink: 0;
-  margin-top: 2px;
+.checkbox-label input {
+  margin-top: 3px;
+  width: 16px;
+  height: 16px;
 }
 
 .checkbox-text {
-  flex: 1;
-}
-
-.checkbox-text strong {
-  display: block;
-  font-size: 14px;
-  font-weight: 700;
-  color: #92400E;
-  margin-bottom: 4px;
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+  color: #0F172A;
 }
 
 .checkbox-text small {
-  display: block;
   font-size: 12px;
-  color: #78350F;
+  color: #64748B;
 }
 
-/* Password Preview */
 .password-preview-wrapper {
   display: flex;
   gap: 8px;
-  align-items: stretch;
+  align-items: center;
 }
 
 .password-preview-input {
-  flex: 1;
-  font-family: 'Courier New', monospace;
+  font-family: Consolas, monospace;
   font-weight: 600;
-  letter-spacing: 1px;
-  background: #FAFBFC !important;
-  border-color: var(--primary-green) !important;
 }
 
-.form-hint {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+.btn-secondary-sm, .btn-copy-password {
+  padding: 10px 14px;
+  border-radius: 6px;
+  font-family: 'Poppins', sans-serif;
   font-size: 12px;
-  color: #6B7280;
-  margin-top: 6px;
-}
-
-.password-hint {
-  color: #92400E;
-  background: #FEF3C7;
-  padding: 8px 12px;
-  border-radius: 8px;
-  border: 1px solid #FCD34D;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  border: 1px solid #CBD5E1;
+  background: #F8FAFC;
+  color: #0F172A;
 }
 
 .btn-copy-password {
-  padding: 12px 16px;
-  background: #DBEAFE;
-  color: #1E40AF;
-  border: none;
-  border-radius: 10px;
-  font-family: 'Poppins', sans-serif;
-  font-size: 13px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: all 0.2s;
+  background: #0F172A;
+  border-color: #0F172A;
+  color: #FFFFFF;
+}
+
+.form-hint {
+  display: block;
+  margin-top: 6px;
+  font-size: 12px;
+  color: #64748B;
+}
+
+.error-message {
+  display: block;
+  margin-top: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #DC2626;
+}
+
+.access-toggle {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.radio-card {
   display: flex;
   align-items: center;
   gap: 8px;
-  white-space: nowrap;
+  padding: 9px 14px;
+  border: 1px solid #CBD5E1;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #0F172A;
+  cursor: pointer;
+  background: #FFFFFF;
 }
 
-.btn-copy-password:hover {
-  background: #1E40AF;
-  color: var(--white);
+.quick-select-days {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+
+.btn-quick-day {
+  padding: 5px 10px;
+  border: 1px solid #CBD5E1;
+  background: #F8FAFC;
+  border-radius: 4px;
+  font-family: 'Poppins', sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+  color: #334155;
+  cursor: pointer;
+}
+
+.btn-quick-day:hover {
+  border-color: var(--primary-green);
+  color: var(--primary-green);
 }
 
 .projects-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
   gap: 12px;
 }
 
-.project-checkbox-card {
-  position: relative;
-  display: block;
-  cursor: pointer;
-}
-
-.project-checkbox-card input[type="checkbox"] {
-  position: absolute;
-  opacity: 0;
-  width: 0;
-  height: 0;
-}
+.project-checkbox-card { display: block; cursor: pointer; }
+.project-checkbox-card input { display: none; }
 
 .project-checkbox-content {
-  padding: 16px;
-  border: 2px solid var(--light-gray);
-  border-radius: 12px;
-  background: var(--white);
-  transition: all 0.2s;
+  padding: 12px 14px;
+  border: 1px solid #CBD5E1;
+  border-radius: 6px;
+  background: #FFFFFF;
   display: flex;
-  justify-content: space-between;
   align-items: center;
+  justify-content: space-between;
+  gap: 10px;
 }
 
-.project-checkbox-card:hover .project-checkbox-content {
+.project-checkbox-card input:checked + .project-checkbox-content {
   border-color: var(--primary-green);
   background: #F0FDF4;
 }
 
-.project-checkbox-card input:checked ~ .project-checkbox-content {
-  border-color: var(--primary-green);
-  background: #DCFCE7;
-}
-
-.project-checkbox-header {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.project-checkbox-icon {
-  width: 40px;
-  height: 40px;
-  background: var(--light-gray);
-  border-radius: 10px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--primary-green);
-  flex-shrink: 0;
-}
-
-.project-checkbox-name {
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--dark-blue);
-  margin-bottom: 2px;
-}
-
-.project-checkbox-id {
-  font-size: 11px;
-  font-weight: 600;
-  color: #6B7280;
-}
+.project-checkbox-header { display: flex; align-items: center; gap: 10px; }
+.project-checkbox-icon { color: var(--primary-green); display: flex; }
+.project-checkbox-name { font-size: 13px; font-weight: 700; color: #0F172A; }
+.project-checkbox-id { font-size: 11px; color: #64748B; }
 
 .checkbox-indicator {
-  width: 24px;
-  height: 24px;
-  border: 2px solid var(--light-gray);
-  border-radius: 6px;
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  border: 1px solid #CBD5E1;
   display: flex;
   align-items: center;
   justify-content: center;
   color: transparent;
-  transition: all 0.2s;
-  flex-shrink: 0;
 }
 
-.project-checkbox-card input:checked ~ .project-checkbox-content .checkbox-indicator {
+.project-checkbox-card input:checked + .project-checkbox-content .checkbox-indicator {
   background: var(--primary-green);
   border-color: var(--primary-green);
-  color: var(--white);
+  color: #FFFFFF;
 }
 
-.no-projects-message {
-  color: #9CA3AF;
-  font-style: italic;
-  text-align: center;
-  padding: 40px;
-}
-
-.form-actions {
-  display: flex;
-  gap: 12px;
-  margin-top: 32px;
-  padding-top: 24px;
-  border-top: 2px solid var(--light-gray);
-}
+.form-actions { display: flex; gap: 10px; padding-top: 8px; }
 
 .btn-submit {
-  flex: 1;
-  padding: 14px 24px;
+  padding: 10px 22px;
   background: var(--primary-green);
-  color: var(--white);
+  color: #FFFFFF;
   border: none;
-  border-radius: 10px;
+  border-radius: 6px;
   font-family: 'Poppins', sans-serif;
-  font-size: 14px;
-  font-weight: 700;
+  font-size: 13px;
+  font-weight: 600;
   cursor: pointer;
-  transition: all 0.2s;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
 }
 
-.btn-submit:hover {
-  background: #025a34;
-  transform: translateY(-2px);
-}
+.btn-submit:hover { background: #025a34; }
 
 .btn-cancel {
-  padding: 14px 24px;
-  background: var(--light-gray);
-  color: var(--dark-blue);
-  border: none;
-  border-radius: 10px;
-  font-family: 'Poppins', sans-serif;
-  font-size: 14px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: all 0.2s;
+  padding: 10px 18px;
+  background: #FFFFFF;
+  color: #334155;
+  border: 1px solid #CBD5E1;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
   text-decoration: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.btn-cancel:hover {
-  background: var(--dark-blue);
-  color: var(--white);
 }
 </style>
 @endsection
 
 @section('scripts')
 <script>
-/**
- * Toggle password preview box visibility
- */
+function generateStrongPassword(length = 14) {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%';
+  const arr = new Uint32Array(length);
+  window.crypto.getRandomValues(arr);
+  return Array.from(arr, n => chars[n % chars.length]).join('');
+}
+
 function togglePasswordPreview() {
   const checkbox = document.getElementById('reset_password');
-  const previewBox = document.getElementById('passwordPreviewBox');
-  const nameInput = document.getElementById('name');
-  
+  const box = document.getElementById('passwordPreviewBox');
+  const input = document.getElementById('passwordPreview');
+
   if (checkbox.checked) {
-    previewBox.style.display = 'block';
-    generatePasswordPreview();
-  } else {
-    previewBox.style.display = 'none';
-  }
-}
-
-/**
- * Generate password preview based on username
- */
-function generatePasswordPreview() {
-  const nameInput = document.getElementById('name');
-  const passwordPreview = document.getElementById('passwordPreview');
-  
-  let username = nameInput.value.trim().toLowerCase();
-  username = username.replace(/\s+/g, '');
-  
-  if (!username) {
-    passwordPreview.value = '';
-    return;
-  }
-  
-  // Generate password sama seperti di create form
-  let password = username
-    .replace(/i/g, '1')
-    .replace(/o/g, '0')
-    .replace(/e/g, '3')
-    .replace(/a/g, '4');
-  
-  // Random uppercase (30% chance per karakter)
-  password = password.split('').map(char => {
-    return Math.random() > 0.7 ? char.toUpperCase() : char;
-  }).join('');
-  
-  const generatedPassword = `${password}_SMADIMENT`;
-  passwordPreview.value = generatedPassword;
-}
-
-/**
- * Copy generated password to clipboard
- */
-function copyGeneratedPassword() {
-  const passwordPreview = document.getElementById('passwordPreview');
-  
-  if (!passwordPreview.value) {
-    alert('No password to copy!');
-    return;
-  }
-  
-  // Copy to clipboard
-  passwordPreview.select();
-  document.execCommand('copy');
-  
-  // Visual feedback
-  const copyBtn = document.getElementById('copyPasswordBtn');
-  const originalHTML = copyBtn.innerHTML;
-  
-  copyBtn.innerHTML = `
-    <svg viewBox="0 0 24 24" style="width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 2;">
-      <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
-      <polyline points="22 4 12 14.01 9 11.01"/>
-    </svg>
-    Copied!
-  `;
-  
-  setTimeout(() => {
-    copyBtn.innerHTML = originalHTML;
-  }, 2000);
-}
-
-/**
- * Add months to the trial_ends_at date
- */
-function addMonths(numMonths) {
-  const trialEndsInput = document.getElementById('trial_ends_at');
-  let currentDate;
-  
-  if (trialEndsInput.value) {
-    currentDate = new Date(trialEndsInput.value);
-    // If current date is past, start from today
-    if (currentDate < new Date()) {
-      currentDate = new Date();
+    box.style.display = 'block';
+    input.disabled = false;
+    input.required = true;
+    if (!input.value) {
+      input.value = generateStrongPassword(14);
     }
   } else {
-    currentDate = new Date();
+    box.style.display = 'none';
+    input.disabled = true;
+    input.required = false;
   }
-  
-  currentDate.setMonth(currentDate.getMonth() + numMonths);
-  
-  // Format to YYYY-MM-DD
-  const year = currentDate.getFullYear();
-  const month = String(currentDate.getMonth() + 1).padStart(2, '0');
-  const day = String(currentDate.getDate()).padStart(2, '0');
-  
-  trialEndsInput.value = `${year}-${month}-${day}`;
 }
 
-// Auto-update password preview when username changes
-document.getElementById('name').addEventListener('input', function() {
-  const checkbox = document.getElementById('reset_password');
-  if (checkbox.checked) {
-    generatePasswordPreview();
-  }
-});
+function regenerateResetPassword() {
+  document.getElementById('passwordPreview').value = generateStrongPassword(14);
+}
 
-// Initialize on page load
-document.addEventListener('DOMContentLoaded', function() {
+function copyGeneratedPassword() {
+  const pw = document.getElementById('passwordPreview').value;
+  if (!pw) return;
+  navigator.clipboard?.writeText(pw);
+  const btn = document.getElementById('copyPasswordBtn');
+  const orig = btn.textContent;
+  btn.textContent = 'Copied!';
+  setTimeout(() => btn.textContent = orig, 1800);
+}
+
+function toggleEditAccessFields() {
+  const type = document.querySelector('input[name="access_type"]:checked')?.value || 'trial';
+  const row = document.getElementById('editTrialFieldsRow');
+  const trialInput = document.getElementById('trial_ends_at');
+  if (type === 'permanent') {
+    row.style.display = 'none';
+    trialInput.disabled = true;
+  } else {
+    row.style.display = 'flex';
+    trialInput.disabled = false;
+  }
+}
+
+function addMonths(numMonths) {
+  const trialEndsInput = document.getElementById('trial_ends_at');
+  let currentDate = trialEndsInput.value ? new Date(trialEndsInput.value) : new Date();
+  if (currentDate < new Date()) currentDate = new Date();
+  currentDate.setMonth(currentDate.getMonth() + numMonths);
+  const y = currentDate.getFullYear();
+  const m = String(currentDate.getMonth() + 1).padStart(2, '0');
+  const d = String(currentDate.getDate()).padStart(2, '0');
+  trialEndsInput.value = `${y}-${m}-${d}`;
+}
+
+document.addEventListener('DOMContentLoaded', () => {
   togglePasswordPreview();
+  toggleEditAccessFields();
 });
 </script>
 @endsection

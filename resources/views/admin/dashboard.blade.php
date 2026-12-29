@@ -55,14 +55,14 @@
     font-family: var(--font);
     font-size: 22px;
     font-weight: 800;
-    color: var(--white);
+    color: var(--dark);
     margin: 0 0 4px;
     letter-spacing: -0.3px;
   }
   .adm-title-wrap p {
     font-family: var(--font);
     font-size: 13px;
-    color: rgba(255, 255, 255, 0.75);
+    color: var(--slate-500);
     margin: 0;
     font-weight: 500;
   }
@@ -72,15 +72,15 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    background: #1B2B38;
-    border: 1px solid rgba(255, 255, 255, 0.15);
+    background: var(--white);
+    border: 1px solid var(--slate-200);
     padding: 6px 10px;
     border-radius: var(--radius);
   }
   .adm-filter-form label {
     font-size: 11px;
     font-weight: 700;
-    color: var(--slate-400);
+    color: var(--slate-500);
     text-transform: uppercase;
     letter-spacing: 0.5px;
     margin-right: 4px;
@@ -89,9 +89,9 @@
     gap: 4px;
   }
   .adm-date-input {
-    background: var(--dark-blue);
-    border: 1px solid rgba(255, 255, 255, 0.2);
-    color: var(--white);
+    background: var(--slate-50);
+    border: 1px solid var(--slate-300);
+    color: var(--dark);
     font-family: var(--font);
     font-size: 12px;
     font-weight: 600;

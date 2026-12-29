@@ -8,17 +8,32 @@
 <div class="top-bar">
   <div class="page-title">
     <h2>User Management</h2>
-    <p class="page-subtitle">Manage user accounts and project access</p>
+    <p class="page-subtitle">Manage user accounts, subscription period, and project access</p>
   </div>
-  <a href="{{ route('admin.users.create') }}" class="btn-add-user">
-    <svg viewBox="0 0 24 24" style="width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 2.5;">
-      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
-      <circle cx="9" cy="7" r="4"/>
-      <line x1="19" y1="8" x2="19" y2="14"/>
-      <line x1="22" y1="11" x2="16" y2="11"/>
-    </svg>
-    Add New User
-  </a>
+  <div class="top-actions">
+    <form method="GET" action="{{ route('admin.users.index') }}" class="search-form">
+      <input
+        type="text"
+        name="q"
+        value="{{ $search ?? '' }}"
+        placeholder="Search name or email..."
+        class="search-input"
+      >
+      <button type="submit" class="btn-search">Search</button>
+      @if(!empty($search))
+        <a href="{{ route('admin.users.index') }}" class="btn-clear">Reset</a>
+      @endif
+    </form>
+    <a href="{{ route('admin.users.create') }}" class="btn-add-user">
+      <svg viewBox="0 0 24 24" style="width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 2.5;">
+        <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
+        <circle cx="9" cy="7" r="4"/>
+        <line x1="19" y1="8" x2="19" y2="14"/>
+        <line x1="22" y1="11" x2="16" y2="11"/>
+      </svg>
+      Add New User
+    </a>
+  </div>
 </div>
 
 <!-- Success Messages -->
@@ -34,10 +49,11 @@
     <strong>{{ session('success') }}</strong>
     @if(session('generated_password'))
     <div class="password-box">
-      <p class="password-label">Important — Save this password now. It will not be shown again.</p>
+      <p class="password-label">Simpan kredensial ini sekarang — password hanya ditampilkan sekali.</p>
       <div class="password-row">
-        <span><strong>Email:</strong> {{ session('user_email') }}</span>
-        <span><strong>Password:</strong> <code>{{ session('generated_password') }}</code></span>
+        <span><strong>Email:</strong> <code>{{ session('user_email') }}</code></span>
+        <span><strong>Password:</strong> <code id="flashPassword">{{ session('generated_password') }}</code></span>
+        <button type="button" class="btn-copy-inline" onclick="copyFlashCreds(this)">Copy</button>
       </div>
     </div>
     @endif
@@ -51,17 +67,17 @@
     <h3 class="section-title">All Users</h3>
     <span class="item-count">{{ $users->total() }} users</span>
   </div>
-  <div class="section-body">
+  <div class="section-body" style="padding: 0;">
 
     @if($users->count() > 0)
     <div class="users-table-wrapper">
       <table class="users-table">
         <thead>
           <tr>
-            <th>Name</th>
+            <th>Username</th>
             <th>Email</th>
             <th>Assigned Projects</th>
-            <th>Trial Status</th>
+            <th>Access Status</th>
             <th>Created</th>
             <th>Actions</th>
           </tr>
@@ -90,8 +106,8 @@
                 @if($user->trial_ends_at)
                   @php $remaining = $user->trialRemainingDays(); @endphp
                   @if($remaining > 0)
-                    <span class="trial-badge {{ $remaining <= 3 ? 'trial-warning' : 'trial-active' }}">
-                      {{ $remaining }} Days Left
+                    <span class="trial-badge {{ $remaining <= 3 ? 'trial-warning' : 'trial-active' }}" title="Expires {{ $user->trial_ends_at->format('d M Y') }}">
+                      {{ $remaining }} Days Left ({{ $user->trial_ends_at->format('d M Y') }})
                     </span>
                   @else
                     <span class="trial-badge trial-expired">Expired</span>
@@ -105,20 +121,12 @@
             <td>
               <div class="action-buttons">
                 <a href="{{ route('admin.users.edit', $user) }}" class="btn-action btn-edit" title="Edit User">
-                  <svg viewBox="0 0 24 24" style="width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 2.5;">
-                    <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
-                    <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
-                  </svg>
                   Edit
                 </a>
-                <form method="POST" action="{{ route('admin.users.destroy', $user) }}" class="delete-form" onsubmit="return confirm('Are you sure you want to delete this user?');">
+                <form method="POST" action="{{ route('admin.users.destroy', $user) }}" class="delete-form" onsubmit="return confirm('Yakin ingin menghapus user {{ addslashes($user->name) }}?');">
                   @csrf
                   @method('DELETE')
                   <button type="submit" class="btn-action btn-delete" title="Delete User">
-                    <svg viewBox="0 0 24 24" style="width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 2.5;">
-                      <polyline points="3 6 5 6 21 6"/>
-                      <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
-                    </svg>
                     Delete
                   </button>
                 </form>
@@ -130,24 +138,16 @@
       </table>
     </div>
 
-    <!-- Pagination -->
+    @if($users->hasPages())
     <div class="pagination-wrapper">
       {{ $users->links() }}
     </div>
+    @endif
 
     @else
-    <!-- Empty State -->
     <div class="empty-state">
-      <div class="empty-icon">
-        <svg viewBox="0 0 24 24" style="width: 48px; height: 48px; stroke: currentColor; fill: none; stroke-width: 1.5;">
-          <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
-          <circle cx="9" cy="7" r="4"/>
-          <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
-          <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
-        </svg>
-      </div>
       <h3 class="empty-title">No Users Found</h3>
-      <p class="empty-text">Click "Add New User" to create your first user account.</p>
+      <p class="empty-text">{{ !empty($search) ? 'Tidak ada user yang cocok dengan pencarian.' : 'Click "Add New User" to create your first user account.' }}</p>
     </div>
     @endif
 
@@ -158,164 +158,151 @@
 
 @section('styles')
 <style>
-/* ─── Layout ──────────────────────────────────────────────── */
-.top-bar {
+.top-actions {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  margin-bottom: 28px;
+  gap: 10px;
   flex-wrap: wrap;
-  gap: 16px;
 }
 
-.page-title h2 {
-  font-size: 22px;
-  font-weight: 800;
-  color: var(--dark-blue);
-  margin: 0 0 4px;
-  letter-spacing: -0.3px;
+.search-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
-.page-subtitle {
+.search-input {
+  padding: 9px 12px;
+  border: 1px solid #CBD5E1;
+  border-radius: 6px;
+  font-family: 'Poppins', sans-serif;
   font-size: 13px;
-  color: #6B7280;
-  margin: 0;
+  color: #0F172A;
+  background: #FFFFFF;
+  min-width: 220px;
+  outline: none;
 }
 
-/* ─── Add User Button ─────────────────────────────────────── */
+.search-input:focus {
+  border-color: var(--primary-green);
+}
+
+.btn-search, .btn-clear {
+  padding: 9px 14px;
+  border-radius: 6px;
+  font-family: 'Poppins', sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+  border: 1px solid #CBD5E1;
+  background: #FFFFFF;
+  color: #334155;
+}
+
+.btn-search:hover, .btn-clear:hover {
+  background: #F1F5F9;
+}
+
 .btn-add-user {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 20px;
+  padding: 9px 16px;
   background: var(--primary-green);
   color: #fff;
-  border-radius: 8px;
+  border-radius: 6px;
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
   text-decoration: none;
-  transition: background 0.18s, transform 0.18s, box-shadow 0.18s;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.12);
+  transition: background 0.15s;
   white-space: nowrap;
 }
 
 .btn-add-user:hover {
   background: #025a34;
-  transform: translateY(-1px);
-  box-shadow: 0 4px 14px rgba(0,0,0,0.16);
   color: #fff;
 }
 
-/* ─── Alert ───────────────────────────────────────────────── */
 .alert {
   display: flex;
   align-items: flex-start;
-  gap: 14px;
-  padding: 16px 20px;
-  border-radius: 10px;
-  margin-bottom: 24px;
-  font-size: 14px;
+  gap: 12px;
+  padding: 14px 18px;
+  border-radius: 6px;
+  margin-bottom: 20px;
+  font-size: 13px;
 }
 
 .alert-success {
   background: #ECFDF5;
-  border: 1.5px solid #6EE7B7;
+  border: 1px solid #6EE7B7;
   color: #065F46;
 }
 
 .alert-icon {
   flex-shrink: 0;
-  width: 32px;
-  height: 32px;
+  width: 28px;
+  height: 28px;
   display: flex;
   align-items: center;
   justify-content: center;
   background: #D1FAE5;
-  border-radius: 50%;
+  border-radius: 6px;
   color: #059669;
-  margin-top: 1px;
 }
 
 .alert-body {
   flex: 1;
-  line-height: 1.5;
 }
 
 .password-box {
-  margin-top: 12px;
-  padding: 12px 16px;
+  margin-top: 10px;
+  padding: 12px 14px;
   background: #FFFBEB;
-  border: 1.5px solid #FCD34D;
-  border-radius: 8px;
+  border: 1px solid #FCD34D;
+  border-radius: 6px;
 }
 
 .password-label {
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 700;
   color: #92400E;
-  margin: 0 0 8px;
+  margin: 0 0 6px;
   text-transform: uppercase;
   letter-spacing: 0.4px;
 }
 
 .password-row {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 14px;
   font-size: 13px;
-  color: #78350F;
+  color: #0F172A;
 }
 
 .password-row code {
-  font-size: 13px;
-  background: #fff;
-  padding: 3px 8px;
-  border-radius: 5px;
-  border: 1px solid #FCD34D;
-  user-select: all;
-  letter-spacing: 0.5px;
-}
-
-/* ─── Section ─────────────────────────────────────────────── */
-.section {
-  background: #fff;
-  border-radius: 12px;
-  border: 1.5px solid #E5E7EB;
-  overflow: hidden;
-}
-
-.section-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 18px 24px;
-  border-bottom: 1.5px solid #F3F4F6;
-  background: #FAFAFA;
-}
-
-.section-title {
-  font-size: 15px;
-  font-weight: 800;
-  color: var(--dark-blue);
-  margin: 0;
-  letter-spacing: -0.2px;
-}
-
-.item-count {
-  display: inline-block;
-  padding: 3px 12px;
-  background: #F3F4F6;
-  color: #374151;
-  border-radius: 20px;
-  font-size: 12px;
+  background: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-family: Consolas, monospace;
   font-weight: 700;
 }
 
-.section-body {
-  padding: 0;
+.btn-copy-inline {
+  padding: 4px 10px;
+  background: #0F172A;
+  color: #FFFFFF;
+  border: none;
+  border-radius: 4px;
+  font-family: 'Poppins', sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
 }
 
-/* ─── Table ───────────────────────────────────────────────── */
 .users-table-wrapper {
   overflow-x: auto;
 }
@@ -325,43 +312,30 @@
   border-collapse: collapse;
 }
 
-.users-table thead {
-  background: #F9FAFB;
-}
-
 .users-table th {
-  padding: 12px 20px;
   text-align: left;
+  padding: 12px 18px;
   font-size: 11px;
-  font-weight: 800;
-  color: #6B7280;
+  font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.6px;
-  border-bottom: 1.5px solid #E5E7EB;
-  white-space: nowrap;
-}
-
-.users-table tbody tr {
-  transition: background 0.15s;
-}
-
-.users-table tbody tr:hover {
-  background: #F9FAFB;
+  letter-spacing: 0.5px;
+  color: #64748B;
+  background: #F8FAFC;
+  border-bottom: 1px solid #E2E8F0;
 }
 
 .users-table td {
-  padding: 14px 20px;
-  border-bottom: 1px solid #F3F4F6;
-  font-size: 13.5px;
-  color: #374151;
+  padding: 14px 18px;
+  font-size: 13px;
+  color: #334155;
+  border-bottom: 1px solid #F1F5F9;
   vertical-align: middle;
 }
 
-.users-table tbody tr:last-child td {
-  border-bottom: none;
+.users-table tr:hover td {
+  background: #F8FAFC;
 }
 
-/* ─── User Cell ───────────────────────────────────────────── */
 .user-name-cell {
   display: flex;
   align-items: center;
@@ -369,189 +343,143 @@
 }
 
 .user-avatar-small {
-  flex-shrink: 0;
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
   background: var(--primary-green);
-  border-radius: 50%;
+  color: #FFFFFF;
+  font-weight: 700;
+  font-size: 13px;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 13px;
-  font-weight: 800;
-  color: #fff;
+  flex-shrink: 0;
 }
 
 .user-name {
-  font-weight: 700;
-  color: #111827;
+  font-weight: 600;
+  color: #0F172A;
 }
 
 .email-cell {
-  color: #6B7280;
-  font-size: 13px;
+  color: #475569;
 }
 
-.date-cell {
-  color: #9CA3AF;
-  font-size: 12.5px;
-  white-space: nowrap;
-}
-
-/* ─── Project Badges ──────────────────────────────────────── */
 .project-badges {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: 6px;
 }
 
 .project-badge-small {
-  display: inline-block;
-  padding: 3px 10px;
-  background: #ECFDF5;
-  color: #065F46;
-  border: 1px solid #6EE7B7;
-  border-radius: 5px;
+  background: #E8F5EE;
+  color: #038047;
+  border: 1px solid #A7F3D0;
+  padding: 2px 8px;
+  border-radius: 4px;
   font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.3px;
 }
 
 .no-projects {
-  color: #D1D5DB;
-  font-size: 12.5px;
-  font-style: italic;
+  font-size: 12px;
+  color: #94A3B8;
 }
 
-/* ─── Trial Badges ────────────────────────────────────────── */
 .trial-badge {
   display: inline-block;
-  padding: 4px 10px;
-  border-radius: 6px;
+  padding: 3px 9px;
+  border-radius: 4px;
   font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.3px;
-  text-transform: uppercase;
+  font-weight: 700;
 }
 
-.trial-active {
-  background: #ECFDF5;
-  color: #059669;
-  border: 1px solid #6EE7B7;
+.trial-active    { background: #E8F5EE; color: #038047; border: 1px solid #A7F3D0; }
+.trial-warning   { background: #FEF3C7; color: #92400E; border: 1px solid #FCD34D; }
+.trial-expired   { background: #FEE2E2; color: #991B1B; border: 1px solid #FCA5A5; }
+.trial-permanent { background: #F1F5F9; color: #334155; border: 1px solid #CBD5E1; }
+
+.date-cell {
+  color: #64748B;
+  font-size: 12px;
+  white-space: nowrap;
 }
 
-.trial-warning {
-  background: #FFFBEB;
-  color: #D97706;
-  border: 1px solid #FCD34D;
-}
-
-.trial-expired {
-  background: #FEF2F2;
-  color: #DC2626;
-  border: 1px solid #FECACA;
-}
-
-.trial-permanent {
-  background: #F3F4F6;
-  color: #4B5563;
-  border: 1px solid #D1D5DB;
-}
-
-/* ─── Action Buttons ──────────────────────────────────────── */
 .action-buttons {
   display: flex;
-  gap: 8px;
   align-items: center;
+  gap: 6px;
+}
+
+.delete-form {
+  margin: 0;
 }
 
 .btn-action {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 7px 14px;
-  border-radius: 7px;
+  padding: 5px 12px;
+  border-radius: 4px;
+  font-family: 'Poppins', sans-serif;
   font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: background 0.15s, color 0.15s, transform 0.15s, box-shadow 0.15s;
+  font-weight: 600;
   text-decoration: none;
-  border: none;
-  letter-spacing: 0.2px;
-  white-space: nowrap;
+  cursor: pointer;
+  border: 1px solid transparent;
 }
 
 .btn-edit {
   background: #EFF6FF;
   color: #1D4ED8;
-  border: 1.5px solid #BFDBFE;
+  border-color: #BFDBFE;
 }
 
 .btn-edit:hover {
-  background: #1D4ED8;
-  color: #fff;
-  border-color: #1D4ED8;
-  transform: translateY(-1px);
-  box-shadow: 0 3px 10px rgba(29,78,216,0.25);
+  background: #DBEAFE;
 }
 
 .btn-delete {
   background: #FEF2F2;
   color: #DC2626;
-  border: 1.5px solid #FECACA;
+  border-color: #FECACA;
 }
 
 .btn-delete:hover {
-  background: #DC2626;
-  color: #fff;
-  border-color: #DC2626;
-  transform: translateY(-1px);
-  box-shadow: 0 3px 10px rgba(220,38,38,0.25);
+  background: #FEE2E2;
 }
 
-.delete-form {
-  display: inline-flex;
-  margin: 0;
-}
-
-/* ─── Pagination ──────────────────────────────────────────── */
 .pagination-wrapper {
-  padding: 16px 24px;
-  display: flex;
-  justify-content: flex-end;
-  border-top: 1.5px solid #F3F4F6;
-  background: #FAFAFA;
+  padding: 16px 20px;
+  border-top: 1px solid #E2E8F0;
 }
 
-/* ─── Empty State ─────────────────────────────────────────── */
 .empty-state {
-  padding: 64px 24px;
+  padding: 48px 20px;
   text-align: center;
-}
-
-.empty-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 80px;
-  height: 80px;
-  background: #F3F4F6;
-  border-radius: 50%;
-  color: #9CA3AF;
-  margin-bottom: 20px;
+  color: #64748B;
 }
 
 .empty-title {
-  font-size: 17px;
-  font-weight: 800;
-  color: var(--dark-blue);
-  margin: 0 0 8px;
+  font-size: 16px;
+  font-weight: 700;
+  color: #0F172A;
+  margin-bottom: 4px;
 }
 
 .empty-text {
-  font-size: 14px;
-  color: #9CA3AF;
-  margin: 0;
+  font-size: 13px;
 }
 </style>
+@endsection
+
+@section('scripts')
+<script>
+function copyFlashCreds(btn) {
+  const pw = document.getElementById('flashPassword')?.textContent?.trim() || '';
+  if (!pw) return;
+  navigator.clipboard?.writeText(pw).then(() => {
+    const old = btn.textContent;
+    btn.textContent = 'Copied!';
+    setTimeout(() => btn.textContent = old, 1800);
+  });
+}
+</script>
 @endsection

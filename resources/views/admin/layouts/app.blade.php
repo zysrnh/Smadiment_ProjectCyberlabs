@@ -27,7 +27,7 @@
 
     body {
       font-family: 'Poppins', sans-serif;
-      background: #273B4A;
+      background: #F8FAFC;
       color: var(--text-dark);
       line-height: 1.6;
       min-height: 100vh;
@@ -38,11 +38,11 @@
       position: fixed;
       left: 0;
       top: 0;
-      width: 280px;
+      width: 260px;
       height: 100vh;
       background: var(--white);
-      border-right: 3px solid var(--light-gray);
-      padding: 32px 24px;
+      border-right: 1px solid #E2E8F0;
+      padding: 24px 18px;
       z-index: 100;
       overflow-y: auto;
       display: flex;
@@ -50,56 +50,57 @@
     }
 
     .logo {
-      margin-bottom: 48px;
+      margin-bottom: 28px;
+      padding-bottom: 18px;
+      border-bottom: 1px solid #E2E8F0;
     }
 
     .logo h1 {
-      font-size: 32px;
-      font-weight: 900;
+      font-size: 24px;
+      font-weight: 800;
       color: var(--primary-green);
-      letter-spacing: -1px;
-      margin-bottom: 8px;
+      letter-spacing: -0.5px;
+      margin-bottom: 2px;
     }
 
     .logo p {
-      font-size: 13px;
-      color: var(--dark-blue);
+      font-size: 12px;
+      color: #64748B;
       font-weight: 600;
     }
 
     .nav-section {
-      margin-bottom: 32px;
+      margin-bottom: 24px;
       flex: 1;
     }
 
     .nav-label {
       font-size: 11px;
-      font-weight: 800;
-      color: var(--dark-blue);
+      font-weight: 700;
+      color: #94A3B8;
       text-transform: uppercase;
-      letter-spacing: 1px;
-      margin-bottom: 12px;
-      padding-left: 12px;
+      letter-spacing: 0.8px;
+      margin-bottom: 10px;
+      padding-left: 10px;
     }
 
     .nav-item {
-      padding: 14px 16px;
-      margin-bottom: 6px;
-      border-radius: 12px;
-      font-size: 14px;
+      padding: 10px 12px;
+      margin-bottom: 4px;
+      border-radius: 6px;
+      font-size: 13px;
       font-weight: 600;
-      color: var(--text-dark);
+      color: #334155;
       text-decoration: none;
       display: flex;
       align-items: center;
-      gap: 12px;
-      transition: all 0.2s;
+      gap: 10px;
+      transition: background 0.15s, color 0.15s;
     }
 
     .nav-item:hover {
-      background: var(--light-gray);
+      background: #F1F5F9;
       color: var(--primary-green);
-      transform: translateX(4px);
     }
 
     .nav-item.active {
@@ -108,19 +109,19 @@
     }
 
     .nav-icon {
-      width: 32px;
-      height: 32px;
+      width: 28px;
+      height: 28px;
       display: flex;
       align-items: center;
       justify-content: center;
-      background: var(--light-gray);
-      border-radius: 8px;
+      background: #F1F5F9;
+      border-radius: 6px;
       color: var(--primary-green);
     }
 
     .nav-icon svg {
-      width: 18px;
-      height: 18px;
+      width: 16px;
+      height: 16px;
       stroke: currentColor;
       fill: none;
       stroke-width: 2;
@@ -135,43 +136,45 @@
 
     /* User Profile Section */
     .user-profile {
-      padding: 20px;
-      background: var(--light-gray);
-      border-radius: 12px;
-      margin-bottom: 16px;
+      padding: 14px;
+      background: #F8FAFC;
+      border: 1px solid #E2E8F0;
+      border-radius: 6px;
+      margin-bottom: 12px;
     }
 
     .user-info {
       display: flex;
       align-items: center;
-      gap: 12px;
-      margin-bottom: 12px;
+      gap: 10px;
     }
 
     .user-avatar {
-      width: 48px;
-      height: 48px;
+      width: 38px;
+      height: 38px;
       background: var(--primary-green);
-      border-radius: 50%;
+      border-radius: 6px;
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 20px;
-      font-weight: 800;
+      font-size: 16px;
+      font-weight: 700;
       color: var(--white);
+      flex-shrink: 0;
     }
 
     .user-details h4 {
-      font-size: 14px;
+      font-size: 13px;
       font-weight: 700;
-      color: var(--dark-blue);
-      margin-bottom: 2px;
+      color: #0F172A;
+      margin-bottom: 1px;
     }
 
     .user-details p {
-      font-size: 12px;
-      color: #7A8B96;
-      font-weight: 600;
+      font-size: 11px;
+      color: #64748B;
+      font-weight: 500;
+      word-break: break-all;
     }
 
     /* Logout Button */
@@ -181,16 +184,16 @@
 
     .btn-logout {
       width: 100%;
-      padding: 12px;
+      padding: 10px;
       background: transparent;
-      color: #FF6B6B;
-      border: 2px solid #FF6B6B;
-      border-radius: 10px;
+      color: #DC2626;
+      border: 1px solid #FCA5A5;
+      border-radius: 6px;
       font-family: 'Poppins', sans-serif;
       font-size: 13px;
-      font-weight: 700;
+      font-weight: 600;
       cursor: pointer;
-      transition: all 0.2s;
+      transition: background 0.15s, color 0.15s;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -198,14 +201,15 @@
     }
 
     .btn-logout:hover {
-      background: #FF6B6B;
+      background: #DC2626;
+      border-color: #DC2626;
       color: var(--white);
     }
 
     /* Main Content */
     .main-content {
-      margin-left: 280px;
-      padding: 32px;
+      margin-left: 260px;
+      padding: 28px 32px;
       min-height: 100vh;
     }
 
@@ -214,8 +218,8 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
-      margin-bottom: 32px;
-      gap: 24px;
+      margin-bottom: 24px;
+      gap: 20px;
     }
 
     .page-title {
@@ -223,88 +227,90 @@
     }
 
     .page-title h2 {
-      font-size: 28px;
+      font-size: 22px;
       font-weight: 800;
-      color: var(--white);
-      margin-bottom: 4px;
+      color: #0F172A;
+      margin-bottom: 2px;
     }
 
     .page-subtitle {
-      font-size: 14px;
-      color: var(--light-gray);
-      font-weight: 600;
+      font-size: 13px;
+      color: #64748B;
+      font-weight: 500;
     }
 
     /* Section */
     .section {
       background: var(--white);
-      border-radius: 20px;
-      border: 2px solid var(--light-gray);
+      border-radius: 6px;
+      border: 1px solid #E2E8F0;
       overflow: hidden;
-      margin-bottom: 24px;
+      margin-bottom: 20px;
     }
 
     .section-header {
-      padding: 24px 28px;
-      background: linear-gradient(135deg, var(--light-gray) 0%, #E0E8EF 100%);
+      padding: 16px 22px;
+      background: #F8FAFC;
+      border-bottom: 1px solid #E2E8F0;
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 12px;
     }
 
     .section-title {
-      font-size: 20px;
-      font-weight: 800;
-      color: var(--dark-blue);
+      font-size: 15px;
+      font-weight: 700;
+      color: #0F172A;
     }
 
     .item-count {
-      background: var(--primary-green);
-      color: var(--white);
-      padding: 6px 14px;
-      border-radius: 8px;
-      font-size: 13px;
-      font-weight: 800;
+      background: #E8F5EE;
+      color: var(--primary-green);
+      border: 1px solid #A7F3D0;
+      padding: 4px 10px;
+      border-radius: 4px;
+      font-size: 12px;
+      font-weight: 700;
     }
 
     .section-body {
-      padding: 28px;
+      padding: 22px;
     }
 
     /* Project Cards Grid */
     .projects-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(400px, 1fr));
-      gap: 24px;
+      grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
+      gap: 18px;
     }
 
     /* Project Card */
     .project-card {
       background: var(--white);
-      border: 2px solid var(--light-gray);
-      border-radius: 16px;
+      border: 1px solid #E2E8F0;
+      border-radius: 6px;
       overflow: hidden;
-      transition: all 0.3s;
+      transition: border-color 0.15s;
     }
 
     .project-card:hover {
-      transform: translateY(-4px);
-      box-shadow: 0 8px 24px rgba(3, 128, 71, 0.12);
       border-color: var(--primary-green);
     }
 
     .project-header {
-      padding: 20px 24px;
-      background: linear-gradient(135deg, var(--light-gray) 0%, #E0E8EF 100%);
+      padding: 16px 20px;
+      background: #F8FAFC;
+      border-bottom: 1px solid #E2E8F0;
       display: flex;
       justify-content: space-between;
       align-items: center;
     }
 
     .project-name {
-      font-size: 18px;
-      font-weight: 800;
-      color: var(--dark-blue);
+      font-size: 15px;
+      font-weight: 700;
+      color: #0F172A;
       margin: 0;
     }
 
