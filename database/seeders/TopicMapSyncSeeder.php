@@ -31,12 +31,15 @@ class TopicMapSyncSeeder extends Seeder
             if (!is_array($clusters) || empty($clusters)) {
                 continue;
             }
-            if (!preg_match('/^(\d{4})-(\d{2})$/', (string) $ym, $m)) {
+            if (preg_match('/^(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})$/', (string) $ym, $m)) {
+                $sd = $m[1];
+                $ed = $m[2];
+            } elseif (preg_match('/^(\d{4})-(\d{2})$/', (string) $ym, $m)) {
+                $sd = "{$ym}-01";
+                $ed = date('Y-m-t', strtotime($sd));
+            } else {
                 continue;
             }
-
-            $sd = "{$ym}-01";
-            $ed = date('Y-m-t', strtotime($sd));
 
             ProjectApiSnapshot::storeSnapshot(16978, 'news', 'topic_map', $sd, $ed, $clusters);
             $this->command?->info("Synced Topic Map {$ym} ({$sd}..{$ed}): " . count($clusters) . ' clusters');
