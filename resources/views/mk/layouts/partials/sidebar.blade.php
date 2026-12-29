@@ -10,7 +10,7 @@
     align-items: center;
     justify-content: center;
     height: auto;
-    min-height: 98px;
+    min-height: 120px;
     padding: 14px 14px;
 }
 .pc-sidebar .m-header .b-brand {
