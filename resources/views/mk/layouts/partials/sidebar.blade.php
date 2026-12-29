@@ -9,18 +9,22 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 14px 16px;
+    height: auto;
+    min-height: 98px;
+    padding: 14px 14px;
 }
 .pc-sidebar .m-header .b-brand {
     display: flex;
     align-items: center;
     justify-content: center;
+    width: 100%;
     text-decoration: none;
 }
 .pc-sidebar .m-header .sidebar-logo {
-    height: 72px;
-    width: auto;
-    max-width: 220px;
+    width: 100%;
+    max-width: 236px;
+    height: auto;
+    max-height: 86px;
     object-fit: contain;
     display: block;
     transition: opacity .2s ease;
@@ -28,11 +32,23 @@
 .pc-sidebar .m-header .sidebar-logo:hover {
     opacity: .85;
 }
+.pc-sidebar .navbar-content {
+    height: calc(100vh - 110px);
+}
 /* Collapsed sidebar — show compact version if needed */
+.pc-sidebar.pc-sidebar-hide .m-header {
+    min-height: 74px;
+    padding: 12px 8px;
+}
 .pc-sidebar.pc-sidebar-hide .m-header .sidebar-logo {
+    width: auto;
     height: 40px;
     max-width: 48px;
+    max-height: 40px;
     object-fit: contain;
+}
+.pc-sidebar.pc-sidebar-hide .navbar-content {
+    height: calc(100vh - 74px);
 }
 </style>
 <nav class="pc-sidebar">
