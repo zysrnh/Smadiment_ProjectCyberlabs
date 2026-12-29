@@ -9,22 +9,26 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    height: auto;
-    min-height: 120px;
-    padding: 14px 14px;
+    width: 100%;
+    height: 96px;
+    min-height: 96px;
+    padding: 0;
+    overflow: hidden;
 }
 .pc-sidebar .m-header .b-brand {
     display: flex;
     align-items: center;
     justify-content: center;
     width: 100%;
+    height: 100%;
     text-decoration: none;
 }
 .pc-sidebar .m-header .sidebar-logo {
-    width: 100%;
-    max-width: px;
+    width: 304px;
+    max-width: none;
     height: auto;
-    max-height: 200px;
+    max-height: none;
+    flex-shrink: 0;
     object-fit: contain;
     display: block;
     transition: opacity .2s ease;
@@ -33,10 +37,11 @@
     opacity: .85;
 }
 .pc-sidebar .navbar-content {
-    height: calc(100vh - 110px);
+    height: calc(100vh - 96px);
 }
 /* Collapsed sidebar — show compact version if needed */
 .pc-sidebar.pc-sidebar-hide .m-header {
+    height: 74px;
     min-height: 74px;
     padding: 12px 8px;
 }
