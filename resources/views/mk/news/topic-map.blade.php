@@ -1405,9 +1405,10 @@ function buildDetail(d, idx) {
     renderKwAll();
     renderArts(DS.arts, 'All Publishers');
 
-    // Cari juga di /mk/api/topic-mentions (scan seluruh 3.000 artikel di DB) jika match awal < 30 artikel
-    if (DS.arts.length < 30 && CFG.pid && d.topic) {
-        fetch(`/mk/api/topic-mentions?project_id=${CFG.pid}&media=doc&keyword=${encodeURIComponent(d.topic)}&start_date=${CFG.s}&end_date=${CFG.e}`)
+    // Selalu cari juga di /mk/api/topic-mentions (scan seluruh 3.000 artikel di DB) agar artikel headline exact seperti "Perisai Dukung Polri..." selalu ketemu di #1
+    if (CFG.pid && d.topic) {
+        const hlPrefix = (d.headline || '').toLowerCase().replace(/\s*[-|]\s*[^-|]+$/, '').trim().slice(0, 32);
+        fetch(`/mk/api/topic-mentions?project_id=${CFG.pid}&media=doc&keyword=${encodeURIComponent(d.topic)}&headline=${encodeURIComponent(d.headline || '')}&start_date=${CFG.s}&end_date=${CFG.e}`)
             .then(r => r.ok ? r.json() : null)
             .then(j => {
                 if (!j || DS.topic !== d) return;
@@ -1421,6 +1422,7 @@ function buildDetail(d, idx) {
                         date_created: r.date_created || r.date || '',
                         url: r.url || '',
                         content: r.content || r.snippet || '',
+                        _hlMatch: !!r.headline_match,
                     };
                     const key = String(mapped.url || mapped.title || '').toLowerCase().slice(0, 80);
                     if (key && !seen.has(key)) {
@@ -1428,7 +1430,11 @@ function buildDetail(d, idx) {
                         DS.arts.push(mapped);
                     }
                 });
-                DS.arts.sort((a, b) => (_hasTerm(b.title, d.topic) ? 1 : 0) - (_hasTerm(a.title, d.topic) ? 1 : 0));
+                const isHl = a => a._hlMatch || (hlPrefix.length >= 12 && (a.title || '').toLowerCase().includes(hlPrefix));
+                DS.arts.sort((a, b) =>
+                    ((isHl(b) ? 1 : 0) - (isHl(a) ? 1 : 0))
+                    || ((_hasTerm(b.title, d.topic) ? 1 : 0) - (_hasTerm(a.title, d.topic) ? 1 : 0))
+                );
                 DS.pubArts = {};
                 DS.arts.forEach(a => {
                     const p = a.publisher || extractHostname(a.url || '') || 'Media Berita';
@@ -1626,15 +1632,16 @@ function renderArts(arts, pubLabel) {
         $('ntmArtList').innerHTML = `<div class="ntm-empty-state" style="padding:32px;"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg><h4>No articles found</h4><p>No matching articles from this publisher</p></div>`;
         return;
     }
-    // Prioritize multi-date spread at the top (up to 5 newest per date, then remaining)
-    const byDate = {}, head = [], rest = [];
-    [...arts].sort((a, b) => new Date(b.date_created || 0) - new Date(a.date_created || 0)).forEach(a => {
-        const d = String(a.date_created || '').slice(0, 10) || 'unknown';
-        byDate[d] = (byDate[d] || 0) + 1;
-        if (byDate[d] <= 5) head.push(a);
-        else rest.push(a);
-    });
-    arts = head.concat(rest);
+    // Pertahankan urutan relevansi: headline exact di #1, lalu judul mengandung topik, lalu tanggal terbaru
+    const curTopic = DS.topic?.topic || '';
+    const hlPrefix = (DS.topic?.headline || '').toLowerCase().replace(/\s*[-|]\s*[^-|]+$/, '').trim().slice(0, 32);
+    const rankArt = a => {
+        const tl = (a.title || '').toLowerCase();
+        if (a._hlMatch || (hlPrefix.length >= 12 && tl.includes(hlPrefix))) return 2;
+        if (curTopic && _hasTerm(a.title, curTopic)) return 1;
+        return 0;
+    };
+    arts = [...arts].sort((a, b) => (rankArt(b) - rankArt(a)) || (new Date(b.date_created || 0) - new Date(a.date_created || 0)));
     let h = `<div style="padding:6px 14px;font-size:10px;color:var(--slate-400);border-bottom:1px solid var(--slate-50);">${arts.length} artikel</div>`;
     arts.forEach((a, i) => {
         let src = a.publisher || extractHostname(a.url || '') || '';
