@@ -184,8 +184,8 @@
                     <div><h6 class="mb-0">Top Videos by {{ $panelLabels[$tp] }}</h6><small class="text-muted">Klik video untuk lihat detail</small></div>
                 </div>
                 <div class="d-flex align-items-center gap-2">
-                    <select class="tme-rows-sel" id="rows-{{ $tp }}" onchange="OVData.reloadTab('{{ $tp }}')" style="display:none;"><option value="10">Top 10</option><option value="20">Top 20</option><option value="50">Top 50</option><option value="100" selected>Top 100</option><option value="200">Top 200</option><option value="500">Top 500</option></select>
-                    <span class="badge bg-light-primary text-primary" id="badge-{{ $tp }}" style="display:none;">Loading…</span>
+                    <select class="tme-rows-sel" id="rows-{{ $tp }}" onchange="OVData.reloadTab('{{ $tp }}')" data-html2canvas-ignore="true"><option value="10">Top 10</option><option value="20">Top 20</option><option value="50">Top 50</option><option value="100" selected>Top 100</option><option value="200">Top 200</option><option value="500">Top 500</option></select>
+                    <span class="badge bg-light-primary text-primary" id="badge-{{ $tp }}">Loading…</span>
                     <div class="d-flex gap-1" data-html2canvas-ignore="true">
                         <button class="card-exp-btn card-exp-btn-pdf" onclick="OVExport.runCard('card-export-list-{{ $tp }}','list-{{ $tp }}','pdf',this)"><i class="ph ph-file-pdf export-icon"></i><span class="export-spinner"></span></button>
                         <button class="card-exp-btn card-exp-btn-img" onclick="OVExport.runCard('card-export-list-{{ $tp }}','list-{{ $tp }}','image',this)"><i class="ph ph-image export-icon"></i><span class="export-spinner"></span></button>

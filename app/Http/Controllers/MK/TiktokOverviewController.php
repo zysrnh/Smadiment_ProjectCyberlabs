@@ -405,7 +405,7 @@ class TiktokOverviewController extends Controller
             // Fallback to getFallbackTiktokPosts
             if (empty($items)) {
                 $posts = $this->getFallbackTiktokPosts((int)$projectId, $startDate, $endDate, 100, $sub);
-                return response()->json(['success' => true, 'data' => array_slice($posts, 0, max(1, min($rows, 200)))]);
+                return response()->json(['success' => true, 'data' => array_slice($posts, 0, max(1, min($rows, 500)))]);
             }
 
             $posts = [];
@@ -470,7 +470,7 @@ class TiktokOverviewController extends Controller
                 default         => fn($a,$b) => $b['likes']     <=> $a['likes'],
             });
 
-            return response()->json(['success' => true, 'data' => array_slice($posts, 0, max(1, min($rows, 200)))]);
+            return response()->json(['success' => true, 'data' => array_slice($posts, 0, max(1, min($rows, 500)))]);
 
         } catch (\Exception $e) {
             Log::error('TikTok mostViewedPostsData error', ['error' => $e->getMessage()]);
@@ -778,7 +778,7 @@ class TiktokOverviewController extends Controller
             // Fallback 2: gunakan generator fallback posts TikTok
             if (empty($items)) {
                 $posts = $this->getFallbackTiktokPosts((int)$projectId, $startDate, $endDate, $rows, $sub);
-                return response()->json(['success' => true, 'data' => array_slice($posts, 0, max(1, min($rows, 200)))]);
+                return response()->json(['success' => true, 'data' => array_slice($posts, 0, max(1, min($rows, 500)))]);
             }
 
             $posts = [];
@@ -848,7 +848,7 @@ class TiktokOverviewController extends Controller
                 default         => fn($a,$b) => $b['view_cnt']  <=> $a['view_cnt'],
             });
 
-            return response()->json(['success' => true, 'data' => array_slice($posts, 0, max(1, min($rows, 200)))]);
+            return response()->json(['success' => true, 'data' => array_slice($posts, 0, max(1, min($rows, 500)))]);
 
         } catch (\Exception $e) {
             Log::error('TikTok mostEngagementData error', ['error' => $e->getMessage()]);
@@ -1000,7 +1000,7 @@ class TiktokOverviewController extends Controller
                         $rawPosts[] = $sp;
                     }
                 }
-                $rawPosts = array_slice($rawPosts, 0, max(1, min($rows, 200)));
+                $rawPosts = array_slice($rawPosts, 0, max(1, min($rows, 500)));
             }
         }
 

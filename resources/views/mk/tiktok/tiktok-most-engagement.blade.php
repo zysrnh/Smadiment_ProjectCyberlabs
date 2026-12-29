@@ -734,7 +734,7 @@
                 </div>
             </div>
             <div class="d-flex align-items-center gap-2">
-                <select class="tme-rows-sel" id="rows-{{ $tp }}" onchange="TMEData.reloadTab('{{ $tp }}')" style="display:none;">
+                <select class="tme-rows-sel" id="rows-{{ $tp }}" onchange="TMEData.reloadTab('{{ $tp }}')" data-html2canvas-ignore="true">
                     <option value="10">Top 10</option>
                     <option value="20">Top 20</option>
                     <option value="50">Top 50</option>
@@ -742,7 +742,7 @@
                     <option value="200">Top 200</option>
                     <option value="500">Top 500</option>
                 </select>
-                <span class="badge bg-light-primary text-primary" id="badge-{{ $tp }}" style="display:none;">Loading…</span>
+                <span class="badge bg-light-primary text-primary" id="badge-{{ $tp }}">Loading…</span>
                 <div class="d-flex gap-1" data-html2canvas-ignore="true">
                     <button class="card-exp-btn card-exp-btn-pdf"
                             onclick="TMEExport.runCard('card-export-list-{{ $tp }}','list-{{ $tp }}','pdf',this)"
