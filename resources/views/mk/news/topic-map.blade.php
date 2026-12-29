@@ -1310,13 +1310,40 @@ const TOPIC_SYNONYMS = {
     'partai amanat nasional': ['pan', 'zulkifli hasan', 'amanat nasional']
 };
 
+function _termVariants(termStr) {
+    const q = (termStr || '').toLowerCase().trim();
+    if (!q) return [];
+    const out = [];
+    const noParen = q.replace(/\s*\([^)]*\)/g, '').trim();
+    if (noParen) out.push(noParen);
+    const reP = /\(([^)]+)\)/g;
+    let m;
+    while ((m = reP.exec(q)) !== null) {
+        const alias = m[1].trim();
+        if (alias.length >= 2) out.push(alias);
+    }
+    if (!out.includes(q)) out.push(q);
+    return out;
+}
+
+function _hasTerm(text, termStr) {
+    const low = String(text || '').toLowerCase();
+    if (!low) return false;
+    const vars = _termVariants(termStr);
+    for (const v of vars) {
+        const escV = v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        if (new RegExp('(?:^|[^a-z0-9_])' + escV + '(?:$|[^a-z0-9_])', 'i').test(low)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 function matchArticlesForTopic(topicStr, headlineStr) {
     if (!D.arts || !D.arts.length) return [];
     const q = (topicStr || '').toLowerCase().trim();
     const hl = (headlineStr || '').toLowerCase().trim();
     const unspaced = q.replace(/[\s_#\-&%]+/g, '');
-    const stopWords = new Set(['dalam', 'negeri', 'yang', 'pada', 'untuk', 'dan', 'dengan', 'dari', 'ala', 'the', 'on', 'all', 'eyes', 'oleh', 'para', 'ke', 'di']);
-    const words = (q + ' ' + hl).replace(/[^\w\s]/g, ' ').split(/\s+/).filter(w => w.length >= 3 && !stopWords.has(w));
     const syns = TOPIC_SYNONYMS[q] || [];
 
     const scored = [];
@@ -1327,16 +1354,16 @@ function matchArticlesForTopic(topicStr, headlineStr) {
         const unspacedFull = full.replace(/[\s_#\-&%]+/g, '');
         let score = 0;
 
-        // 0. Headline exact match or heavy phrase match
-        if (hl) {
-            if (titleRaw.includes(hl)) score += 200;
-            else if (contentRaw.includes(hl)) score += 100;
+        // 0. Exact DE headline match
+        if (hl && hl.length >= 15) {
+            if (titleRaw.includes(hl)) score += 220;
+            else if (contentRaw.includes(hl)) score += 120;
         }
 
-        // 1. Exact phrase match
+        // 1. Word-boundary topic match in title or content (NEVER split generic headline words like Prabowo/Indonesia)
         if (q) {
-            if (titleRaw.includes(q)) score += 120;
-            else if (contentRaw.includes(q)) score += 60;
+            if (_hasTerm(titleRaw, q)) score += 150;
+            else if (_hasTerm(contentRaw, q)) score += 60;
         }
 
         // 2. Unspaced / hashtag match (e.g. #AllEyesOnIndonesia)
@@ -1344,19 +1371,13 @@ function matchArticlesForTopic(topicStr, headlineStr) {
             score += 90;
         }
 
-        // 3. Significant words match in title
-        words.forEach(w => {
-            if (titleRaw.includes(w)) score += 35;
-            else if (contentRaw.includes(w)) score += 12;
-        });
-
-        // 4. Synonyms & aliases matches
+        // 3. Explicit synonym alias matches (word-boundary checked)
         syns.forEach(syn => {
-            if (titleRaw.includes(syn)) score += 35;
-            else if (contentRaw.includes(syn)) score += 15;
+            if (_hasTerm(titleRaw, syn)) score += 45;
+            else if (_hasTerm(contentRaw, syn)) score += 20;
         });
 
-        if (score >= 20) {
+        if (score >= 45) {
             scored.push({ art: a, score });
         }
     });
@@ -1384,17 +1405,32 @@ function buildDetail(d, idx) {
     renderKwAll();
     renderArts(DS.arts, 'All Publishers');
 
-    // Jika tidak ada kecocokan di batch lokal awal, cari di endpoint /mk/api/topic-mentions (artikel DB asli)
-    if (DS.arts.length === 0 && CFG.pid && d.topic) {
+    // Cari juga di /mk/api/topic-mentions (scan seluruh 3.000 artikel di DB) jika match awal < 30 artikel
+    if (DS.arts.length < 30 && CFG.pid && d.topic) {
         fetch(`/mk/api/topic-mentions?project_id=${CFG.pid}&media=doc&keyword=${encodeURIComponent(d.topic)}&start_date=${CFG.s}&end_date=${CFG.e}`)
             .then(r => r.ok ? r.json() : null)
             .then(j => {
                 if (!j || DS.topic !== d) return;
                 const rows = Array.isArray(j.data) ? j.data : (Array.isArray(j.mentions) ? j.mentions : []);
                 if (!rows.length) return;
-                DS.arts = rows;
+                const seen = new Set(DS.arts.map(a => String(a.url || a.title || '').toLowerCase().slice(0, 80)));
+                rows.forEach(r => {
+                    const mapped = {
+                        title: r.title || '',
+                        publisher: r.publisher || 'Media Berita',
+                        date_created: r.date_created || r.date || '',
+                        url: r.url || '',
+                        content: r.content || r.snippet || '',
+                    };
+                    const key = String(mapped.url || mapped.title || '').toLowerCase().slice(0, 80);
+                    if (key && !seen.has(key)) {
+                        seen.add(key);
+                        DS.arts.push(mapped);
+                    }
+                });
+                DS.arts.sort((a, b) => (_hasTerm(b.title, d.topic) ? 1 : 0) - (_hasTerm(a.title, d.topic) ? 1 : 0));
                 DS.pubArts = {};
-                rows.forEach(a => {
+                DS.arts.forEach(a => {
                     const p = a.publisher || extractHostname(a.url || '') || 'Media Berita';
                     if (!DS.pubArts[p]) DS.pubArts[p] = [];
                     DS.pubArts[p].push(a);
@@ -1511,9 +1547,9 @@ function renderKwAll() {
         const unspaced = q.replace(/[\s_#\-&%]+/g, '');
         let cnt = 0;
         DS.arts.forEach(a => {
-            const txt = ((a.title || '') + ' ' + (a.content || '') + ' ' + (a.description || '')).toLowerCase();
-            if (txt.includes(q)) cnt++;
-            else if (unspaced.length >= 5 && txt.replace(/[\s_#\-&%]+/g, '').includes(unspaced)) cnt++;
+            const txt = (a.title || '') + ' ' + (a.content || '') + ' ' + (a.description || '');
+            if (_hasTerm(txt, q)) cnt++;
+            else if (unspaced.length >= 5 && txt.toLowerCase().replace(/[\s_#\-&%]+/g, '').includes(unspaced)) cnt++;
         });
         if (cnt > 0 || (DS.topic && t.topic === DS.topic.topic)) {
             kwFreq[t.topic] = { freq: cnt || t.count, count: t.count };
@@ -1549,9 +1585,9 @@ function renderKwForPub(arts, domain) {
         const unspaced = q.replace(/[\s_#\-&%]+/g, '');
         let cnt = 0;
         arts.forEach(a => {
-            const txt = ((a.title || '') + ' ' + (a.content || '') + ' ' + (a.description || '')).toLowerCase();
-            if (txt.includes(q)) cnt++;
-            else if (unspaced.length >= 5 && txt.replace(/[\s_#\-&%]+/g, '').includes(unspaced)) cnt++;
+            const txt = (a.title || '') + ' ' + (a.content || '') + ' ' + (a.description || '');
+            if (_hasTerm(txt, q)) cnt++;
+            else if (unspaced.length >= 5 && txt.toLowerCase().replace(/[\s_#\-&%]+/g, '').includes(unspaced)) cnt++;
         });
         if (cnt > 0 || (DS.topic && t.topic === DS.topic.topic)) {
             kwFreq[t.topic] = cnt || 1;
@@ -1576,8 +1612,8 @@ window.selectPanelKeyword = function(kw) {
     const filteredArts = DS.activeKw ? baseArts.filter(a => {
         const q = DS.activeKw.toLowerCase();
         const unspaced = q.replace(/[\s_#\-&%]+/g, '');
-        const txt = ((a.title || '') + ' ' + (a.content || '') + ' ' + (a.description || '')).toLowerCase();
-        return txt.includes(q) || (unspaced.length >= 5 && txt.replace(/[\s_#\-&%]+/g, '').includes(unspaced));
+        const txt = (a.title || '') + ' ' + (a.content || '') + ' ' + (a.description || '');
+        return _hasTerm(txt, q) || (unspaced.length >= 5 && txt.toLowerCase().replace(/[\s_#\-&%]+/g, '').includes(unspaced));
     }) : baseArts;
     if (DS.pub) renderKwForPub(baseArts, DS.pub);
     else renderKwAll();

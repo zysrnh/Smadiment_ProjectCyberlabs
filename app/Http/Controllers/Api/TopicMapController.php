@@ -803,7 +803,7 @@ class TopicMapController extends Controller
                 return response()->json(['error' => 'project_id required'], 400);
             }
 
-            $cacheKey = "mk:topic_mentions:v3:" . md5("{$projectId}_{$media}_{$keyword}_{$startDate}_{$endDate}_{$startTime}_{$endTime}");
+            $cacheKey = "mk:topic_mentions:v4:" . md5("{$projectId}_{$media}_{$keyword}_{$startDate}_{$endDate}_{$startTime}_{$endTime}");
 
             $result = Cache::remember($cacheKey, 900, function () use ($projectId, $media, $keyword, $startDate, $endDate, $startTime, $endTime) {
                 $kwLower = mb_strtolower($keyword, 'UTF-8');
@@ -819,7 +819,29 @@ class TopicMapController extends Controller
 
                 $newsOnly = ($media === 'doc' || $media === 'news');
 
-                $buildRow = function (array $art, string $hintMedia = '') use ($keyword, $kwLower, $newsOnly, &$seen): ?array {
+                // Build exact word/phrase boundary variants (handles e.g. "Bank Indonesia (BI)" or short codes "DEN")
+                $kwVariants = [];
+                if ($kwLower !== '') {
+                    $baseNoParen = trim((string) preg_replace('/\s*\([^)]*\)/', '', $kwLower));
+                    if ($baseNoParen !== '') $kwVariants[] = $baseNoParen;
+                    if (preg_match_all('/\(([^)]+)\)/', $kwLower, $pm)) {
+                        foreach ($pm[1] as $alias) {
+                            $alias = trim($alias);
+                            if (mb_strlen($alias, 'UTF-8') >= 2) $kwVariants[] = $alias;
+                        }
+                    }
+                    if (!in_array($kwLower, $kwVariants, true)) $kwVariants[] = $kwLower;
+                }
+                $matchesKeyword = static function (string $text) use ($kwVariants): bool {
+                    if (empty($kwVariants)) return true;
+                    foreach ($kwVariants as $v) {
+                        $pat = '/(?<![\p{L}\p{N}_])' . preg_quote($v, '/') . '(?![\p{L}\p{N}_])/iu';
+                        if (preg_match($pat, $text)) return true;
+                    }
+                    return false;
+                };
+
+                $buildRow = function (array $art, string $hintMedia = '') use ($keyword, $kwLower, $newsOnly, $matchesKeyword, &$seen): ?array {
                     $platLabel = $this->detectRowPlatformLabel($art, $hintMedia);
                     if ($newsOnly && $platLabel !== 'News') {
                         return null;
@@ -855,10 +877,11 @@ class TopicMapController extends Controller
                     $title = $this->repairUtf8Text(strip_tags($rawTitle));
                     $body  = $this->repairUtf8Text(strip_tags((string) ($art['content'] ?? $art['caption'] ?? $art['desc'] ?? '')));
 
-                    $haystack = mb_strtolower($title . ' ' . $body . ' ' . $pub, 'UTF-8');
-                    if ($kwLower !== '' && !str_contains($haystack, $kwLower)) {
+                    $haystack = mb_strtolower($title . ' ' . $body, 'UTF-8');
+                    if ($kwLower !== '' && !$matchesKeyword($haystack)) {
                         return null;
                     }
+                    $titleMatch = $kwLower !== '' && $matchesKeyword(mb_strtolower($title, 'UTF-8'));
 
                     [$displayTitle, $displaySnippet] = $this->formatTitleAndSnippet($title, $body, $keyword);
 
@@ -900,13 +923,14 @@ class TopicMapController extends Controller
                     elseif ($rawSnt === '-1' || str_contains($rawSnt, 'neg')) $sentiment = 'negative';
 
                     return [
-                        'title'     => $displayTitle,
-                        'publisher' => $pub,
-                        'platform'  => $platLabel,
-                        'date'      => $date,
-                        'url'       => $url,
-                        'sentiment' => $sentiment,
-                        'snippet'   => $displaySnippet,
+                        'title'       => $displayTitle,
+                        'publisher'   => $pub,
+                        'platform'    => $platLabel,
+                        'date'        => $date,
+                        'url'         => $url,
+                        'sentiment'   => $sentiment,
+                        'snippet'     => $displaySnippet,
+                        'title_match' => $titleMatch ? 1 : 0,
                     ];
                 };
 
@@ -944,29 +968,30 @@ class TopicMapController extends Controller
                     $newsArticles = [];
                 }
 
-                $newsCap = $newsOnly ? 35 : 15;
+                $newsCap = $newsOnly ? 80 : 15;
                 if (is_array($newsArticles) && !empty($newsArticles)) {
                     $collectIntoBuckets($newsArticles, 'doc', $newsCap);
                 }
 
-                if ($newsOnly && count($buckets['News']) < 35) {
+                if ($newsOnly && count($buckets['News']) < $newsCap) {
                     $docChunks = ProjectApiSnapshot::where('project_id', $projectId)
                         ->where('media', 'doc')
                         ->where('endpoint_key', 'like', 'articles_doc_all_%')
                         ->where('start_date', '<=', $endDate)
                         ->where('end_date', '>=', $startDate)
                         ->orderBy('synced_at', 'desc')
-                        ->limit(25)
+                        ->limit(30)
                         ->get(['payload']);
                     foreach ($docChunks as $dc) {
-                        if ($kwLower !== '' && stripos((string) $dc->payload, $keyword) === false) continue;
                         $p = json_decode((string) $dc->payload, true);
                         $rows = is_array($p) ? ($p['data'] ?? $p) : [];
                         if (is_array($rows)) {
-                            $collectIntoBuckets($rows, 'doc', 35);
+                            $collectIntoBuckets($rows, 'doc', $newsCap);
                         }
-                        if (count($buckets['News']) >= 35) break;
+                        if (count($buckets['News']) >= $newsCap) break;
                     }
+                    // Prioritize articles whose headline/title directly contains the topic
+                    usort($buckets['News'], fn($a, $b) => ($b['title_match'] ?? 0) <=> ($a['title_match'] ?? 0));
                 }
 
                 // 2. Social media sources untuk Main Word Cloud (scan tiap platform terpisah agar tidak tertutup News)
@@ -1022,7 +1047,7 @@ class TopicMapController extends Controller
                 // Gabungkan secara berimbang (interleave round-robin) hingga maks 35 konten
                 $matched = [];
                 if ($newsOnly) {
-                    $matched = array_slice($buckets['News'], 0, 35);
+                    $matched = array_slice($buckets['News'], 0, 60);
                 } else {
                     $quotas = [
                         'News'        => 8,
